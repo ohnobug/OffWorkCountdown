@@ -118,7 +118,7 @@ begin
   SetBounds(FConfig.X, FConfig.Y, CardWidth, CardHeight);
   FMenu := TPopupMenu.Create(Self);
   AddMenu('设置…', @OpenSettings);
-  AddMenu('调整位置（拖拽）', @BeginEdit);
+  AddMenu('调整下班倒计时位置', @BeginEdit);
   AddMenu('-', nil);
   FAdjustPanel := TForm.CreateNew(Self);
   FAdjustPanel.Caption := '调整位置';
@@ -188,12 +188,13 @@ begin
   FTray.Icon.LoadFromResourceName(HInstance, 'MAINICON');
   Application.Icon.Assign(FTray.Icon);
   FTray.PopupMenu := FMenu;
-  FTray.Hint := '下班倒计时 · 双击设置 / 右键调整位置';
-  FTray.OnDblClick := @OpenSettings;
+  FTray.Hint := '双击打开截图与录像 · 右键设置';
   FTray.Visible := not (FindCmdLineSwitch('preview') or FindCmdLineSwitch('-preview'));
   FTools:=TDesktopTools.Create(Self,@TrayMessage);
-  AddMenu('截屏（框选）',@FTools.Capture);
+  FTray.OnDblClick:=@FTools.ShowLibrary;
+  AddMenu('截图',@FTools.Capture);
   AddMenu('录屏 / 暂停 / 继续',@FTools.RecordVideo);
+  AddMenu('截图与录像',@FTools.ShowLibrary);
   AddMenu('区域直播',@FTools.LiveVideo);
   AddMenu('-',nil);
   AddMenu('退出', @QuitApp);
@@ -400,7 +401,7 @@ begin
   begin
     FNextTrayUpdate := GetTickCount64 + 1000;
     FTray.Hint := UTF8String('下班倒计时 ') + CountdownText(FInfo.RemainingSeconds) +
-      UTF8String(' · 双击设置 / 右键调整');
+      UTF8String(' · 双击打开截图与录像 / 右键设置');
   end;
   Invalidate;
   if not FEditing and (FComposition <> nil) then

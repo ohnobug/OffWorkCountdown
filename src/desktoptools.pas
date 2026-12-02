@@ -3,7 +3,7 @@ unit DesktopTools;
 interface
 uses Classes, SysUtils, Types, Windows, Forms, Controls, Graphics, StdCtrls,
   ExtCtrls, Dialogs, Process, Clipbrd, FPImage, IntfGraphics, FPWritePNG, FPReadPNG,
-  fpjson, jsonparser, ToolsConfig, ScreenSelector, ScreenRecorder, LiveClient;
+  fpjson, jsonparser, ToolsConfig, ScreenSelector, ScreenRecorder, LiveClient, RegionPicker, RecordingListForm, RecordingLibrary;
 type
   TToolsNotice = procedure(const AText:string) of object;
   TDesktopTools = class
@@ -18,6 +18,9 @@ type
     FURL:TComboBox;
     FOcrMemo:TMemo;
     FRecordFrame,FLiveFrame:TRegionFrame;
+    FRecordPicker,FLivePicker:TRegionPicker;
+    FRecordings:TRecordingListForm;
+    FRecordingBounds:TRect;
     FOcrProcess:TProcess;
     FLive:TLiveController;
     FOcrResult,FOcrLog:string;
@@ -36,6 +39,10 @@ type
     procedure CloseBar(Sender:TObject; var Action:TCloseAction);
     procedure HideLive(Sender:TObject);
     procedure StartLive(const Bounds:TRect);
+    procedure StartPickedRecord(Sender:TObject; const Bounds:TRect);
+    procedure StartPickedLive(Sender:TObject; const Bounds:TRect);
+    procedure CancelPicker(Sender:TObject);
+    procedure ArchiveScreenshot(Image:TBitmap; const Path:string);
     procedure Notify(const S:string);
     procedure PollOCR;
     procedure PollLive;
@@ -50,6 +57,8 @@ type
     procedure OpenScreenshot(Image:TBitmap);
     procedure RecordVideo(Sender:TObject);
     procedure LiveVideo(Sender:TObject);
+    procedure ShowRecordings(Sender:TObject);
+    procedure ShowLibrary(Sender:TObject);
     procedure Poll;
     procedure PrepareQuit;
     function BusySaving:Boolean;
@@ -90,6 +99,8 @@ begin
   FPause.SetBounds(12,42,84,30); FPause.OnClick:=@PauseClicked;
   FStop:=TButton.Create(FRecordBar); FStop.Parent:=FRecordBar; FStop.Caption:='停止并保存';
   FStop.SetBounds(106,42,118,30); FStop.OnClick:=@StopClicked;
+  B:=TButton.Create(FRecordBar); B.Parent:=FRecordBar; B.Caption:='录像列表';
+  B.SetBounds(236,42,130,30); B.OnClick:=@ShowRecordings;
   FLiveBar:=MakeBar('区域直播',144);
   FLiveLabel:=TLabel.Create(FLiveBar); FLiveLabel.Parent:=FLiveBar;
   FLiveLabel.SetBounds(12,10,350,22); FLiveLabel.Caption:='正在启动直播…';
@@ -125,7 +136,8 @@ begin
   StopLiveClicked(nil);
   if Assigned(FOcrProcess) and FOcrProcess.Running then FOcrProcess.Terminate(1);
   FLive.Free; FOcrProcess.Free; FRecorder.Free;
-  FRecordFrame.Free; FLiveFrame.Free; FRecordBar.Free; FLiveBar.Free; FOcrWindow.Free;
+  FRecordFrame.Free; FLiveFrame.Free; FRecordPicker.Free; FLivePicker.Free; FRecordings.Free;
+  FRecordBar.Free; FLiveBar.Free; FOcrWindow.Free;
   inherited Destroy;
 end;
 procedure TDesktopTools.Notify(const S:string);
@@ -158,6 +170,8 @@ begin
     try
       Action:=Selector.Execute(R,Image);
       try
+        if (Action<>caNone)and Assigned(Image)and FConfig.SaveScreenshotHistory then
+          try ArchiveScreenshot(Image,''); except on E:Exception do Notify('截图已保留，但自动保存失败：'+E.Message); end;
         if Action=caPin then ShowScreenshotAt(Image,Types.Point(R.Left,R.Top),@ScreenshotCommand)
         else if Action<>caNone then ScreenshotCommand(Action,Image);
       finally Image.Free; end;
@@ -179,12 +193,25 @@ begin
           D.Title:='保存截图'; D.InitialDir:=FConfig.ScreenshotDir;
           D.FileName:='截图-'+FormatDateTime('yyyymmdd-hhnnss',Now)+'.png';
           D.DefaultExt:='png'; D.Filter:='PNG 图片|*.png'; D.Options:=[ofOverwritePrompt,ofPathMustExist];
-          if D.Execute then SavePNG(Image,D.FileName);
+          if D.Execute then ArchiveScreenshot(Image,D.FileName);
         finally D.Free; end;
       end;
       caOcr:StartOCR(Image);
     end;
   except on E:Exception do Notify(E.Message); end;
+end;
+procedure TDesktopTools.ArchiveScreenshot(Image:TBitmap; const Path:string);
+var Target:string; G:TGUID;
+begin
+  Target:=Path;
+  if Target='' then
+  begin
+    ForceDirectories(FConfig.ScreenshotDir); CreateGUID(G);
+    Target:=IncludeTrailingPathDelimiter(FConfig.ScreenshotDir)+'截图-'+FormatDateTime('yyyymmdd-hhnnss',Now)+'-'+Copy(GUIDToString(G),2,6)+'.png';
+  end;
+  SavePNG(Image,Target);
+  if FRecordings=nil then FRecordings:=TRecordingListForm.CreateList;
+  FRecordings.AddCompleted(Target,0,Image.Width,Image.Height);
 end;
 procedure TDesktopTools.StartOCR(Image:TBitmap);
 var Session,ImagePath:string;
@@ -235,15 +262,16 @@ var Selector:TScreenSelector; Image:TBitmap; R:TRect;
 begin
   if FSelecting or FClosing then Exit;
   if FRecorder.Active then begin FRecorder.TogglePause; FRecordBar.Show; Exit; end;
+  if Assigned(FRecordPicker) then
+  begin if FRecordPicker.Visible then FRecordPicker.Start else FRecordPicker.ShowPicker; Exit; end;
   FSelecting:=True;
   try
-    if not FileExists(FFmpegPath) then raise Exception.Create('请先到录屏设置点击“安装 / 修复组件”。');
     Selector:=TScreenSelector.CreateSelector(smRecording);
     try
       if Selector.Execute(R,Image)=caRegion then
       begin
-        Image.Free; FRecorder.Start(R,FConfig); FreeAndNil(FRecordFrame);
-        FRecordFrame:=TRegionFrame.CreateFrame(R,clRed); FRecordBar.Show; FRecordBar.BringToFront;
+        Image.Free; FRecordPicker:=TRegionPicker.CreatePicker(R,'开始录屏');
+        FRecordPicker.OnStart:=@StartPickedRecord; FRecordPicker.OnCancel:=@CancelPicker; FRecordPicker.ShowPicker;
       end;
     finally Selector.Free; end;
   except on E:Exception do Notify('录屏失败：'+E.Message); end;
@@ -254,15 +282,57 @@ var Selector:TScreenSelector; Image:TBitmap; R:TRect;
 begin
   if FSelecting or FClosing then Exit;
   if FLive.Active then begin FLiveBar.Show; FLiveBar.BringToFront; Exit; end;
+  if Assigned(FLivePicker) then begin FLivePicker.ShowPicker; Exit; end;
   FSelecting:=True;
   try
-    if not FileExists(FFmpegPath) then raise Exception.Create('请先到直播设置点击“安装 / 修复组件”。');
     Selector:=TScreenSelector.CreateSelector(smLive);
     try
-      if Selector.Execute(R,Image)=caRegion then begin Image.Free; StartLive(R); end;
+      if Selector.Execute(R,Image)=caRegion then
+      begin
+        Image.Free; FLivePicker:=TRegionPicker.CreatePicker(R,'开始推流');
+        FLivePicker.OnStart:=@StartPickedLive; FLivePicker.OnCancel:=@CancelPicker; FLivePicker.ShowPicker;
+      end;
     finally Selector.Free; end;
   except on E:Exception do Notify('直播失败：'+E.Message); end;
   FSelecting:=False;
+end;
+procedure TDesktopTools.StartPickedRecord(Sender:TObject; const Bounds:TRect);
+begin
+  if FRecorder.Active or FClosing then Exit;
+  try
+    if not FileExists(FFmpegPath) then raise Exception.Create('请先到录屏设置点击“安装 / 修复组件”。');
+    FRecordPicker.HidePicker; FRecordingBounds:=Bounds; FRecorder.Start(Bounds,FConfig);
+    FreeAndNil(FRecordFrame); FRecordFrame:=TRegionFrame.CreateFrame(Bounds,clRed);
+    FRecordBar.Show; FRecordBar.BringToFront;
+  except on E:Exception do begin FRecordPicker.ShowPicker; Notify('录屏失败：'+E.Message); end; end;
+end;
+procedure TDesktopTools.StartPickedLive(Sender:TObject; const Bounds:TRect);
+begin
+  if FLive.Active or FClosing then Exit;
+  try
+    if not FileExists(FFmpegPath) then raise Exception.Create('请先到直播设置点击“安装 / 修复组件”。');
+    FLivePicker.HidePicker; StartLive(Bounds);
+  except on E:Exception do begin FLivePicker.ShowPicker; Notify('直播失败：'+E.Message); end; end;
+end;
+procedure TDesktopTools.CancelPicker(Sender:TObject);
+var Picker:TRegionPicker;
+begin
+  Picker:=TRegionPicker(Sender);
+  if Picker=FRecordPicker then FRecordPicker:=nil;
+  if Picker=FLivePicker then FLivePicker:=nil;
+  Picker.HidePicker; Picker.Release;
+end;
+procedure TDesktopTools.ShowRecordings(Sender:TObject);
+begin
+  if FRecordings=nil then FRecordings:=TRecordingListForm.CreateList;
+  FRecordings.SelectKind(mkRecording); ShowLibrary(Sender);
+end;
+procedure TDesktopTools.ShowLibrary(Sender:TObject);
+var Excluded:string;
+begin
+  if FRecordings=nil then FRecordings:=TRecordingListForm.CreateList;
+  Excluded:=''; if FRecorder.Active then Excluded:=FRecorder.OutputFile;
+  FRecordings.Reload(FConfig.RecordDir,Excluded,''); FRecordings.Show; FRecordings.BringToFront;
 end;
 procedure TDesktopTools.StartLive(const Bounds:TRect);
 begin
@@ -305,8 +375,21 @@ begin
   FStop.Enabled:=FRecorder.State in [rsRecording,rsPausing,rsPaused];
   if FRecorder.State<>FPreviousState then
   begin
-    if FRecorder.State=rsIdle then begin FRecordBar.Hide; FreeAndNil(FRecordFrame); Notify('录屏已保存：'+FRecorder.OutputFile); end;
-    if FRecorder.State=rsError then begin FRecordBar.Hide; FreeAndNil(FRecordFrame); Notify(FRecorder.ErrorText); end;
+    if FRecorder.State=rsIdle then
+    begin
+      FRecordBar.Hide; FreeAndNil(FRecordFrame); Notify('录屏已保存：'+FRecorder.OutputFile);
+      if FRecordings=nil then FRecordings:=TRecordingListForm.CreateList;
+      FRecordings.SelectKind(mkRecording);
+      try
+        FRecordings.AddCompleted(FRecorder.OutputFile,FRecorder.ElapsedMS,FRecordingBounds.Right-FRecordingBounds.Left,FRecordingBounds.Bottom-FRecordingBounds.Top);
+        if not FClosing then
+        begin
+          FRecordings.Reload(FConfig.RecordDir,'',FRecorder.OutputFile); FRecordings.Show; FRecordings.BringToFront;
+        end;
+      except on E:Exception do Notify('录像已保存，但列表更新失败：'+E.Message); end;
+    end;
+    if FRecorder.State=rsError then
+    begin FRecordBar.Hide; FreeAndNil(FRecordFrame); if Assigned(FRecordPicker) then FRecordPicker.ShowPicker; Notify(FRecorder.ErrorText); end;
     FPreviousState:=FRecorder.State;
   end;
   PollOCR; PollLive;
@@ -318,6 +401,7 @@ begin FRecorder.Stop; end;
 procedure TDesktopTools.StopLiveClicked(Sender:TObject);
 begin
   FLive.Stop; FLiveReady:=False; FLiveBar.Hide; FreeAndNil(FLiveFrame);
+  if Assigned(FLivePicker)and not FClosing then FLivePicker.ShowPicker;
 end;
 procedure TDesktopTools.CopyURL(Sender:TObject);
 begin if FURL.Text<>'' then Clipboard.AsText:=FURL.Text; end;
@@ -334,7 +418,10 @@ begin Action:=caHide; end;
 procedure TDesktopTools.HideLive(Sender:TObject);
 begin FLiveBar.Hide; end;
 procedure TDesktopTools.PrepareQuit;
-begin FRecorder.Stop; StopLiveClicked(nil); end;
+begin
+  FClosing:=True; if Assigned(FRecordPicker) then FRecordPicker.HidePicker;
+  if Assigned(FLivePicker) then FLivePicker.HidePicker; FRecorder.Stop; StopLiveClicked(nil);
+end;
 function TDesktopTools.BusySaving:Boolean;
 begin Result:=FRecorder.Active; end;
 end.

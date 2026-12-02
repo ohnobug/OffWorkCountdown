@@ -19,7 +19,8 @@ begin
   FToolbar.OnClose:=@CloseToolbar; FToolbar.KeyPreview:=True; FToolbar.OnKeyDown:=@ClosePin;
   for I:=0 to 11 do
   begin
-    S:=TSpeedButton.Create(Self); S.Parent:=FToolbar; S.Caption:=Glyphs[I]; S.Hint:=Hints[I]; S.ShowHint:=True;
+    S:=TCaptureIconButton.Create(Self); S.Parent:=FToolbar; TCaptureIconButton(S).Kind:=I;
+    S.Hint:=Hints[I]; S.ShowHint:=True;
     S.Font.Name:='Segoe UI Symbol'; S.Font.Size:=15; S.Font.Color:=$00E8DED2;
     S.SetBounds(8+I*32,5,30,32); S.Flat:=True;
     if I<=8 then begin S.GroupIndex:=1; S.Tag:=I; S.Down:=I=0; S.OnClick:=@SelectTool; end
@@ -37,6 +38,7 @@ begin
   FPicture:=TPaintBox.Create(Self); FPicture.Parent:=Self; FPicture.Align:=alClient;
   FPicture.OnPaint:=@DrawImage; FPicture.OnMouseDown:=@MoveImage;
   FPicture.OnMouseMove:=@PaintMove; FPicture.OnMouseUp:=@PaintUp; FPicture.Cursor:=crSizeAll;
+  FPicture.OnDblClick:=@CopyDoubleClick;
   BuildMenu; FPicture.PopupMenu:=FMenu; PopupMenu:=FMenu;
   OnKeyDown:=@ClosePin; OnClose:=@ReleasePin; KeyPreview:=True; Show;
   FShadow:=TImageShadow.Create(Handle); RefreshImage; PositionToolbar(nil); FToolbar.Show;
@@ -149,10 +151,16 @@ procedure TPinForm.MoveImage(Sender:TObject; Button:TMouseButton; Shift:TShiftSt
 var AnnotationText:string;
 begin
   if Button<>mbLeft then Exit;
-  if (Sender=FToolbar)or(FTool=atMove) then
+  if Sender=FToolbar then
   begin
     if FLocked then Exit;
     SetCaptureControl(nil); Windows.ReleaseCapture; SendMessage(Handle,WM_NCLBUTTONDOWN,HTCAPTION,0); Exit;
+  end;
+  if FTool=atMove then
+  begin
+    if FLocked then Exit;
+    FMoveDown:=FPicture.ClientToScreen(Types.Point(X,Y)); FMoveOrigin:=Types.Point(Left,Top);
+    FMovePending:=True; SetCaptureControl(FPicture); Exit;
   end;
   if FTool=atText then
   begin
@@ -162,11 +170,25 @@ begin
   FDrawing:=True; SetCaptureControl(FPicture); FEditor.BeginStroke(FTool,SourcePoint(X,Y));
 end;
 procedure TPinForm.PaintMove(Sender:TObject; Shift:TShiftState; X,Y:Integer);
-begin if FDrawing then begin FEditor.MoveStroke(SourcePoint(X,Y)); FPicture.Invalidate; end; end;
+var P:TPoint; DX,DY:Integer;
+begin
+  if FMovePending then
+  begin
+    P:=FPicture.ClientToScreen(Types.Point(X,Y)); DX:=P.X-FMoveDown.X; DY:=P.Y-FMoveDown.Y;
+    if (Abs(DX)>=GetSystemMetrics(SM_CXDRAG))or(Abs(DY)>=GetSystemMetrics(SM_CYDRAG)) then SetBounds(FMoveOrigin.X+DX,FMoveOrigin.Y+DY,Width,Height);
+  end
+  else if FDrawing then begin FEditor.MoveStroke(SourcePoint(X,Y)); FPicture.Invalidate; end;
+end;
 procedure TPinForm.PaintUp(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
 begin
+  if (Button=mbLeft)and FMovePending then begin FMovePending:=False; SetCaptureControl(nil); Exit; end;
   if (Button<>mbLeft)or not FDrawing then Exit;
   FDrawing:=False; SetCaptureControl(nil); FEditor.EndStroke(SourcePoint(X,Y)); RefreshImage;
+end;
+procedure TPinForm.CopyDoubleClick(Sender:TObject);
+begin
+  FMovePending:=False; SetCaptureControl(nil);
+  if Assigned(FHandler) then FHandler(caCopy,FEditor.Bitmap) else Clipboard.Assign(FEditor.Bitmap);
 end;
 procedure TPinForm.ClosePin(Sender:TObject; var Key:Word; Shift:TShiftState);
 begin

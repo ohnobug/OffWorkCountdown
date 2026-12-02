@@ -1,5 +1,6 @@
-param([string]$LazarusDir = 'D:\lazarus', [switch]$Test)
+param([string]$LazarusDir = 'D:\lazarus', [switch]$Test, [string]$OutputName='OffWorkCountdown', [switch]$SkipLiveDll)
 $ErrorActionPreference = 'Stop'
+if ($OutputName -notmatch '^[A-Za-z0-9_-]+$') { throw 'Invalid output filename.' }
 Push-Location $PSScriptRoot
 try {
     $compilerBin = Join-Path $LazarusDir 'fpc\3.2.2\bin\x86_64-win64'
@@ -7,11 +8,13 @@ try {
         & (Join-Path $PSScriptRoot 'assets\generate-icon.ps1')
     }
     New-Item -ItemType Directory -Force -Path 'bin', 'lib', 'lib\tests', 'lib\live-dll' | Out-Null
-    & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\live-dll' '-FEbin' 'native\DesktopLive.lpr'
-    if ($LASTEXITCODE -ne 0) { throw '直播控制 DLL 编译失败' }
+    if (!$SkipLiveDll) {
+        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\live-dll' '-FEbin' 'native\DesktopLive.lpr'
+        if ($LASTEXITCODE -ne 0) { throw '直播控制 DLL 编译失败' }
+    }
     & (Join-Path $compilerBin 'windres.exe') '--preprocessor' (Join-Path $compilerBin 'cpp.exe') '-i' 'app.rc' '-o' 'app.res' '-O' 'res'
     if ($LASTEXITCODE -ne 0) { throw '资源编译失败' }
-    & (Join-Path $LazarusDir 'lazbuild.exe') "--lazarusdir=$LazarusDir" '--ws=win32' '--build-mode=Release' 'OffWorkCountdown.lpi'
+    & (Join-Path $LazarusDir 'lazbuild.exe') "--lazarusdir=$LazarusDir" '--ws=win32' '--build-mode=Release' "--opt=-obin/$OutputName.exe" 'OffWorkCountdown.lpi'
     if ($LASTEXITCODE -ne 0) { throw '项目编译失败' }
     if ($Test) {
         & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FEbin' 'tests\clock_tests.lpr'
@@ -35,12 +38,12 @@ try {
         & '.\bin\composition_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw 'DirectComposition 渲染测试失败' }
         $lclFlags = @('-Mobjfpc','-Sh','-Fusrc',"-Fu$LazarusDir\lcl\units\x86_64-win64", "-Fu$LazarusDir\lcl\units\x86_64-win64\win32", "-Fu$LazarusDir\components\lazutils\lib\x86_64-win64",'-FUlib\tests','-FEbin')
-        foreach ($nativeTest in @('imageeditor_tests','selector_tests')) {
+        foreach ($nativeTest in @('imageeditor_tests','selector_tests','tools_ui_tests')) {
             & (Join-Path $compilerBin 'fpc.exe') @lclFlags "tests\$nativeTest.lpr"
             if ($LASTEXITCODE -ne 0) { throw "$nativeTest 编译失败" }
             & ".\bin\$nativeTest.exe"
             if ($LASTEXITCODE -ne 0) { throw "$nativeTest 验证失败" }
         }
     }
-    Write-Output (Join-Path $PSScriptRoot 'bin\OffWorkCountdown.exe')
+    Write-Output (Join-Path $PSScriptRoot ("bin\$OutputName.exe"))
 } finally { Pop-Location }

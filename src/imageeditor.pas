@@ -105,7 +105,8 @@ end;
 procedure TImageEditor.Highlight;
 var I,Saved:Integer; Solid:TBitmap; Blend:BLENDFUNCTION; DC:HDC; Pen:HPEN;
 begin
-  FImage.Assign(FBefore); DC:=FImage.Canvas.Handle; Saved:=SaveDC(DC); Solid:=TBitmap.Create;
+  FImage.Clear; FImage.SetSize(FBefore.Width,FBefore.Height); FImage.Canvas.Draw(0,0,FBefore);
+  DC:=FImage.Canvas.Handle; Saved:=SaveDC(DC); Solid:=TBitmap.Create;
   try
     Solid.SetSize(1,1); Solid.Canvas.Pixels[0,0]:=FColor;
     Pen:=CreatePen(PS_SOLID,Max(12,FWidth*5),ColorToRGB(FColor)); SelectObject(DC,Pen);

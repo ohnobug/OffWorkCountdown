@@ -5,7 +5,7 @@ unit SettingsDialog;
 interface
 
 uses Classes, SysUtils, Math, DateUtils, Windows, Forms, Controls, Graphics, StdCtrls,
-  ComCtrls, ExtCtrls, Spin, Types, Dialogs, ShellAPI, AppConfig, WorkClock, CardRenderer, ToolsConfig;
+  ComCtrls, ExtCtrls, Spin, Types, Dialogs, ShellAPI, LCLType, AppConfig, WorkClock, CardRenderer, ToolsConfig;
 
 type
   TClockSettingsForm = class(TForm)
@@ -25,6 +25,16 @@ type
     FShotKey,FRecordKey,FLiveKey,FShotDir,FRecordDir:TEdit;
     FRecordFPS,FLiveFPS,FLivePort,FLiveQuality,FLiveMaxViewers:TSpinEdit;
     FRecordCursor:TCheckBox;
+    FSaveShotHistory:TCheckBox;
+    FAllShotKey,FAllRecordKey,FAllLiveKey:TEdit;
+    FSyncHotkeys:Boolean;
+    FNavigation:TListBox;
+    FCategories:TPageControl;
+    FPageTitle:TLabel;
+    procedure NavigationChanged(Sender:TObject; User:Boolean);
+    procedure DrawNavigation(Control:TWinControl; Index:Integer; ARect:TRect; State:TOwnerDrawState);
+    procedure HotkeyChanged(Sender:TObject);
+    procedure HelpClicked(Sender:TObject);
     procedure BrowseFolder(Sender:TObject);
     procedure InstallComponents(Sender:TObject);
     procedure Changed(Sender: TObject);
@@ -67,6 +77,8 @@ begin
   Result := TLabel.Create(Self); Result.Parent := ParentControl;
   Result.Caption := CaptionText; Result.Left := X; Result.Top := Y;
   Result.Font.Size := Size;
+  if Size<10 then Result.Font.Color:=$00675B51 else Result.Font.Color:=$00362E27;
+  if Size>=14 then Result.Font.Style:=[fsBold];
 end;
 
 function TClockSettingsForm.EditAt(ParentControl: TWinControl; const Value: string;
@@ -93,117 +105,7 @@ begin
   Result.Checked := Checked; Result.OnChange := @Changed;
 end;
 
-constructor TClockSettingsForm.CreateSettings(AOwner: TComponent; const Config: TClockConfig);
-const Weekdays: array[0..6] of string = ('周一','周二','周三','周四','周五','周六','周日');
-  Names: array[0..6] of string = ('开始标签','结束标签','收入标签','金额前缀','标题','倒计时提示','角标文字');
-var Pages,Categories: TPageControl; Work, View, Words, Shot, RecordPage, Live, ClockPage: TTabSheet; B: TButton;
-  I, X, Y, LunchMinutes: Integer; Values: array[0..6] of string;
-begin
-  inherited CreateNew(AOwner);
-  FValue := Config; FTools:=LoadToolsConfig;
-  Caption := '设置'; BorderStyle := bsDialog; ShowInTaskBar := stAlways;
-  Position := poScreenCenter; Font.Name := 'Microsoft YaHei UI'; Font.Size := 10;
-  Color := $00F8F7F4; ClientWidth := 680; ClientHeight := 650;
-  Categories:=TPageControl.Create(Self); Categories.Parent:=Self; Categories.SetBounds(20,16,640,554);
-  Shot:=TTabSheet.Create(Self); Shot.PageControl:=Categories; Shot.Caption:='截屏设置';
-  RecordPage:=TTabSheet.Create(Self); RecordPage.PageControl:=Categories; RecordPage.Caption:='录屏设置';
-  Live:=TTabSheet.Create(Self); Live.PageControl:=Categories; Live.Caption:='直播设置';
-  ClockPage:=TTabSheet.Create(Self); ClockPage.PageControl:=Categories; ClockPage.Caption:='下班倒计时设置';
-  LabelAt(Shot,'框选截图与提取文本',20,20,14);
-  LabelAt(Shot,'截屏快捷键',20,72); FShotKey:=EditAt(Shot,FTools.ScreenshotKey,20,100,240);
-  LabelAt(Shot,'例如 F1、Ctrl+Alt+A；默认 F1。',20,140,9);
-  LabelAt(Shot,'截图保存目录',20,190); FShotDir:=EditAt(Shot,FTools.ScreenshotDir,20,218,480);
-  B:=TButton.Create(Self); B.Parent:=Shot; B.Caption:='浏览'; B.SetBounds(510,218,80,30); B.Tag:=0; B.OnClick:=@BrowseFolder;
-  LabelAt(Shot,'F1 框选 → 拖拽截图窗口 → 点击“提取文本”调用 PP-OCR。',20,284,10);
-  LabelAt(Shot,'复制、拖动和保存图片不会自动识别，识别结果可编辑和复制。',20,326,9);
-  if OcrComponentsReady then LabelAt(Shot,'本机识字组件已就绪；截图不上传到云端。',20,386,9)
-  else LabelAt(Shot,'请点击“安装 / 修复组件”，准备本机识字组件。',20,386,9);
-  B:=TButton.Create(Self); B.Parent:=Shot; B.Caption:='安装 / 修复组件'; B.SetBounds(20,430,160,32); B.OnClick:=@InstallComponents;
-  LabelAt(RecordPage,'框选录屏',20,20,14);
-  LabelAt(RecordPage,'录屏 / 暂停 / 继续快捷键',20,72); FRecordKey:=EditAt(RecordPage,FTools.RecordKey,20,100,240);
-  LabelAt(RecordPage,'默认 F2，首次先框选，松开开始录制；录屏区域始终显示红框。',20,140,9);
-  LabelAt(RecordPage,'录屏保存目录',20,190); FRecordDir:=EditAt(RecordPage,FTools.RecordDir,20,218,480);
-  B:=TButton.Create(Self); B.Parent:=RecordPage; B.Caption:='浏览'; B.SetBounds(510,218,80,30); B.Tag:=1; B.OnClick:=@BrowseFolder;
-  LabelAt(RecordPage,'帧率（1–60）',20,284); FRecordFPS:=HourSpin(RecordPage,20,312,60,FTools.RecordFPS); FRecordFPS.MinValue:=1;
-  FRecordCursor:=CheckAt(RecordPage,'录制鼠标光标',220,312,FTools.RecordCursor);
-  LabelAt(RecordPage,'录制中 F2 暂停，再按 F2 继续；点浮窗“停止并保存”生成 MP4。',20,376,9);
-  LabelAt(RecordPage,'暂停时间不计入成片；当前录制画面，不采集声音。',20,412,9);
-  B:=TButton.Create(Self); B.Parent:=RecordPage; B.Caption:='安装 / 修复组件'; B.SetBounds(20,452,160,32); B.OnClick:=@InstallComponents;
-  LabelAt(Live,'选区直播 · 浏览器观看',20,20,14);
-  LabelAt(Live,'框选直播快捷键',20,72); FLiveKey:=EditAt(Live,FTools.LiveKey,20,100,240);
-  LabelAt(Live,'默认 F3；框选后点击选框内部“开始推流”，再显示观看地址。',20,140,9);
-  LabelAt(Live,'端口',20,198); FLivePort:=HourSpin(Live,20,226,65535,FTools.LivePort); FLivePort.MinValue:=1024; FLivePort.Width:=140;
-  LabelAt(Live,'帧率（1–30）',220,198); FLiveFPS:=HourSpin(Live,220,226,30,FTools.LiveFPS); FLiveFPS.MinValue:=1;
-  LabelAt(Live,'画质（30–95）',420,198); FLiveQuality:=HourSpin(Live,420,226,95,FTools.LiveQuality); FLiveQuality.MinValue:=30;
-  LabelAt(Live,'观看人数上限（1–100）',20,282); FLiveMaxViewers:=HourSpin(Live,20,310,100,FTools.LiveMaxViewers); FLiveMaxViewers.MinValue:=1;
-  LabelAt(Live,'默认 10 人共享画面；请按本机性能与网络带宽设置。',180,316,9);
-  LabelAt(Live,'复制观看地址，发给同一局域网的其他机器，用浏览器打开。',20,365,9);
-  LabelAt(Live,'只直播选区；停止后当前地址失效，下次启动生成新地址。',20,397,9);
-  LabelAt(Live,'WebRTC 实时画面，不接收声音，也不能控制你的电脑。',20,429,9);
-  B:=TButton.Create(Self); B.Parent:=Live; B.Caption:='安装 / 修复组件'; B.SetBounds(20,474,160,32); B.OnClick:=@InstallComponents;
-  Pages := TPageControl.Create(Self); Pages.Parent := ClockPage; Pages.Align:=alClient;
-  Work := TTabSheet.Create(Self); Work.PageControl := Pages; Work.Caption := '工作与收入';
-  View := TTabSheet.Create(Self); View.PageControl := Pages; View.Caption := '外观';
-  Words := TTabSheet.Create(Self); Words.PageControl := Pages; Words.Caption := '文字';
-  LabelAt(Work, '开始时间', 18, 14); LabelAt(Work, '结束时间', 250, 14);
-  FStart := EditAt(Work, MinuteText(Config.StartMinute), 18, 40, 180);
-  FEnd := EditAt(Work, MinuteText(Config.EndMinute), 250, 40, 180);
-  LabelAt(Work, '午休开始时间', 18, 90); LabelAt(Work, '中午休息多久', 250, 90);
-  FLunchStart := EditAt(Work, MinuteText((Config.StartMinute + Config.MorningMinutes) mod 1440), 18, 116, 180);
-  LunchMinutes := (Config.EndMinute - Config.StartMinute + 1440) mod 1440 -
-    Config.MorningMinutes - Config.AfternoonMinutes;
-  FLunchH := HourSpin(Work, 250, 116, 23, LunchMinutes div 60);
-  FLunchM := HourSpin(Work, 358, 116, 59, LunchMinutes mod 60);
-  LabelAt(Work, '小时', 318, 122, 9); LabelAt(Work, '分钟', 426, 122, 9);
-  LabelAt(Work, '每日工资', 18, 164);
-  FPay := TFloatSpinEdit.Create(Self); FPay.Parent := Work;
-  FPay.SetBounds(18, 190, 180, 32); FPay.MinValue := 0; FPay.MaxValue := 1000000;
-  FPay.DecimalPlaces := 2; FPay.Increment := 10; FPay.Value := Config.DailyPayCents / 100;
-  FPay.OnChange := @Changed;
-  FSummary := LabelAt(Work, '', 18, 238, 9);
-  FSummary.AutoSize := False; FSummary.SetBounds(18, 238, 450, 80); FSummary.WordWrap := True;
-  LabelAt(Work, '工作日', 18, 324);
-  for I := 0 to 6 do
-  begin
-    FDays[I] := CheckAt(Work, Weekdays[I], 18 + I * 65, 350,
-      (Config.WorkDaysMask and (1 shl I)) <> 0);
-    FDays[I].Width := 64;
-  end;
-  LabelAt(Work, '按工作段估算收入；休息时金额暂停增长。', 18, 392, 9);
-  LabelAt(View, '布局', 18, 18);
-  FLayout := TComboBox.Create(Self); FLayout.Parent := View; FLayout.Style := csDropDownList;
-  FLayout.SetBounds(18, 44, 442, 30); FLayout.Items.Add('极简横条');
-  FLayout.Items.Add('信息卡片'); FLayout.Items.Add('圆钟布局'); FLayout.ItemIndex := Config.LayoutStyle;
-  FLayout.OnChange := @Changed;
-  FDigital := CheckAt(View, '数码倒计时', 18, 94, Config.ShowDigital);
-  FAnalog := CheckAt(View, '圆形指针钟', 250, 94, Config.ShowAnalog);
-  FIncome := CheckAt(View, '收入', 18, 130, Config.ShowIncome);
-  FProgress := CheckAt(View, '工作进度', 250, 130, Config.ShowProgress);
-  FTitle := CheckAt(View, '标题', 18, 166, Config.ShowTitle);
-  LabelAt(View, '指针钟显示当前时间，数码显示剩余时间。', 18, 212, 9);
-  LabelAt(View, '位置和透明度在“调整位置”中设置。', 18, 238, 9);
-  FPreview := TPaintBox.Create(Self); FPreview.Parent := View; FPreview.SetBounds(18, 274, 442, 154);
-  FPreview.OnPaint := @PaintPreview;
-  Values[0] := Config.StartLabel; Values[1] := Config.EndLabel; Values[2] := Config.IncomeLabel;
-  Values[3] := Config.CurrencyText; Values[4] := Config.TitleText;
-  Values[5] := Config.HeadingText; Values[6] := Config.BadgeText;
-  for I := 0 to 6 do
-  begin
-    X := 18 + (I mod 2) * 232; Y := 18 + (I div 2) * 88;
-    LabelAt(Words, Names[I], X, Y); FLabels[I] := EditAt(Words, Values[I], X, Y + 26, 210);
-  end;
-  LabelAt(Words, '文字和金额前缀均可清空；金额前缀不会转换币种。', 18, 382, 9);
-  LabelAt(Words, '标题开关位于“外观”页面。', 18, 410, 9);
-  Categories.ActivePage:=ClockPage;
-  FError := LabelAt(Self, '', 22, 574, 9); FError.Font.Color := clRed;
-  B := TButton.Create(Self); B.Parent := Self; B.SetBounds(20, 608, 138, 30);
-  B.Caption := '调整位置'; B.ModalResult := mrRetry;
-  B := TButton.Create(Self); B.Parent := Self; B.SetBounds(450, 608, 90, 30);
-  B.Caption := '取消'; B.Cancel := True; B.ModalResult := mrCancel;
-  B := TButton.Create(Self); B.Parent := Self; B.SetBounds(554, 608, 106, 30);
-  B.Caption := '保存'; B.Default := True; B.OnClick := @Accept;
-  FReady := True; Changed(nil); ActiveControl := FStart;
-end;
+{$I settingslayout.inc}
 
 function TClockSettingsForm.Collect(out C: TClockConfig; out ErrorText: string): Boolean;
 var I, Span, LunchMinutes, RestStart: Integer;
@@ -298,6 +200,7 @@ begin
   Result:=FTools; Result.ScreenshotKey:=Trim(FShotKey.Text); Result.RecordKey:=Trim(FRecordKey.Text);
   Result.LiveKey:=Trim(FLiveKey.Text); Result.ScreenshotDir:=Trim(FShotDir.Text); Result.RecordDir:=Trim(FRecordDir.Text);
   Result.RecordFPS:=FRecordFPS.Value; Result.RecordCursor:=FRecordCursor.Checked;
+  Result.SaveScreenshotHistory:=FSaveShotHistory.Checked;
   Result.LiveFPS:=FLiveFPS.Value; Result.LivePort:=FLivePort.Value; Result.LiveQuality:=FLiveQuality.Value;
   Result.LiveMaxViewers:=FLiveMaxViewers.Value;
 end;

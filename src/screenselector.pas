@@ -45,11 +45,12 @@ type
   end;
 function DesktopBounds: TRect;
 function CaptureRectangle(const Bounds: TRect): TBitmap;
+function CreateSelectionShade(Image:TBitmap):TBitmap;
 procedure PinImage(Image: TBitmap);
 procedure ShowScreenshot(Image:TBitmap; Handler:TScreenshotCommand);
 procedure ShowScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand);
 implementation
-uses LMessages, Buttons, Dialogs, Menus, ImageEditor, ImageShadow, PixelInspector;
+uses LMessages, Buttons, Dialogs, Menus, ImageEditor, ImageShadow, PixelInspector, CaptureIcons;
 type
   TPinForm = class(TForm)
   private
@@ -60,7 +61,8 @@ type
     FShadow:TImageShadow;
     FMenu:TPopupMenu;
     FTool:TAnnotationTool;
-    FDrawing,FLocked,FShowTools:Boolean;
+    FDrawing,FLocked,FShowTools,FMovePending:Boolean;
+    FMoveDown,FMoveOrigin:TPoint;
     FZoom:Integer;
     FUndoButton,FRedoButton:TSpeedButton;
     FSizeMenu,FToolbarMenu,FShadowMenu,FLockMenu: TMenuItem;
@@ -68,6 +70,7 @@ type
     procedure MoveImage(Sender: TObject; Button: TMouseButton; Shift:TShiftState; X,Y:Integer);
     procedure PaintMove(Sender:TObject; Shift:TShiftState; X,Y:Integer);
     procedure PaintUp(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
+    procedure CopyDoubleClick(Sender:TObject);
     function SourcePoint(X,Y:Integer):TPoint;
     procedure SelectTool(Sender:TObject);
     procedure WidthChanged(Sender:TObject);
@@ -106,21 +109,25 @@ begin
     finally ReleaseDC(0,DC); end;
   except Result.Free; raise; end;
 end;
+function CreateSelectionShade(Image:TBitmap):TBitmap;
+var Black:TBitmap; Blend:BLENDFUNCTION;
+begin
+  Result:=TBitmap.Create; Result.SetSize(Image.Width,Image.Height);
+  Result.Canvas.Draw(0,0,Image); Black:=TBitmap.Create;
+  try
+    Black.SetSize(1,1); Black.Canvas.Pixels[0,0]:=clBlack;
+    Blend.BlendOp:=AC_SRC_OVER; Blend.BlendFlags:=0; Blend.SourceConstantAlpha:=115; Blend.AlphaFormat:=0;
+    NativeAlphaBlend(Result.Canvas.Handle,0,0,Result.Width,Result.Height,Black.Canvas.Handle,0,0,1,1,Blend);
+  finally Black.Free; end;
+end;
 constructor TScreenSelector.CreateSelector(Mode:TSelectMode);
-var Black:TBitmap; Blend:BLENDFUNCTION; B:TButton; I:Integer;
+var B:TButton; I:Integer;
 const Captions:array[0..4] of string=('复制','保存','识别文字','贴图','取消');
 begin
   inherited CreateNew(nil);
   FMode := Mode; FAction := caNone; FBounds := DesktopBounds;
   FDesktop := CaptureRectangle(FBounds);
-  FDimmed := TBitmap.Create; FDimmed.Assign(FDesktop);
-  Black := TBitmap.Create;
-  try
-    Black.SetSize(1,1); Black.Canvas.Pixels[0,0] := clBlack;
-    Blend.BlendOp := AC_SRC_OVER; Blend.BlendFlags := 0; Blend.SourceConstantAlpha := 115; Blend.AlphaFormat := 0;
-    NativeAlphaBlend(FDimmed.Canvas.Handle,0,0,FDimmed.Width,FDimmed.Height,
-      Black.Canvas.Handle,0,0,1,1,Blend);
-  finally Black.Free; end;
+  FDimmed:=CreateSelectionShade(FDesktop);
   BorderStyle := bsNone; ShowInTaskbar := stNever; FormStyle := fsStayOnTop;
   Scaled := False; Position := poDesigned; KeyPreview := True; DoubleBuffered := True;
   SetBounds(FBounds.Left,FBounds.Top,FDesktop.Width,FDesktop.Height);
@@ -202,7 +209,7 @@ begin
   if (Button<>mbLeft) or not FDragging then Exit;
   PointerMove(Sender,Shift,X,Y); FDragging:=False; MouseCapture:=False;
   FSelected:=(FSelection.Right-FSelection.Left>=2) and (FSelection.Bottom-FSelection.Top>=2);
-  if FSelected and (FMode=smRecording) then begin FAction:=caRegion; ModalResult:=mrOK; Exit; end;
+  if FSelected and (FMode in [smRecording,smLive]) then begin FAction:=caRegion; ModalResult:=mrOK; Exit; end;
   if FSelected and (FMode=smScreenshot) then begin FAction:=caPin; ModalResult:=mrOK; Exit; end;
   PositionTools; Invalidate;
 end;
@@ -249,8 +256,8 @@ begin
   OffsetRect(HintRect,-FBounds.Left,-FBounds.Top);
   case FMode of
     smScreenshot:S:='拖动框选 · 松开后显示可拖拽截图窗口 · 点击“提取文本”才识字 · Esc 取消';
-    smRecording:S:='拖动框选录屏区域，松开后开始录制 · 红框持续显示 · Esc 取消';
-    smLive:S:='拖动框选直播区域，点击选框内部的“开始推流” · 四角调整 · Esc 取消';
+    smRecording:S:='拖动框选录屏区域，松开后调整区域框 · Esc 取消';
+    smLive:S:='拖动框选直播区域，松开后调整区域框 · Esc 取消';
   end;
   if (FMode=smLive) and FSelected and not FStartLive.Visible then S:='请框选至少 100 × 44 的区域，再点击选框内的“开始推流”';
   Canvas.Brush.Color:=$00251B11; Canvas.Font.Color:=clWhite;

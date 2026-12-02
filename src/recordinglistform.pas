@@ -1,0 +1,105 @@
+unit RecordingListForm;
+{$mode objfpc}{$H+}{$codepage utf8}
+interface
+uses Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, ExtCtrls, ComCtrls,
+  LCLIntf, Windows, ShellAPI, Dialogs, RecordingLibrary;
+type
+  TRecordingListForm=class(TForm)
+  private
+    FLibrary:TRecordingLibrary;
+    FList:TListView;
+    FFolder,FExcluded:string;
+    FSubtitle,FEmpty:TLabel;
+    FPlay,FShowFile:TButton;
+    FTabs:TTabControl;
+    procedure RefreshClicked(Sender:TObject);
+    procedure PlayClicked(Sender:TObject);
+    procedure ShowFileClicked(Sender:TObject);
+    procedure SelectionChanged(Sender:TObject; Item:TListItem; Selected:Boolean);
+    procedure CloseList(Sender:TObject; var CloseAction:TCloseAction);
+    procedure TabChanged(Sender:TObject);
+    function SelectedFile:string;
+  public
+    constructor CreateList;
+    destructor Destroy; override;
+    procedure Reload(const Folder,ExcludedFile,SelectedPath:string);
+    procedure AddCompleted(const Path:string; DurationMS:QWord; ImageWidth,ImageHeight:Integer);
+    procedure SelectKind(Kind:TMediaKind);
+  end;
+implementation
+uses AppConfig, ToolsConfig;
+constructor TRecordingListForm.CreateList;
+var L:TLabel; Panel:TPanel; B:TButton;
+  procedure Column(const Caption:string; Width:Integer);
+  var C:TListColumn;
+  begin C:=FList.Columns.Add; C.Caption:=Caption; C.Width:=Width; end;
+begin
+  inherited CreateNew(nil); Caption:='截图与录像'; Position:=poScreenCenter;
+  ClientWidth:=840; ClientHeight:=520; Color:=$00F8F7F4; Font.Name:='Microsoft YaHei UI'; Font.Size:=10;
+  Constraints.MinWidth:=720; Constraints.MinHeight:=400; OnClose:=@CloseList;
+  FLibrary:=TRecordingLibrary.Create(ExtractFilePath(ConfigFileName)+'media-library.json');
+  Panel:=TPanel.Create(Self); Panel.Parent:=Self; Panel.Align:=alTop; Panel.Height:=100; Panel.BevelOuter:=bvNone;
+  L:=TLabel.Create(Self); L.Parent:=Panel; L.Caption:='截图与录像'; L.Font.Size:=20; L.Font.Style:=[fsBold]; L.SetBounds(24,16,280,32);
+  FSubtitle:=TLabel.Create(Self); FSubtitle.Parent:=Panel; FSubtitle.SetBounds(24,60,680,24); FSubtitle.Font.Color:=$00675B51; FSubtitle.AutoSize:=False;
+  Panel:=TPanel.Create(Self); Panel.Parent:=Self; Panel.Align:=alBottom; Panel.Height:=72; Panel.BevelOuter:=bvNone;
+  FPlay:=TButton.Create(Self); FPlay.Parent:=Panel; FPlay.Caption:='播放'; FPlay.SetBounds(24,18,100,36); FPlay.OnClick:=@PlayClicked;
+  FShowFile:=TButton.Create(Self); FShowFile.Parent:=Panel; FShowFile.Caption:='在文件夹中显示'; FShowFile.SetBounds(136,18,156,36); FShowFile.OnClick:=@ShowFileClicked;
+  B:=TButton.Create(Self); B.Parent:=Panel; B.Caption:='刷新'; B.SetBounds(304,18,100,36); B.OnClick:=@RefreshClicked;
+  FTabs:=TTabControl.Create(Self); FTabs.Parent:=Self; FTabs.Align:=alTop; FTabs.Height:=38;
+  FTabs.Tabs.Add('截图'); FTabs.Tabs.Add('录像'); FTabs.TabIndex:=0; FTabs.OnChange:=@TabChanged;
+  FList:=TListView.Create(Self); FList.Parent:=Self; FList.Align:=alClient; FList.BorderSpacing.Around:=24;
+  FList.ViewStyle:=vsReport; FList.RowSelect:=True; FList.ReadOnly:=True; FList.HideSelection:=False;
+  FList.OnDblClick:=@PlayClicked; FList.OnSelectItem:=@SelectionChanged;
+  Column('文件名',285); Column('录制时间',160); Column('时长',85); Column('大小',90); Column('画面',105);
+  FEmpty:=TLabel.Create(Self); FEmpty.Parent:=FList;
+  FEmpty.SetBounds(24,72,600,30); FEmpty.Font.Color:=$00675B51;
+end;
+destructor TRecordingListForm.Destroy;
+begin FList.OnSelectItem:=nil; FList.Items.Clear; FLibrary.Free; inherited Destroy; end;
+function TRecordingListForm.SelectedFile:string;
+begin Result:=''; if FList.Selected<>nil then Result:=TRecordingEntry(FList.Selected.Data).FileName; end;
+procedure TRecordingListForm.SelectionChanged(Sender:TObject; Item:TListItem; Selected:Boolean);
+begin FPlay.Enabled:=SelectedFile<>''; FShowFile.Enabled:=FPlay.Enabled; end;
+procedure TRecordingListForm.CloseList(Sender:TObject; var CloseAction:TCloseAction);
+begin CloseAction:=caHide; end;
+procedure TRecordingListForm.AddCompleted(const Path:string; DurationMS:QWord; ImageWidth,ImageHeight:Integer);
+begin FLibrary.Add(Path,DurationMS,ImageWidth,ImageHeight); end;
+procedure TRecordingListForm.SelectKind(Kind:TMediaKind);
+begin FTabs.OnChange:=nil; FTabs.TabIndex:=Ord(Kind); FTabs.OnChange:=@TabChanged; end;
+procedure TRecordingListForm.TabChanged(Sender:TObject);
+begin if FFolder<>'' then Reload(FFolder,FExcluded,''); end;
+procedure TRecordingListForm.Reload(const Folder,ExcludedFile,SelectedPath:string);
+var I:Integer; E:TRecordingEntry; Item:TListItem; Seconds:QWord; Config:TDesktopToolsConfig;
+begin
+  FFolder:=Folder; FExcluded:=ExcludedFile; FList.Items.Clear; FLibrary.Refresh(Folder,ExcludedFile);
+  Config:=LoadToolsConfig; FLibrary.Refresh(Config.ScreenshotDir,ExcludedFile);
+  FList.Items.BeginUpdate;
+  try
+    for I:=0 to FLibrary.Count-1 do
+    begin
+      E:=FLibrary[I]; Item:=FList.Items.Add; Item.Caption:=ExtractFileName(E.FileName); Item.Data:=E;
+      if Ord(E.Kind)<>FTabs.TabIndex then begin Item.Delete; Continue; end;
+      Item.SubItems.Add(FormatDateTime('yyyy-mm-dd hh:nn',E.Modified)); Seconds:=E.DurationMS div 1000;
+      if E.DurationMS>0 then Item.SubItems.Add(Format('%.2d:%.2d',[Seconds div 60,Seconds mod 60])) else Item.SubItems.Add('—');
+      Item.SubItems.Add(FormatFloat('0.0',E.Size/1024/1024)+' MB');
+      if E.Width>0 then Item.SubItems.Add(Format('%d × %d',[E.Width,E.Height])) else Item.SubItems.Add('—');
+      if SameText(E.FileName,SelectedPath) then Item.Selected:=True;
+    end;
+    if (FList.Selected=nil)and(FList.Items.Count>0) then FList.Items[0].Selected:=True;
+  finally FList.Items.EndUpdate; end;
+  if FTabs.TabIndex=0 then
+  begin FEmpty.Caption:='还没有截图。按 F1 截图后会保存到这里。'; FPlay.Caption:='打开图片'; FSubtitle.Caption:=Format('%d 张截图  ·  %s',[FList.Items.Count,Config.ScreenshotDir]); end
+  else begin FEmpty.Caption:='还没有录像。按 F2 选好区域后开始录制。'; FPlay.Caption:='播放'; FSubtitle.Caption:=Format('%d 个录像  ·  %s',[FList.Items.Count,Folder]); end;
+  FEmpty.Visible:=FList.Items.Count=0; FPlay.Enabled:=SelectedFile<>''; FShowFile.Enabled:=FPlay.Enabled;
+end;
+procedure TRecordingListForm.RefreshClicked(Sender:TObject);
+begin Reload(FFolder,FExcluded,SelectedFile); end;
+procedure TRecordingListForm.PlayClicked(Sender:TObject);
+begin if SelectedFile<>'' then if not OpenDocument(SelectedFile) then MessageDlg('无法打开录像，请检查文件是否存在及播放器设置。',mtError,[mbOK],0); end;
+procedure TRecordingListForm.ShowFileClicked(Sender:TObject);
+var P:UnicodeString;
+begin
+  if SelectedFile='' then Exit; P:=UTF8Decode('/select,"'+SelectedFile+'"');
+  ShellExecuteW(Handle,'open','explorer.exe',PWideChar(P),nil,SW_SHOWNORMAL);
+end;
+end.

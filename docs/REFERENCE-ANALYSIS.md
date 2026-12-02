@@ -27,6 +27,13 @@
 - 对 `bdcap64.dll` 导入表可确认 GDI、WinMM、Direct3D 9、DXVA2 等依赖。
 - 已导出主程序入口伪代码及相关 PE 报告；没有完成保护层后的核心业务反编译。
 
+### REA 复核
+
+- 按用户要求，通过 REA 7.0.0 / Ghidra 12.2 对 `bdcam.exe` 进行分析。默认分析和入口反编译各在 300 秒导入分析期限内超时；这两次不算分析成功，错误记录保存在本地。
+- 改用 900 秒期限，并明确关闭 `Decompiler Switch Analysis`、`Decompiler Parameter ID` 和 `Function ID` 三项自动分析后，对 `ram:0x140e63058` 成功取得 `entry` 的 6,887 字符 C 风格伪代码，证据 ID 为 `ev_26f342f4822e71d96996e31e8241198fca1cd9d6d279fcd21e4a70f4503f88dd`。
+- 结果包含按字节移动、进位/位操作和反复解码的入口逻辑，符合已有保护层证据；它不能证明区域框、录像列表或编码器核心的具体实现。关闭分析项也会降低分析覆盖度，未声称恢复 Bandicam 完整源码。
+- 成功结果保存在 `lib/reference-analysis/rea-bandicam-entry-bounded.json`，不进入公开仓库或软件包。本项目依据用户要求，独立实现中空可拖拽/缩放区域框、录屏/直播准备阶段，以及截图/录像列表。
+
 ## 已保存的本地材料
 
 原始输出位于项目 `lib/reference-analysis/`：两款主程序的 PE 与导入表、入口伪代码、Snipaste 热键交叉引用和局部伪代码、采集 DLL 的 PE 报告、哈希与区段熵摘要。该目录被 Git 忽略，不进入公开源码与发布包。

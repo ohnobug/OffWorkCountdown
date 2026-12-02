@@ -21,7 +21,9 @@ begin
     Check(not E.CanRedo,'new stroke discards redo branch'); E.Undo;
     E.Color:=clBlue; Stroke(atHighlight,10,40,80,40); C:=ColorToRGB(E.Bitmap.Canvas.Pixels[40,40]);
     Check((C<>ColorToRGB(clWhite))and(C<>ColorToRGB(clBlue)),'highlighter blends with source');
-    E.Undo; E.AddText(Types.Point(10,10),'A'); Check(E.CanUndo,'text annotation can be undone'); E.Undo;
+    E.Undo; Check(E.Bitmap.Canvas.Pixels[40,40]=clWhite,'highlight undo restores source brightness');
+    Check(B.Canvas.Pixels[40,40]=clWhite,'native highlight blending does not mutate original bitmap');
+    E.AddText(Types.Point(10,10),'A'); Check(E.CanUndo,'text annotation can be undone'); E.Undo;
     for I:=0 to 99 do begin B.Canvas.Pen.Color:=RGB(I*2,0,0); B.Canvas.Line(I,0,I,80); end;
     E.Replace(B); Stroke(atMosaic,0,0,48,48);
     Check(E.Bitmap.Canvas.Pixels[2,2]=E.Bitmap.Canvas.Pixels[8,2],'mosaic groups source pixels');

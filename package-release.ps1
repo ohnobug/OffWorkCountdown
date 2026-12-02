@@ -1,4 +1,4 @@
-param([string]$Version = '2.2.0', [string]$LazarusDir = 'D:\lazarus', [switch]$SkipBuild)
+param([string]$Version = '2.2.0', [string]$LazarusDir = 'D:\lazarus', [switch]$SkipBuild, [string]$BinaryPath='bin\OffWorkCountdown.exe')
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?$') { throw 'Invalid release version.' }
 Push-Location $PSScriptRoot
@@ -9,7 +9,7 @@ try {
     $stageDir = Join-Path $releaseDir ('package-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
     $binaryName = $projectName + '.exe'
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'bin\OffWorkCountdown.exe') -Destination (Join-Path $stageDir $binaryName)
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $BinaryPath) -Destination (Join-Path $stageDir $binaryName)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'bin\DesktopLive.dll') -Destination $stageDir
     foreach ($docName in @('README.md', 'README.en.md', 'RELEASE_NOTES.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'Install-Components.cmd', 'Start-Here.html')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $docName) -Destination $stageDir

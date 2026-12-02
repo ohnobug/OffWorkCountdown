@@ -1,0 +1,145 @@
+program ToolsUITests;
+{$mode objfpc}{$H+}{$codepage utf8}
+{$R ../app.res}
+uses Interfaces, Forms, Classes, SysUtils, Types, Windows, Graphics, Controls,
+  StdCtrls, ComCtrls, RegionPicker, RecordingLibrary, RecordingListForm, SettingsDialog,
+  AppConfig, ToolsConfig, CaptureIcons, LMessages;
+type TDriver=class
+  Starts:Integer; Bounds:TRect;
+  procedure Start(Sender:TObject; const Region:TRect);
+end;
+var Count,I,J:Integer; Base,OldBase,OldProfile,Movie,Shot:string; L:TRecordingLibrary;
+    F:TFileStream; Picker:TRegionPicker; Driver:TDriver; R,D:TRect; Region:HRGN;
+    Settings:TClockSettingsForm; Nav:TListBox; Pages:TPageControl; KeyMain,KeyAll:TEdit;
+    Adjust:TButton; Bitmap:Graphics.TBitmap; PNG:TPortableNetworkGraphic; C:TClockConfig;
+    Media:TRecordingListForm; Tabs:TTabControl; List:TListView;
+procedure Check(OK:Boolean; const Name:string);
+begin Inc(Count); if not OK then begin WriteLn('FAIL: '+Name); Flush(Output); Halt(1); end; WriteLn('PASS: '+Name); end;
+procedure TDriver.Start(Sender:TObject; const Region:TRect);
+begin Inc(Starts); Bounds:=Region; end;
+procedure Touch(const Path:string);
+var V:Byte;
+begin F:=TFileStream.Create(Path,fmCreate); try V:=0; F.WriteBuffer(V,1); finally F.Free; end; end;
+procedure RenderSettings(const Name:string);
+var WindowBounds,ClientBounds:TRect;
+  procedure CreateHandles(Parent:TWinControl);
+  var K:Integer;
+  begin Parent.HandleNeeded; for K:=0 to Parent.ControlCount-1 do if Parent.Controls[K] is TWinControl then CreateHandles(TWinControl(Parent.Controls[K])); end;
+  procedure PaintGraphics(Parent:TWinControl);
+  var K,Saved:Integer; Control:TControl; P:TPoint;
+  begin
+    for K:=0 to Parent.ControlCount-1 do
+    begin
+      Control:=Parent.Controls[K]; if not Control.IsVisible then Continue;
+      if Control is TWinControl then PaintGraphics(TWinControl(Control))
+      else if Control is TGraphicControl then
+      begin
+        P:=Control.ClientToScreen(Types.Point(0,0)); Saved:=SaveDC(Bitmap.Canvas.Handle);
+        try
+          SetViewportOrgEx(Bitmap.Canvas.Handle,P.X-Settings.Left,P.Y-Settings.Top,nil);
+          IntersectClipRect(Bitmap.Canvas.Handle,0,0,Control.Width,Control.Height);
+          Control.Perform(LM_PAINT,Bitmap.Canvas.Handle,0);
+        finally RestoreDC(Bitmap.Canvas.Handle,Saved); end;
+      end;
+    end;
+  end;
+begin
+  Settings.Position:=poDesigned; CreateHandles(Settings);
+  Settings.SetBounds(GetSystemMetrics(SM_XVIRTUALSCREEN)+GetSystemMetrics(SM_CXVIRTUALSCREEN)+1000,1000,Settings.Width,Settings.Height);
+  Settings.ShowInTaskbar:=stNever;
+  SetWindowLongPtr(Settings.Handle,GWL_EXSTYLE,GetWindowLongPtr(Settings.Handle,GWL_EXSTYLE)or WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW);
+  Settings.Visible:=True; ShowWindow(Settings.Handle,SW_SHOWNOACTIVATE); Application.ProcessMessages; UpdateWindow(Settings.Handle);
+  Bitmap:=Graphics.TBitmap.Create; PNG:=TPortableNetworkGraphic.Create;
+  try
+    GetWindowRect(Settings.Handle,WindowBounds); GetClientRect(Settings.Handle,ClientBounds);
+    WriteLn('LAYOUT: ',Settings.Width,'x',Settings.Height,' client ',Settings.ClientWidth,'x',Settings.ClientHeight,' native ',WindowBounds.Right-WindowBounds.Left,'x',WindowBounds.Bottom-WindowBounds.Top,' client ',ClientBounds.Right,'x',ClientBounds.Bottom);
+    Check(ClientBounds.Bottom>=612,'settings footer fits native client area');
+    Bitmap.SetSize(WindowBounds.Right-WindowBounds.Left,WindowBounds.Bottom-WindowBounds.Top); Settings.PaintTo(Bitmap.Canvas,0,0); PaintGraphics(Settings);
+    PNG.Assign(Bitmap); PNG.SaveToFile('docs\screenshots\'+Name);
+  finally Settings.Visible:=False; PNG.Free; Bitmap.Free; end;
+end;
+begin
+  Application.Initialize; Base:=ExpandFileName('lib\tests\ui-'+IntToStr(GetCurrentProcessId)); ForceDirectories(Base);
+  OldBase:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA'); OldProfile:=SysUtils.GetEnvironmentVariable('USERPROFILE');
+  SetEnvironmentVariable('LOCALAPPDATA',PChar(Base)); SetEnvironmentVariable('USERPROFILE','C:\Users\Example');
+  try
+    Movie:=Base+'\录像.mp4'; Shot:=Base+'\截图.png'; Touch(Movie); Touch(Shot); Touch(Base+'\saving.mp4'); Touch(Base+'\ignore.txt');
+    L:=TRecordingLibrary.Create(Base+'\index.json');
+    try
+      L.Add(Movie,5123,320,180); L.Add(Movie,5123,320,180); L.Add(Shot,0,200,100);
+      Check(L.Count=2,'library deduplicates saved media');
+      L.Refresh(Base,Base+'\saving.mp4'); Check(L.Count=2,'library excludes active output and unrelated files');
+    finally L.Free; end;
+    L:=TRecordingLibrary.Create(Base+'\index.json');
+    try
+      L.Refresh(Base,Base+'\saving.mp4'); Check(L.Count=2,'media index survives restart');
+      for I:=0 to L.Count-1 do if L[I].Kind=mkRecording then Check((L[I].DurationMS=5123)and(L[I].Width=320),'recording metadata survives restart');
+      SysUtils.DeleteFile(Shot); L.Refresh(Base,Base+'\saving.mp4'); Check(L.Count=1,'missing files leave list without deleting other media');
+    finally L.Free; end;
+    Driver:=TDriver.Create; Picker:=TRegionPicker.CreatePicker(Types.Rect(100,100,500,400),'开始推流');
+    try
+      Picker.OnStart:=@Driver.Start; Region:=CreateRectRgn(0,0,0,0); GetWindowRgn(Picker.Handle,Region);
+      Check(not PtInRegion(Region,100,100),'region frame has a real input hole for live desktop'); DeleteObject(Region);
+      Check(Driver.Starts=0,'preparing region does not start streaming'); Picker.Start;
+      Check((Driver.Starts=1)and(Driver.Bounds.Left=100)and(Driver.Bounds.Right=500),'start uses selected screen coordinates');
+      D:=Types.Rect(-1920,-1080,1920,1080); R:=AdjustRegion(Types.Rect(-500,100,-100,400),D,9,-4000,4000);
+      Check((R.Left=-1920)and(R.Bottom=1080)and(R.Right-R.Left=400),'moving clamps region across negative-coordinate desktop');
+      for I:=1 to 8 do
+      begin
+        R:=AdjustRegion(Types.Rect(-500,100,-100,400),D,I,4000,-4000);
+        Check((R.Right-R.Left>=192)and(R.Bottom-R.Top>=100)and(R.Left>=D.Left)and(R.Top>=D.Top)and(R.Right<=D.Right)and(R.Bottom<=D.Bottom),'resize grip '+IntToStr(I)+' respects size and desktop bounds');
+      end;
+    finally Picker.Free; Driver.Free; end;
+    C:=LoadConfig; Settings:=TClockSettingsForm.CreateSettings(nil,C);
+    try
+      Nav:=nil; Pages:=nil; KeyMain:=nil; KeyAll:=nil; Adjust:=nil;
+      for I:=0 to Settings.ComponentCount-1 do
+      begin
+        if Settings.Components[I] is TListBox then Nav:=TListBox(Settings.Components[I]);
+        if (Settings.Components[I] is TPageControl)and(TPageControl(Settings.Components[I]).PageCount=5) then Pages:=TPageControl(Settings.Components[I]);
+        if Settings.Components[I] is TEdit then
+        begin
+          if TEdit(Settings.Components[I]).Parent is TTabSheet then
+          begin
+            if (TTabSheet(TEdit(Settings.Components[I]).Parent).Caption='截屏设置')and(TEdit(Settings.Components[I]).Text='F1') then KeyMain:=TEdit(Settings.Components[I]);
+            if (TTabSheet(TEdit(Settings.Components[I]).Parent).Caption='快捷键')and(TEdit(Settings.Components[I]).Text='F1') then KeyAll:=TEdit(Settings.Components[I]);
+          end;
+        end;
+        if (Settings.Components[I] is TButton)and(TButton(Settings.Components[I]).Caption='调整位置') then Adjust:=TButton(Settings.Components[I]);
+      end;
+      Check(Assigned(Nav)and Assigned(Pages)and not Pages.ShowTabs,'settings use sidebar without misaligned top tabs');
+      Check((Nav.Items.Count=5)and(Nav.Items[4]='快捷键'),'settings retain separate features plus shortcut page');
+      Check(Assigned(KeyMain)and Assigned(KeyAll),'screenshot shortcut exists in both pages');
+      KeyAll.Text:='Ctrl+Alt+A'; Check(KeyMain.Text=KeyAll.Text,'central shortcut change updates feature page');
+      KeyMain.Text:='Ctrl+Alt+B'; Check(KeyAll.Text=KeyMain.Text,'feature shortcut change updates central page');
+      Check(Settings.ToolsValue.ScreenshotKey='Ctrl+Alt+B','saving uses synchronized shortcut');
+      KeyMain.Text:='F1';
+      Check(Assigned(Adjust)and(Adjust.Parent is TTabSheet)and(TTabSheet(Adjust.Parent).Caption='外观'),'adjust position belongs to clock appearance page');
+      for I:=0 to 4 do
+      begin
+        Nav.ItemIndex:=I; Nav.OnSelectionChange(Nav,True); Check(Pages.ActivePageIndex=I,'sidebar changes category '+IntToStr(I));
+      end;
+      Nav.ItemIndex:=0; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-screenshot.png');
+      Nav.ItemIndex:=2; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-live.png');
+      Nav.ItemIndex:=4; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-hotkeys.png');
+    finally Settings.Free; end;
+    Touch(Shot); Media:=TRecordingListForm.CreateList;
+    try
+      Media.AddCompleted(Movie,5123,320,180); Media.AddCompleted(Shot,0,200,100);
+      Tabs:=nil; List:=nil;
+      for I:=0 to Media.ComponentCount-1 do
+      begin if Media.Components[I] is TTabControl then Tabs:=TTabControl(Media.Components[I]); if Media.Components[I] is TListView then List:=TListView(Media.Components[I]); end;
+      Media.SelectKind(mkScreenshot); Media.Reload(Base,Base+'\saving.mp4',Shot);
+      Check(Assigned(Tabs)and(Tabs.Tabs.Count=2)and(List.Items.Count=1),'media library has separate screenshot and recording lists');
+      Media.SelectKind(mkRecording); Media.Reload(Base,Base+'\saving.mp4',Movie);
+      Check((List.Items.Count=1)and(List.Selected<>nil)and(List.Selected.Caption='录像.mp4'),'saved recording is selected in video list');
+    finally Media.Free; end;
+    Bitmap:=Graphics.TBitmap.Create; PNG:=TPortableNetworkGraphic.Create;
+    try
+      Bitmap.SetSize(576,56); Bitmap.Canvas.Brush.Color:=$00251B11; Bitmap.Canvas.FillRect(0,0,576,56);
+      for I:=0 to 11 do DrawCaptureIcon(Bitmap.Canvas,Types.Rect(I*48+12,16,I*48+36,40),I,$00E8DED2,$00251B11);
+      PNG.Assign(Bitmap); PNG.SaveToFile('docs\screenshots\capture-icons.png');
+    finally PNG.Free; Bitmap.Free; end;
+  finally SetEnvironmentVariable('LOCALAPPDATA',PChar(OldBase)); SetEnvironmentVariable('USERPROFILE',PChar(OldProfile)); end;
+  WriteLn('PASS: ',Count,' region, library and settings UI checks');
+end.

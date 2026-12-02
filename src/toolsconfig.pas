@@ -6,7 +6,7 @@ type
   TDesktopToolsConfig = record
     ScreenshotKey, RecordKey, LiveKey, ScreenshotDir, RecordDir: string;
     RecordFPS, LiveFPS, LivePort, LiveQuality, LiveMaxViewers: Integer;
-    RecordCursor: Boolean;
+    RecordCursor,SaveScreenshotHistory: Boolean;
   end;
 function LoadToolsConfig: TDesktopToolsConfig;
 procedure SaveToolsConfig(const C: TDesktopToolsConfig);
@@ -48,6 +48,7 @@ begin
   I := TMemIniFile.Create(ConfigPath);
   try
     Result.ScreenshotKey := I.ReadString('Screenshot','Hotkey','F1');
+    Result.SaveScreenshotHistory:=I.ReadBool('Screenshot','SaveHistory',True);
     Result.RecordKey := I.ReadString('Recording','Hotkey','F2');
     Result.LiveKey := I.ReadString('Live','Hotkey','F3');
     Result.ScreenshotDir := I.ReadString('Screenshot','Directory',Base + '\Pictures\OffWorkCountdown');
@@ -73,6 +74,7 @@ begin
   I := TMemIniFile.Create(Path + '.tmp');
   try
     I.WriteString('Screenshot','Hotkey',C.ScreenshotKey);
+    I.WriteBool('Screenshot','SaveHistory',C.SaveScreenshotHistory);
     I.WriteString('Screenshot','Directory',C.ScreenshotDir);
     I.WriteString('Recording','Hotkey',C.RecordKey);
     I.WriteString('Recording','Directory',C.RecordDir);

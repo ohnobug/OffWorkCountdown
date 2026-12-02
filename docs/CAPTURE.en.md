@@ -14,11 +14,11 @@ While selecting with F1, hold **Alt** to see a pixel magnifier, crosshair, deskt
 
 ## F2 recording
 
-Press F2 and select a region. Recording starts on release and a persistent red frame marks the region. Press F2 to pause, and again to resume. Click **停止并保存** to export H264 MP4. Pauses are excluded from the merged recording. Settings control the video output folder, frame rate and cursor. Current recording is video-only, without system or microphone audio. Exiting the app finishes an active recording first. On export failure the notification identifies the recovery segments; successful export removes temporary segments.
+Press F2 and select a region. A hollow, independent frame remains on the live desktop. Drag its toolbar background to move it, and edges or corners to resize. Click **开始录屏**, or press F2 again, to start. A persistent red frame marks the fixed recording region. F2 pauses/resumes. Click **停止并保存** to export H264 MP4 and open the recording list with the new video selected. Pauses are excluded from the merged recording. Current recording is video-only. Exiting finishes an active recording first. Failed exports retain recovery segments; successful exports remove them.
 
 ## F3 live viewing
 
-Press F3, select a region, then move the selection or adjust its corners. Click **开始推流** inside it to start. Selection alone does not start streaming; the minimum region is 100 × 44 pixels. Copy the complete viewing URL from the control window and open it on another device on the same LAN. **停止直播** stops streaming. **收起** hides the control window; F3 shows it again.
+Press F3 and select a region. An independent hollow frame leaves the desktop live and interactive. Drag the toolbar background to move it, and edges/corners to resize. Click **开始推流** inside it to start. Minimum frame size is 192 × 100 pixels. Capture bounds stay fixed while recording/streaming; stop to adjust again. Copy the full viewing URL and open it on another LAN device. **停止直播** stops streaming. **收起** hides the control window; F3 shows it again.
 
 The DLL manages native lighttpd, FFmpeg H264 publishing and MediaMTX/WebRTC delivery. Each session has a new random viewing path. Old URLs stop working when streaming ends. Select the real LAN address rather than 127.0.0.1. Port 8765 is preferred; an available port is selected if it is already occupied. Windows may ask you to allow lighttpd and MediaMTX network access; the app does not change firewall rules. Web-page HTTP and WebRTC media are separate connections. No public Internet relay or remote-control feature is configured.
 
@@ -26,4 +26,6 @@ Defaults are 15 FPS, quality 75 and a 10-viewer cap. The cap can be set to 1–1
 
 ## Settings and hotkey conflicts
 
-**截屏设置**, **录屏设置**, **直播设置** and **下班倒计时设置** separate the four functions. The countdown retains work/income, appearance and label subpages. F1/F2/F3 defaults can be changed independently. If Snipaste already owns F1/F3, exit it or choose different shortcuts. F12 is reserved by Windows.
+The sidebar separates screenshot, recording, live, clock and shortcut settings. The central **快捷键** page and individual feature pages edit the same F1/F2/F3 values with two-way synchronization. Clock position adjustment is inside **时钟 → 外观**. F12 is reserved by Windows. If Snipaste owns F1/F3, exit it or choose different shortcuts.
+
+Double-click the tray icon to open **截图与录像**, with separate screenshot and video lists. Double-click an entry to open it; reveal it in Explorer or refresh the list. Screenshot originals are automatically archived by default; turn off **自动保存截图到列表** in screenshot settings to disable that. Manually saved edits are also indexed. Double-clicking a pinned screenshot copies it without darkening its content. Right-click the tray for settings or **调整下班倒计时位置**.

@@ -15,9 +15,9 @@ type
   end;
 var Driver:TDriver; R:TRect; B:Graphics.TBitmap; A:TCaptureAction; I,J,Count:Integer;
     Window:TForm; ExtractButton:TButton; Menu:TPopupMenu; Picture:TPaintBox; PenButton:TSpeedButton; Key:Word;
-    PNG:TPortableNetworkGraphic; Pixels:TLazIntfImage; Stream:TMemoryStream;
+    PNG:TPortableNetworkGraphic; Pixels:TLazIntfImage; Stream:TMemoryStream; Shade:Graphics.TBitmap;
 procedure Check(Value:Boolean; const Name:string);
-begin Inc(Count); if not Value then raise Exception.Create('FAIL: '+Name); WriteLn('PASS: '+Name); end;
+begin Inc(Count); if not Value then begin WriteLn('FAIL: '+Name); Flush(Output); Halt(1); end; WriteLn('PASS: '+Name); end;
 procedure TDriver.Command(Action:TCaptureAction; Image:Graphics.TBitmap);
 begin Inc(CommandCount); LastAction:=Action; LastWidth:=Image.Width; LastPixel:=Image.Canvas.Pixels[30,30]; end;
 function FindMenu(Parent:TMenuItem; const Caption:string):TMenuItem;
@@ -39,20 +39,20 @@ begin
   Selector.OnMouseUp(Selector,mbLeft,[],300,240);
   if Mode=smLive then
   begin
-    Check(Selector.ModalResult=mrNone,'F3 selection does not automatically start streaming');
-    for I:=0 to Selector.ControlCount-1 do
-      if (Selector.Controls[I] is TButton) and (TButton(Selector.Controls[I]).Caption='开始推流') then
-      begin
-        B:=TButton(Selector.Controls[I]);
-        Check(B.Visible and (B.Left>=100) and (B.Top>=100) and
-          (B.Left+B.Width<=300)and(B.Top+B.Height<=240),'start-stream button is inside selected region');
-        B.Click; Exit;
-      end;
-    raise Exception.Create('Missing start-stream button');
+    Check(Selector.ModalResult=mrOK,'F3 releases frozen desktop after initial selection');
   end;
 end;
 begin
   Application.Initialize; Driver:=TDriver.Create;
+  B:=Graphics.TBitmap.Create;
+  try
+    B.SetSize(20,20); B.Canvas.Brush.Color:=clWhite; B.Canvas.FillRect(0,0,20,20);
+    Shade:=CreateSelectionShade(B);
+    try
+      Check(B.Canvas.Pixels[10,10]=clWhite,'selection shade must not darken source image');
+      Check(Shade.Canvas.Pixels[10,10]<>clWhite,'selection overlay is dimmed separately');
+    finally Shade.Free; end;
+  finally B.Free; end;
   Driver.Timer:=TTimer.Create(nil); Driver.Timer.Enabled:=False;
   Driver.Timer.Interval:=50; Driver.Timer.OnTimer:=@Driver.Tick;
   try
@@ -94,10 +94,12 @@ begin
           end;
           Picture.OnMouseDown(Picture,mbRight,[],30,30);
           Check(Window.Visible,'right click keeps screenshot open');
+          Picture.OnDblClick(Picture);
+          Check((Driver.LastAction=caCopy)and(Driver.CommandCount=2),'double click copies screenshot once');
           Check(Assigned(PenButton),'annotation toolbar exposes pen'); PenButton.Click;
           Picture.OnMouseDown(Picture,mbLeft,[],10,30); Picture.OnMouseMove(Picture,[ssLeft],80,30);
           Picture.OnMouseUp(Picture,mbLeft,[],80,30);
-          Check(Driver.CommandCount=1,'annotating image does not invoke OCR');
+          Check(Driver.CommandCount=2,'annotating image does not invoke OCR');
           FindMenu(Menu.Items,'复制图像').Click;
           Check((Driver.LastAction=caCopy)and(Driver.LastPixel=$00284DFF),'copy uses annotated pixels');
           Key:=Ord('Z'); Window.OnKeyDown(Window,Key,[ssCtrl]); FindMenu(Menu.Items,'复制图像').Click;
