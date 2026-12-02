@@ -1,0 +1,46 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OffWorkCountdown User Guide</title><style>body{font-family:system-ui,"Microsoft YaHei",sans-serif;max-width:980px;margin:40px auto;padding:0 24px;color:#172a35;line-height:1.8}h1,h2{line-height:1.35}h2{margin-top:36px;border-top:1px solid #ddd;padding-top:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:8px;text-align:left}img{max-width:100%;height:auto}pre,code{background:#f1f5f5;border-radius:4px}pre{padding:16px;overflow:auto}a{color:#126044}@media(max-width:600px){body{margin:20px auto;padding:0 16px}}</style></head><body><h1 id="offworkcountdown-user-guide">OffWorkCountdown user guide</h1>
+<p><a href="%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E.html">Windows 中文说明</a> · <a href="macOS%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E.html">macOS 中文说明</a></p>
+<h2 id="download-and-first-launch">Download and first launch</h2>
+<p>Open <strong>Releases → Assets</strong>. Windows users can run <code>OffWorkCountdown.exe</code> or extract the entire <code>windows-x64.zip</code> package. Mac users need <code>macos-arm64.zip</code> for Apple M-series chips or <code>macos-x64.zip</code> for Intel. “Source code” archives are for developers.</p>
+<p>Mac requires macOS 13 or newer. Extract the ZIP, copy <code>OffWorkCountdown.app</code> to Applications and open it. Mac builds are not Developer ID signed or Apple notarized; verify the download source and checksums and follow <a href="https://support.apple.com/102445">Apple's security guidance</a> if macOS blocks opening.</p>
+<h2 id="windows-set-work-time-and-income">Windows: set work time and income</h2>
+<ol>
+<li>Open <strong>设置 → 工作与收入</strong>.</li>
+<li>Enter your start/end times, lunch start, lunch duration, daily pay and working days.</li>
+<li>Save. Morning and afternoon working durations are calculated automatically.</li>
+<li>Right-click the tray clock and choose <strong>调整位置</strong> to move the widget.</li>
+<li>Drag the widget, right-click it for the floating adjustment panel, then click <strong>保存</strong> when finished.</li>
+</ol>
+<p>For a 09:00–18:00 schedule with lunch from 12:00 to 13:00, paid working time is eight hours. Income is estimated as daily pay multiplied by completed paid time divided by total paid time. Lunch pauses income growth, while the countdown still targets the final end time. Working days are determined by the shift's start date, including overnight shifts.</p>
+<p>The default daily pay is zero: enter your own value to enable a meaningful income estimate. It is a fixed daily-pay estimate, not payroll accounting or currency conversion.</p>
+<h2 id="windows-choose-a-layout">Windows: choose a layout</h2>
+<p>Open <strong>设置 → 外观</strong>. The screenshots below are exported by the application's renderer with explicitly supplied documentation values, rather than real personal pay information.</p>
+<h3 id="compact-strip">Compact strip</h3>
+<p><img src="screenshots/layout-strip.png" alt="Compact strip" /></p>
+<h3 id="information-card">Information card</h3>
+<p><img src="screenshots/layout-card.png" alt="Information card" /></p>
+<h3 id="analog-clock">Analog clock</h3>
+<p><img src="screenshots/layout-clock.png" alt="Analog clock" /></p>
+<p>Digital countdown, analog clock and income can be toggled independently. At least one must remain visible. The analog clock shows the current time; the countdown shows time until the shift ends. The progress indicator uses paid work duration and pauses during lunch.</p>
+<p>Under <strong>设置 → 文字</strong>, edit or clear title, labels and the amount prefix. An amount prefix such as a currency symbol changes the displayed text only.</p>
+<h2 id="windows-move-and-change-opacity">Windows: move and change opacity</h2>
+<p>In placement mode, drag the card. Right-click it to open the floating adjustment panel. Drag the panel by its heading or empty area, and use its opacity slider to preview transparency. The panel opens toward the current monitor's usable area near screen edges.</p>
+<p><strong>保存</strong> commits position and opacity. <strong>取消</strong> or Esc restores the previous saved placement. Enter also saves. Closing the panel hides it without saving. Once saved, the widget returns to the desktop layer and mouse input passes through to the desktop.</p>
+<p>Use the tray icon to reopen settings or exit. If the icon is hidden, expand the tray overflow area, or run the EXE again to open settings in the existing instance.</p>
+<h2 id="macos-basic-desktop-countdown">macOS: basic desktop countdown</h2>
+<p>The Mac edition is a native basic countdown. It supports daily/overnight times, title and progress toggles, placement, opacity and a menu-bar clock. Windows-only income, lunch/workday rules, three layouts and custom labels are not included in the current Mac edition.</p>
+<p><img src="images/macos-settings.png" alt="Mac settings" /></p>
+<ol>
+<li>Set start and end times and click <strong>保存设置</strong>. Defaults are 09:00–18:00.</li>
+<li>Drag the card to a suitable location. Use the opacity slider if needed.</li>
+<li>Click <strong>保存并嵌入桌面</strong>. The card moves behind ordinary windows and becomes mouse-transparent.</li>
+<li>Click the clock icon in the top menu bar for <strong>时间与显示设置</strong>, <strong>调整桌面位置</strong> or <strong>退出</strong>.</li>
+</ol>
+<p><img src="images/macos-main.png" alt="Mac placement view" /></p>
+<p>The Mac schedule repeats daily, including weekends. It has no persistent Dock icon after launch. Desktop spaces, Stage Manager or wallpaper utilities may affect placement; use the menu-bar position command if necessary. Native builds and logic tests have passed on Apple Silicon and Intel CI; all desktop configurations have not been visually tested.</p>
+<h2 id="settings-updates-and-common-questions">Settings, updates and common questions</h2>
+<p>Windows settings: <code>%LOCALAPPDATA%\OffWorkCountdown\settings.ini</code>. Mac settings use standard per-user application preferences. Exit from the tray/menu-bar clock before replacing an executable or app. Keep settings to retain preferences.</p>
+<p>Income stays at zero: check daily pay, start time and selected working days. Income pauses during lunch and changes only after enough time has accrued for another cent.</p>
+<p>Cannot find the widget: return to the desktop, then use the tray or menu-bar clock to reposition it. Ordinary application windows can cover a desktop widget.</p>
+<p>Neither edition replaces the wallpaper image or desktop icons, or enables login autostart automatically.</p>
+</body></html>

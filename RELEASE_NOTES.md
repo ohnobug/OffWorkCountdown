@@ -1,17 +1,25 @@
-# OffWorkCountdown v1.0.0
+# OffWorkCountdown v2.1.0
 
 ## 简体中文
 
-首个公开版本：毫秒倒计时、跨午夜夜班、桌面嵌入、托盘操作、单实例、拖动定位、不透明度，以及标题 / 工作进度独立开关。设置保存在当前用户的本地配置目录。
+新增 Apple 芯片及 Intel 原生 macOS 下载包，完善中英文图文操作指南和实际程序截图。Windows 延续 v2.0.1 的午休 / 工作日 / 日薪收入计算、三种布局、文字自定义和可拖动浮动调整面板。
 
-下载 `OffWorkCountdown.exe` 直接运行，或解压 `OffWorkCountdown-v1.0.0-windows-x64.zip`。附中英文说明和 SHA-256 校验文件。适用于 Windows 10 / 11 x64，当前界面为中文。Explorer 桌面层兼容性可能因系统或壁纸软件而异。
+Mac 当前为基础倒计时版本：日班 / 夜班、毫秒读数、标题和进度开关、桌面位置、不透明度及菜单栏入口。Windows 的收入、午休 / 工作日规则及三布局扩展尚未移植到 Mac；详情见平台使用说明。
 
-这是首次发布，没有此前线上版本。更新或恢复前先从托盘退出，再替换 EXE；保留 `settings.ini` 即可保留设置。
+下载选择：Windows 64 位 EXE / windows-x64.zip；Apple M 系列 macos-arm64.zip；Intel Mac macos-x64.zip。Mac 需要 macOS 13+，尚未使用 Apple Developer ID 签名或进行 Apple 公证。ZIP 内附中英文图文指南，发布页附 SHA-256 校验文件。
+
+Mac 原生编译及逻辑测试在两种架构上通过，未对所有桌面空间、台前调度和壁纸软件组合进行实机视觉验证。
+
+此前线上 Windows 版本为 v2.0.1。需要恢复时先从托盘退出，再从该 Release 下载已验证 EXE 替换；保留 settings.ini，不回滚用户设置。
 
 ## English
 
-Initial public release: millisecond countdown, overnight shifts, desktop attachment, tray controls, single-instance handling, drag placement, opacity adjustment, and independent title/progress toggles. Settings are stored in the current user's local application data directory.
+Adds native Apple Silicon and Intel macOS packages, illustrated Chinese/English guides, and actual app screenshots. Windows retains the v2.0.1 lunch/workday/daily-pay income rules, three layouts, custom labels and draggable adjustment panel.
 
-Run `OffWorkCountdown.exe` directly or extract `OffWorkCountdown-v1.0.0-windows-x64.zip`. Chinese/English documentation and SHA-256 checksums are included. Intended for Windows 10 / 11 x64; the UI is currently Chinese. Explorer desktop-layer compatibility varies by system and wallpaper software.
+The Mac edition is a basic countdown: daily/overnight shifts, milliseconds, title/progress toggles, position, opacity and menu-bar controls. Windows income, lunch/workday rules and layout extensions are not yet included on Mac. See platform guides for differences.
 
-This is the first release; there is no previous published version. Exit using the tray menu before replacing the EXE for an update or rollback. Keep `settings.ini` to retain preferences.
+Choose Windows x64 EXE/ZIP, Apple Silicon macos-arm64 ZIP, or Intel macos-x64 ZIP. Mac requires macOS 13+. Mac builds are not Developer ID signed or Apple notarized. Packages include illustrated bilingual guides; SHA-256 checksums are provided.
+
+Native Mac builds and logic tests pass for both architectures. All desktop-space, Stage Manager and wallpaper combinations have not been visually tested.
+
+Previous published Windows version: v2.0.1. For rollback, exit via the tray and replace the EXE with its verified Release binary. Retain settings.ini to preserve preferences.

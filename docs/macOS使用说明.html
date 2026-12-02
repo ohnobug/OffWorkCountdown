@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OffWorkCountdown User Guide</title><style>body{font-family:system-ui,"Microsoft YaHei",sans-serif;max-width:980px;margin:40px auto;padding:0 24px;color:#172a35;line-height:1.8}h1,h2{line-height:1.35}h2{margin-top:36px;border-top:1px solid #ddd;padding-top:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:8px;text-align:left}img{max-width:100%;height:auto}pre,code{background:#f1f5f5;border-radius:4px}pre{padding:16px;overflow:auto}a{color:#126044}@media(max-width:600px){body{margin:20px auto;padding:0 16px}}</style></head><body><h1 id="offworkcountdown-macos">OffWorkCountdown · macOS 使用说明</h1>
+<p><a href="GUIDE.en.html">English</a> · <a href="%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E.html">Windows 版说明</a></p>
+<h2 id="section">下载与首次打开</h2>
+<p>在 Releases → Assets 中，Apple M 系列芯片选择 <code>macos-arm64.zip</code>，Intel Mac 选择 <code>macos-x64.zip</code>。芯片类型可在苹果菜单 →“关于本机”查看。需要 macOS 13 或更新版本。</p>
+<p>解压后，把 <code>OffWorkCountdown.app</code> 拖到“应用程序”，再双击。Mac 包尚未使用 Apple Developer ID 签名或进行 Apple 公证；如系统阻止打开，请先核对来源和校验文件，再按照 <a href="https://support.apple.com/102445">Apple 的安全说明</a> 处理。</p>
+<h2 id="section-1">设置时间</h2>
+<p><img src="images/macos-settings.png" alt="Mac 设置窗口" /></p>
+<ol>
+<li>设置上班和下班时间，默认为 09:00–18:00。</li>
+<li>下班早于上班时按跨午夜夜班计算，例如 22:00–次日 06:00。</li>
+<li>需要时勾选标题和工作进度，再点击“保存设置”。</li>
+</ol>
+<h2 id="section-2">移动卡片并保存</h2>
+<p><img src="images/macos-main.png" alt="Mac 调整状态" /></p>
+<ol>
+<li>按住卡片背景拖动到想放的位置。</li>
+<li>拖动“不透明度”滑块，数值越小越透明。</li>
+<li>点击“保存并嵌入桌面”。保存后，普通窗口能覆盖卡片，鼠标也能穿过卡片操作桌面。</li>
+</ol>
+<p>此后点击屏幕顶部菜单栏的时钟图标，可以打开“时间与显示设置”、进入“调整桌面位置”，或“退出”。程序作为菜单栏小工具运行，不常驻 Dock。</p>
+<h2 id="mac">当前 Mac 版范围</h2>
+<p>Mac 版提供基础日班 / 夜班倒计时、毫秒读数、标题 / 进度开关、位置和不透明度。每天重复，包括周末。</p>
+<p>Windows 版的收入计算、午休 / 工作日规则、三种布局及自定义标签，当前 Mac 版尚未包含。请按自己需要选择平台版本。</p>
+<p>Apple 芯片与 Intel 的原生编译和逻辑检查均已通过，但未对所有桌面空间、台前调度和第三方壁纸组合进行实机视觉验证。如果看不到卡片，先回到桌面，再通过菜单栏时钟重新调整位置。</p>
+<h2 id="section-3">更新与退出</h2>
+<p>退出使用菜单栏时钟 →“退出”。更新时先退出，再替换应用程序。时间、位置和显示选项保存在当前用户的应用偏好设置中，替换 <code>.app</code> 无需删除这些设置。程序不会替换原壁纸或自动添加登录启动。</p>
+</body></html>
