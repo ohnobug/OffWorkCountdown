@@ -63,7 +63,7 @@ struct SettingsView: View {
                     else { save(start, end, title, progress) }
                 }.keyboardShortcut(.defaultAction)
             }
-        }.padding(28).frame(width: 430)
+        }.padding(28).frame(width: 430).background(Color(NSColor.windowBackgroundColor))
     }
 }
 @MainActor final class DesktopDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {

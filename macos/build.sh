@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-version="${1:-1.1.0}"
+version="${1:-2.1.0}"
 project="OffWorkCountdown"
 swift test
 swift build -c release

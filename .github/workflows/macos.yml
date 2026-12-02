@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Test, build app and export native screenshots
-        run: bash macos/build.sh 1.1.0
+        run: bash macos/build.sh 2.1.0
       - uses: actions/upload-artifact@v4
         with:
           name: OffWorkCountdown-macos-${{ matrix.arch }}
