@@ -3,8 +3,12 @@ import AppKit
 import CoreGraphics
 
 @MainActor final class ClockModel: ObservableObject {
-    @Published var now = Date(), start = 540, end = 1080
-    @Published var showTitle = false, showProgress = false, editing = true
+    @Published var now = Date()
+    @Published var start = 540
+    @Published var end = 1080
+    @Published var showTitle = false
+    @Published var showProgress = false
+    @Published var editing = true
     @Published var opacity = 0.9
     var onSave: (() -> Void)?, onSettings: (() -> Void)?, onOpacity: ((Double) -> Void)?
     var info: ShiftInfo { WorkClock.calculate(now: now, startMinute: start, endMinute: end) }
@@ -33,7 +37,10 @@ struct ClockCard: View {
     }
 }
 struct SettingsView: View {
-    @State var start: Date, end: Date, title: Bool, progress: Bool
+    @State var start: Date
+    @State var end: Date
+    @State var title: Bool
+    @State var progress: Bool
     @State private var error = ""
     var save: (Date, Date, Bool, Bool) -> Void
     var cancel: () -> Void
