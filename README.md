@@ -1,93 +1,55 @@
-# 下班倒计时
+# OffWorkCountdown · 下班倒计时
 
-使用 `D:\lazarus` 的 Lazarus 4.8 / Free Pascal 3.2.2 编写的 Windows 64 位桌面小组件。
+[English](README.en.md) | **简体中文**
 
-## 运行
+Windows x64 桌面倒计时小组件，显示距离下班的时、分、秒和毫秒。保存位置后嵌入桌面壁纸层，普通窗口可以覆盖它。使用 Lazarus / Free Pascal 编写，当前界面为中文。
 
-双击 `bin\OffWorkCountdown.exe`，不需要安装，也不需要管理员权限。
+## 下载与运行
 
-1. 首次运行设置上班、下班时间，默认 **09:00–18:00**。
-2. 在卡片的标题、数字或进度区域按住鼠标左键拖动。
-3. 点击 **保存并嵌入桌面**，保存位置并放入 Windows 桌面壁纸层。
-4. 右键系统托盘中的绿色时钟图标，选择时间设置或调整位置。图标可能位于托盘的折叠菜单中。
-5. 也可以再次双击 EXE，打开正在运行程序的时间设置；设置窗口中的 **仅调整桌面位置** 可将卡片恢复为可拖动模式。
-6. 退出请使用托盘右键菜单中的 **退出**。
+从 [Releases](https://github.com/ohnobug/OffWorkCountdown/releases/latest) 下载 `OffWorkCountdown.exe` 直接运行，或解压 `OffWorkCountdown-v1.0.0-windows-x64.zip`。无需安装、管理员权限或额外图形库。发布页附 EXE、ZIP 的 `SHA256SUMS.txt` 校验文件。
 
-设置窗口的“卡片显示”中可以分别勾选 **显示标题（下班倒计时）** 和 **显示工作进度（百分比和进度条）**，点击“保存设置”立即生效并记住选择。两项默认关闭。
+## 使用
 
-调整模式下 Enter 保存位置，Esc 取消已有位置的调整。首次运行尚未保存位置时，请点击保存按钮。
+1. 首次运行设置上班、下班时间，默认 09:00–18:00。
+2. 在卡片标题、数字或进度区域按住鼠标左键拖动，调整位置和不透明度。
+3. 点击“保存并嵌入桌面”。卡片进入桌面层后，不接收鼠标输入，不占用常驻任务栏。
+4. 右键托盘绿色时钟图标，打开时间设置或调整位置；图标可能位于托盘折叠菜单中。
+5. 再次双击 EXE 可唤起正在运行程序的设置。“仅调整桌面位置”恢复为可拖动模式。
+6. 使用托盘右键菜单中的“退出”关闭程序。
+
+调整模式下 Enter 保存位置，Esc 取消已有位置的调整；首次无保存位置时请点击保存按钮。
 
 ## 功能
 
-- 每秒按系统当前时间重新计算，显示时、分、秒及当天工作进度。
-- 右上角显示“待上班 / 上班中 / 已下班”角标，另有系统托盘图标。
-- 标题和工作进度可分别显示或隐藏，隐藏工作进度时同时隐藏百分比和进度条。
-- 正常桌面状态不显示“已嵌入桌面”等操作提示；拖拽和保存提示仅在调整模式显示。
-- 下班时间到后显示 `00:00:00` 和休息提示，并尝试发送托盘提醒。
-- 支持夜班，例如 22:00–次日 06:00。
-- 每天重复，包括周末；当前版本未设置节假日和工作日筛选。
-- 保存上下班时间、桌面位置；支持多显示器负坐标，保存和启动时将卡片限制在现有显示器范围内。
-- 保存位置后属于桌面层，普通应用窗口可以覆盖它。嵌入状态下通过托盘或再次运行 EXE 调整。
-- 正常嵌入时不显示任务栏按钮，也不接收鼠标输入，卡片所在位置仍可拉出桌面选择框；仅在打开设置或调整位置时显示任务栏按钮。
-- 不更改原壁纸图片，不修改桌面图标，不添加开机启动。
-- Windows 桌面层重建时定期检测并尝试重新挂接；无法找到壁纸层时返回调整模式并提示。
-- 嵌入状态使用 DirectComposition 提交卡片位图，每秒更新；初始化或画面提交失败时恢复为可见的调整模式，不将渲染错误当成保存成功。
+- 使用系统时钟计算倒计时，支持日班和跨午夜夜班，例如 22:00–次日 06:00。
+- 显示待上班 / 上班中 / 已下班状态，下班后归零并尝试发送托盘提醒。
+- 标题、工作进度可分别开关，默认均隐藏。关闭进度时同时隐藏百分比和进度条。
+- 调整模式提供 40%–100% 不透明度，默认 90%，保存后下次启动恢复。
+- 保存时间、位置和显示选项；支持多显示器负坐标，并将位置限制在现有显示器范围内。
+- 通过 DirectComposition 提交卡片位图，桌面层重建后尝试重新挂接，渲染失败时返回可见的调整模式。
+- 不更改原壁纸或桌面图标，不自动添加开机启动；每天重复，包括周末。
 
-## 设置保存位置
+## 设置和兼容性
 
-`%LOCALAPPDATA%\OffWorkCountdown\settings.ini`
+设置位于 `%LOCALAPPDATA%\OffWorkCountdown\settings.ini`。时间设置独立保存；位置调整在点击“保存并嵌入桌面”后写入。配置采用临时文件替换。
 
-位置调整只有点击“保存并嵌入桌面”才会写入配置。时间设置独立保存。配置采用临时文件替换，避免写到一半留下不完整文件。
+适用于 Windows 10 / 11 x64。桌面嵌入依赖 Explorer 未公开的 WorkerW 协议，系统版本和第三方动态壁纸软件可能影响兼容性。当前没有工作日 / 节假日筛选，未对所有 Windows 版本、显示器切换和 Explorer 重启组合做完整验证。
 
-## 在 Lazarus 中打开
+运行时使用 Windows 自带的 `d3d11.dll` 和 `dcomp.dll`，无需额外图形库。升级或恢复前从托盘退出，再替换 EXE；保留设置文件即可保留偏好。
 
-打开 `OffWorkCountdown.lpi`，按 F9 编译运行。窗口和控件由 Pascal 代码创建，没有 `.lfm` 文件。
+## 构建
 
-PowerShell 一键构建并运行逻辑测试：
+开发环境：Lazarus 4.8 / Free Pascal 3.2.2 / x86_64-win64。在 Windows PowerShell 中运行：
 
 ```powershell
-Set-Location D:\ltools\OffWorkCountdown
-.\build.ps1 -Test
+.\build.ps1 -LazarusDir 'D:\lazarus' -Test
+.\package-release.ps1 -Version '1.0.0' -LazarusDir 'D:\lazarus'
 ```
 
-可通过 `-LazarusDir` 指定另一个 Lazarus 安装目录。脚本生成 Windows 图标与资源后调用 lazbuild。`app.res` 已在本地生成，直接从 IDE 编译也可使用。
+脚本生成资源和 `bin\OffWorkCountdown.exe`，指定 `-Test` 时执行时间 / 配置及 DirectComposition 检查。首次先运行脚本生成 `app.res`，之后可在 Lazarus 中打开 `OffWorkCountdown.lpi`。界面由代码创建，无需 `.lfm`。
 
-## 源码
+`src/mainform.pas` 负责卡片与交互，`workclock.pas` 负责时间计算，`appconfig.pas` 负责配置，`desktophost.pas` 负责桌面挂接，`compositionrenderer.pas` 负责位图合成。`tests/` 提供逻辑、配置、合成及桌面诊断检查。
 
-| 文件 | 作用 |
-| --- | --- |
-| `OffWorkCountdown.lpr` | 程序入口、单实例与重复运行时唤起设置 |
-| `src/mainform.pas` | 卡片绘制、设置窗口、拖拽、托盘和保存流程 |
-| `src/workclock.pas` | 日班 / 夜班的时间计算与格式化 |
-| `src/desktophost.pas` | Windows 壁纸层识别、嵌入和屏幕位置限制 |
-| `src/compositionrenderer.pas` | 使用系统 Direct3D / DirectComposition 合成卡片位图 |
-| `src/appconfig.pas` | 配置读取与原子替换保存 |
-| `tests/clock_tests.lpr` | 倒计时边界、夜班、格式和配置持久化检查 |
-| `tests/desktop_probe.lpr` | 开发用只读窗口层级诊断（参数为程序 PID） |
-| `tests/desktop_contract_tests.lpr` | 检查实际运行程序的层级、位置、任务栏及桌面鼠标路由 |
-| `tests/composition_tests.lpr` | 实际创建合成设备、提交位图、释放并重新绑定窗口 |
+## 发布
 
-## 验证记录（2026-12-02）
-
-- 在本机用 Lazarus 编译生成 64 位 EXE，22 项时间及配置检查通过。
-- 实际查看了首次时间设置界面及倒计时卡片，验证了保存时间和保存嵌入的操作。
-- 用户截图确认：即使先前的窗口层级、可见标志和鼠标路由检查通过，普通 GDI 卡片在保存后仍然消失；因此先前这些检查不能作为显示成功的结论。
-- 针对此问题新增 DirectComposition 渲染器：将卡片绘制到独立位图，再通过合成表面提交给桌面合成器。保留图标下方的层级和原有保存坐标。
-- 修复常驻任务栏按钮：隐藏 Lazarus 的应用占位窗口，仅设置和位置调整窗口显示任务栏按钮。
-- 用户已确认 DirectComposition 版本的桌面卡片可见，数字持续更新。
-- 时间 / 配置检查包含两个显示选项的默认值和开关持久化；3 次真实 DirectComposition 创建、提交、销毁和重新绑定测试通过，共提交 6 帧。
-- 17 项运行状态检查通过，其中包括真实位图已提交、提交帧计数持续增加、屏幕位置保持、无常驻任务栏按钮、位于图标下方和桌面鼠标路由。
-- 原生窗口状态及鼠标目标检查不等同于桌面像素截图验收；桌面子窗口不在当前界面工具的可捕获窗口列表中。
-- 未验证真实多显示器切换、Explorer 重启和不同 Windows 版本的实际显示效果。
-
-## 桌面嵌入说明
-
-Windows 壁纸层使用未公开的 Explorer WorkerW 协议，存在系统版本或第三方动态壁纸软件的兼容性差异。本项目在新式桌面使用 Progman 内的分层子窗口，在传统桌面使用顶层 WorkerW；不隐藏或调整系统壁纸窗口。只读的窗口层级检查不能代替最终桌面视觉验收。
-
-相关接口参考：[Microsoft SetParent](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setparent)（父子窗口切换时同时维护 `WS_CHILD` / `WS_POPUP` 样式）。
-
-新版桌面的层级及渲染要求参考：[Lively 的兼容性讨论和 Microsoft 反馈](https://github.com/lively-community/lively/issues/2074)。
-
-位图合成实现参考官方接口说明：[DirectComposition 初始化及 GDI 位图表面](https://learn.microsoft.com/en-us/windows/win32/directcomp/initialize-directcomposition)。运行时使用 Windows 自带的 `d3d11.dll`、`dcomp.dll`，不需要额外安装图形库。
-
-当前目录原先没有 Git 仓库，本项目为单独新建目录，未改动相邻项目文件，也未执行 Git 推送或线上发布。
+见 [发布说明](RELEASE_NOTES.md)。源码仓库不包含个人设置、本机运行记录或编译产物。便携包包含程序、中英文说明和校验文件。
