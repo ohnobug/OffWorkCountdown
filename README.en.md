@@ -10,7 +10,19 @@ Start with the **[illustrated user guide](docs/GUIDE.en.md)**. Portable ZIPs als
 
 Get the EXE or `OffWorkCountdown-v2.1.0-windows-x64.zip` from [Releases](https://github.com/ohnobug/OffWorkCountdown/releases/latest). On Mac, choose `macos-arm64.zip` for Apple Silicon or `macos-x64.zip` for Intel. Extract and copy the `.app` to Applications. Mac requires macOS 13 or newer. Release assets include SHA-256 checksums.
 
-![Windows card](docs/screenshots/layout-card.png)
+## Screenshots
+
+### Three Windows layouts
+
+These layouts are exported directly by the app using a sample daily pay of 300. The digital countdown, analog clock, income, progress and labels can be configured separately.
+
+| Compact strip | Information card | Clock layout |
+| :---: | :---: | :---: |
+| ![Compact strip with clock, milliseconds and income](docs/screenshots/layout-strip.png) | ![Card with millisecond countdown and income](docs/screenshots/layout-card.png) | ![Analog clock with countdown and income](docs/screenshots/layout-clock.png) |
+
+See the [illustrated guide](docs/GUIDE.en.md) for schedule, lunch, daily-pay and label settings.
+
+### macOS settings
 
 ![Mac settings](docs/images/macos-settings.png)
 

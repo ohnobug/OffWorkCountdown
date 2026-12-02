@@ -10,7 +10,19 @@ Windows / macOS 桌面倒计时小组件。Windows 版包含午休、工作日�
 
 从 [Releases](https://github.com/ohnobug/OffWorkCountdown/releases/latest) 下载 Windows EXE / `OffWorkCountdown-v2.1.0-windows-x64.zip`，或选择 Apple 芯片的 `macos-arm64.zip`、Intel 的 `macos-x64.zip`。Mac 需要 macOS 13 或更新版本，解压后把 `.app` 拖入“应用程序”。发布页附 SHA-256 校验文件。
 
-![Windows 信息卡片](docs/screenshots/layout-card.png)
+## 界面截图
+
+### Windows 三种布局
+
+以下为程序直接导出的实际布局，使用示例日薪 300 元。数字倒计时、圆形时钟、收入、进度和文字可在设置中分别调整显示。
+
+| 极简横条 | 信息卡片 | 圆钟布局 |
+| :---: | :---: | :---: |
+| ![极简横条：时钟、毫秒倒计时和实时收入](docs/screenshots/layout-strip.png) | ![信息卡片：毫秒倒计时和实时收入](docs/screenshots/layout-card.png) | ![圆钟布局：模拟时钟、倒计时和实时收入](docs/screenshots/layout-clock.png) |
+
+想了解时间、午休、工资及文字选项的填写方式，请看 [Windows 图文说明](docs/使用说明.md)。
+
+### macOS 设置
 
 ![Mac 设置](docs/images/macos-settings.png)
 
