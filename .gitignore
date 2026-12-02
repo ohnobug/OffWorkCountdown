@@ -2,6 +2,8 @@ lib/
 bin/
 backup/
 dist/
+macos/.build/
+macos/.swiftpm/
 *.lps
 *.bak
 *.res
