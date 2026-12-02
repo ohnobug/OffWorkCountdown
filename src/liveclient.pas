@@ -1,0 +1,70 @@
+unit LiveClient;
+{$mode objfpc}{$H+}{$codepage utf8}
+interface
+uses Windows, Classes, SysUtils, Types, fpjson, jsonparser, ToolsConfig;
+type
+  TLiveController=class
+  private
+    FLibrary:HMODULE;
+    FState:Integer;
+    FStart:function(Config:PWideChar):LongInt; stdcall;
+    FStop:procedure; stdcall;
+    FPoll:function:LongInt; stdcall;
+    FInfo:function(Buffer:PWideChar; Capacity:LongWord):LongWord; stdcall;
+    procedure Load;
+  public
+    destructor Destroy; override;
+    procedure Start(const Bounds:TRect; const Config:TDesktopToolsConfig);
+    procedure Stop;
+    function Poll:Integer;
+    function Info:TJSONObject;
+    function Active:Boolean;
+  end;
+implementation
+uses ScreenRecorder;
+procedure TLiveController.Load;
+var Path:string;
+begin
+  if FLibrary<>0 then Exit;
+  Path:=ExtractFilePath(ExpandFileName(ParamStr(0)))+'DesktopLive.dll';
+  FLibrary:=LoadLibraryW(PWideChar(UTF8Decode(Path)));
+  if FLibrary=0 then raise Exception.Create('找不到直播控制组件，请完整解压 Windows ZIP。');
+  Pointer(FStart):=GetProcAddress(FLibrary,'Live_Start'); Pointer(FStop):=GetProcAddress(FLibrary,'Live_Stop');
+  Pointer(FPoll):=GetProcAddress(FLibrary,'Live_Poll'); Pointer(FInfo):=GetProcAddress(FLibrary,'Live_GetInfo');
+  if not Assigned(FStart)or not Assigned(FStop)or not Assigned(FPoll)or not Assigned(FInfo) then
+  begin FreeLibrary(FLibrary); FLibrary:=0; raise Exception.Create('直播控制组件版本不兼容。'); end;
+end;
+destructor TLiveController.Destroy;
+begin Stop; if FLibrary<>0 then FreeLibrary(FLibrary); inherited Destroy; end;
+procedure TLiveController.Start(const Bounds:TRect; const Config:TDesktopToolsConfig);
+var O,Status:TJSONObject; Text:UnicodeString;
+begin
+  Load; O:=TJSONObject.Create;
+  try
+    O.Add('root',ToolsRoot); O.Add('session',NewSessionDirectory('live-native'));
+    O.Add('left',Bounds.Left); O.Add('top',Bounds.Top); O.Add('width',Bounds.Right-Bounds.Left); O.Add('height',Bounds.Bottom-Bounds.Top);
+    O.Add('fps',Config.LiveFPS); O.Add('quality',Config.LiveQuality); O.Add('port',Config.LivePort); O.Add('maxViewers',Config.LiveMaxViewers);
+    Text:=UTF8Decode(O.AsJSON);
+    if FStart(PWideChar(Text))=0 then
+    begin
+      Status:=Info;
+      try raise Exception.Create('直播启动失败：'+Status.Get('error','请检查组件安装。')); finally Status.Free; end;
+    end;
+    FState:=1;
+  finally O.Free; end;
+end;
+procedure TLiveController.Stop;
+begin if FLibrary<>0 then FStop; FState:=0; end;
+function TLiveController.Poll:Integer;
+begin if FLibrary=0 then Exit(0); FState:=FPoll(); Result:=FState; end;
+function TLiveController.Active:Boolean;
+begin Result:=FState>0; end;
+function TLiveController.Info:TJSONObject;
+var N:LongWord; Text:UnicodeString;
+begin
+  if FLibrary=0 then Exit(TJSONObject.Create);
+  N:=FInfo(nil,0); if (N<2)or(N>100000) then raise Exception.Create('直播状态返回异常。');
+  SetLength(Text,N); FInfo(PWideChar(Text),N); SetLength(Text,N-1);
+  Result:=TJSONObject(GetJSON(UTF8Encode(Text)));
+end;
+end.

@@ -4,8 +4,8 @@ unit SettingsDialog;
 
 interface
 
-uses Classes, SysUtils, Math, DateUtils, Forms, Controls, Graphics, StdCtrls,
-  ComCtrls, ExtCtrls, Spin, Types, AppConfig, WorkClock, CardRenderer;
+uses Classes, SysUtils, Math, DateUtils, Windows, Forms, Controls, Graphics, StdCtrls,
+  ComCtrls, ExtCtrls, Spin, Types, Dialogs, ShellAPI, AppConfig, WorkClock, CardRenderer, ToolsConfig;
 
 type
   TClockSettingsForm = class(TForm)
@@ -21,6 +21,12 @@ type
     FSummary, FError: TLabel;
     FPreview: TPaintBox;
     FReady: Boolean;
+    FTools:TDesktopToolsConfig;
+    FShotKey,FRecordKey,FLiveKey,FShotDir,FRecordDir:TEdit;
+    FRecordFPS,FLiveFPS,FLivePort,FLiveQuality,FLiveMaxViewers:TSpinEdit;
+    FRecordCursor:TCheckBox;
+    procedure BrowseFolder(Sender:TObject);
+    procedure InstallComponents(Sender:TObject);
     procedure Changed(Sender: TObject);
     procedure Accept(Sender: TObject);
     procedure PaintPreview(Sender: TObject);
@@ -34,6 +40,7 @@ type
   public
     constructor CreateSettings(AOwner: TComponent; const Config: TClockConfig);
     function Value: TClockConfig;
+    function ToolsValue:TDesktopToolsConfig;
   end;
 
 implementation
@@ -89,15 +96,52 @@ end;
 constructor TClockSettingsForm.CreateSettings(AOwner: TComponent; const Config: TClockConfig);
 const Weekdays: array[0..6] of string = ('周一','周二','周三','周四','周五','周六','周日');
   Names: array[0..6] of string = ('开始标签','结束标签','收入标签','金额前缀','标题','倒计时提示','角标文字');
-var Pages: TPageControl; Work, View, Words: TTabSheet; B: TButton;
+var Pages,Categories: TPageControl; Work, View, Words, Shot, RecordPage, Live, ClockPage: TTabSheet; B: TButton;
   I, X, Y, LunchMinutes: Integer; Values: array[0..6] of string;
 begin
   inherited CreateNew(AOwner);
-  FValue := Config;
+  FValue := Config; FTools:=LoadToolsConfig;
   Caption := '设置'; BorderStyle := bsDialog; ShowInTaskBar := stAlways;
   Position := poScreenCenter; Font.Name := 'Microsoft YaHei UI'; Font.Size := 10;
-  Color := $00F8F7F4; ClientWidth := 540; ClientHeight := 566;
-  Pages := TPageControl.Create(Self); Pages.Parent := Self; Pages.SetBounds(20, 16, 500, 478);
+  Color := $00F8F7F4; ClientWidth := 680; ClientHeight := 650;
+  Categories:=TPageControl.Create(Self); Categories.Parent:=Self; Categories.SetBounds(20,16,640,554);
+  Shot:=TTabSheet.Create(Self); Shot.PageControl:=Categories; Shot.Caption:='截屏设置';
+  RecordPage:=TTabSheet.Create(Self); RecordPage.PageControl:=Categories; RecordPage.Caption:='录屏设置';
+  Live:=TTabSheet.Create(Self); Live.PageControl:=Categories; Live.Caption:='直播设置';
+  ClockPage:=TTabSheet.Create(Self); ClockPage.PageControl:=Categories; ClockPage.Caption:='下班倒计时设置';
+  LabelAt(Shot,'框选截图与提取文本',20,20,14);
+  LabelAt(Shot,'截屏快捷键',20,72); FShotKey:=EditAt(Shot,FTools.ScreenshotKey,20,100,240);
+  LabelAt(Shot,'例如 F1、Ctrl+Alt+A；默认 F1。',20,140,9);
+  LabelAt(Shot,'截图保存目录',20,190); FShotDir:=EditAt(Shot,FTools.ScreenshotDir,20,218,480);
+  B:=TButton.Create(Self); B.Parent:=Shot; B.Caption:='浏览'; B.SetBounds(510,218,80,30); B.Tag:=0; B.OnClick:=@BrowseFolder;
+  LabelAt(Shot,'F1 框选 → 拖拽截图窗口 → 点击“提取文本”调用 PP-OCR。',20,284,10);
+  LabelAt(Shot,'复制、拖动和保存图片不会自动识别，识别结果可编辑和复制。',20,326,9);
+  if OcrComponentsReady then LabelAt(Shot,'本机识字组件已就绪；截图不上传到云端。',20,386,9)
+  else LabelAt(Shot,'请点击“安装 / 修复组件”，准备本机识字组件。',20,386,9);
+  B:=TButton.Create(Self); B.Parent:=Shot; B.Caption:='安装 / 修复组件'; B.SetBounds(20,430,160,32); B.OnClick:=@InstallComponents;
+  LabelAt(RecordPage,'框选录屏',20,20,14);
+  LabelAt(RecordPage,'录屏 / 暂停 / 继续快捷键',20,72); FRecordKey:=EditAt(RecordPage,FTools.RecordKey,20,100,240);
+  LabelAt(RecordPage,'默认 F2，首次先框选，松开开始录制；录屏区域始终显示红框。',20,140,9);
+  LabelAt(RecordPage,'录屏保存目录',20,190); FRecordDir:=EditAt(RecordPage,FTools.RecordDir,20,218,480);
+  B:=TButton.Create(Self); B.Parent:=RecordPage; B.Caption:='浏览'; B.SetBounds(510,218,80,30); B.Tag:=1; B.OnClick:=@BrowseFolder;
+  LabelAt(RecordPage,'帧率（1–60）',20,284); FRecordFPS:=HourSpin(RecordPage,20,312,60,FTools.RecordFPS); FRecordFPS.MinValue:=1;
+  FRecordCursor:=CheckAt(RecordPage,'录制鼠标光标',220,312,FTools.RecordCursor);
+  LabelAt(RecordPage,'录制中 F2 暂停，再按 F2 继续；点浮窗“停止并保存”生成 MP4。',20,376,9);
+  LabelAt(RecordPage,'暂停时间不计入成片；当前录制画面，不采集声音。',20,412,9);
+  B:=TButton.Create(Self); B.Parent:=RecordPage; B.Caption:='安装 / 修复组件'; B.SetBounds(20,452,160,32); B.OnClick:=@InstallComponents;
+  LabelAt(Live,'选区直播 · 浏览器观看',20,20,14);
+  LabelAt(Live,'框选直播快捷键',20,72); FLiveKey:=EditAt(Live,FTools.LiveKey,20,100,240);
+  LabelAt(Live,'默认 F3；框选后点击选框内部“开始推流”，再显示观看地址。',20,140,9);
+  LabelAt(Live,'端口',20,198); FLivePort:=HourSpin(Live,20,226,65535,FTools.LivePort); FLivePort.MinValue:=1024; FLivePort.Width:=140;
+  LabelAt(Live,'帧率（1–30）',220,198); FLiveFPS:=HourSpin(Live,220,226,30,FTools.LiveFPS); FLiveFPS.MinValue:=1;
+  LabelAt(Live,'画质（30–95）',420,198); FLiveQuality:=HourSpin(Live,420,226,95,FTools.LiveQuality); FLiveQuality.MinValue:=30;
+  LabelAt(Live,'观看人数上限（1–100）',20,282); FLiveMaxViewers:=HourSpin(Live,20,310,100,FTools.LiveMaxViewers); FLiveMaxViewers.MinValue:=1;
+  LabelAt(Live,'默认 10 人共享画面；请按本机性能与网络带宽设置。',180,316,9);
+  LabelAt(Live,'复制观看地址，发给同一局域网的其他机器，用浏览器打开。',20,365,9);
+  LabelAt(Live,'只直播选区；停止后当前地址失效，下次启动生成新地址。',20,397,9);
+  LabelAt(Live,'WebRTC 实时画面，不接收声音，也不能控制你的电脑。',20,429,9);
+  B:=TButton.Create(Self); B.Parent:=Live; B.Caption:='安装 / 修复组件'; B.SetBounds(20,474,160,32); B.OnClick:=@InstallComponents;
+  Pages := TPageControl.Create(Self); Pages.Parent := ClockPage; Pages.Align:=alClient;
   Work := TTabSheet.Create(Self); Work.PageControl := Pages; Work.Caption := '工作与收入';
   View := TTabSheet.Create(Self); View.PageControl := Pages; View.Caption := '外观';
   Words := TTabSheet.Create(Self); Words.PageControl := Pages; Words.Caption := '文字';
@@ -150,12 +194,13 @@ begin
   end;
   LabelAt(Words, '文字和金额前缀均可清空；金额前缀不会转换币种。', 18, 382, 9);
   LabelAt(Words, '标题开关位于“外观”页面。', 18, 410, 9);
-  FError := LabelAt(Self, '', 22, 496, 9); FError.Font.Color := clRed;
-  B := TButton.Create(Self); B.Parent := Self; B.SetBounds(20, 526, 138, 30);
+  Categories.ActivePage:=ClockPage;
+  FError := LabelAt(Self, '', 22, 574, 9); FError.Font.Color := clRed;
+  B := TButton.Create(Self); B.Parent := Self; B.SetBounds(20, 608, 138, 30);
   B.Caption := '调整位置'; B.ModalResult := mrRetry;
-  B := TButton.Create(Self); B.Parent := Self; B.SetBounds(310, 526, 90, 30);
+  B := TButton.Create(Self); B.Parent := Self; B.SetBounds(450, 608, 90, 30);
   B.Caption := '取消'; B.Cancel := True; B.ModalResult := mrCancel;
-  B := TButton.Create(Self); B.Parent := Self; B.SetBounds(414, 526, 106, 30);
+  B := TButton.Create(Self); B.Parent := Self; B.SetBounds(554, 608, 106, 30);
   B.Caption := '保存'; B.Default := True; B.OnClick := @Accept;
   FReady := True; Changed(nil); ActiveControl := FStart;
 end;
@@ -240,10 +285,37 @@ begin
 end;
 
 procedure TClockSettingsForm.Accept(Sender: TObject);
-var C: TClockConfig; Err: string;
+var C: TClockConfig; Err: string; Tools:TDesktopToolsConfig;
 begin
   if not Collect(C, Err) then begin FError.Caption := Err; Exit; end;
-  FValue := C; ModalResult := mrOK;
+  Tools:=ToolsValue;
+  if not ValidateToolsConfig(Tools,Err) then begin FError.Caption:=Err; Exit; end;
+  FValue := C; FTools:=Tools; ModalResult := mrOK;
+end;
+
+function TClockSettingsForm.ToolsValue:TDesktopToolsConfig;
+begin
+  Result:=FTools; Result.ScreenshotKey:=Trim(FShotKey.Text); Result.RecordKey:=Trim(FRecordKey.Text);
+  Result.LiveKey:=Trim(FLiveKey.Text); Result.ScreenshotDir:=Trim(FShotDir.Text); Result.RecordDir:=Trim(FRecordDir.Text);
+  Result.RecordFPS:=FRecordFPS.Value; Result.RecordCursor:=FRecordCursor.Checked;
+  Result.LiveFPS:=FLiveFPS.Value; Result.LivePort:=FLivePort.Value; Result.LiveQuality:=FLiveQuality.Value;
+  Result.LiveMaxViewers:=FLiveMaxViewers.Value;
+end;
+procedure TClockSettingsForm.BrowseFolder(Sender:TObject);
+var Path:string;
+begin
+  if TControl(Sender).Tag=0 then Path:=FShotDir.Text else Path:=FRecordDir.Text;
+  if SelectDirectory('选择保存目录','',Path) then
+    if TControl(Sender).Tag=0 then FShotDir.Text:=Path else FRecordDir.Text:=Path;
+end;
+procedure TClockSettingsForm.InstallComponents(Sender:TObject);
+var Path:string;
+begin
+  Path:=ToolsRoot+'\Install-Components.cmd';
+  if not FileExists(Path) then begin MessageDlg('找不到安装入口，请完整解压下载包后重试。',mtError,[mbOK],0); Exit; end;
+  if ShellExecuteW(Handle,'open',PWideChar(UTF8Decode(Path)),nil,
+    PWideChar(UTF8Decode(ToolsRoot)),SW_SHOWNORMAL)<=32 then
+    MessageDlg('无法启动组件安装，请打开软件目录中的 Install-Components.cmd。',mtError,[mbOK],0);
 end;
 
 function TClockSettingsForm.Value: TClockConfig;

@@ -1,3 +1,16 @@
+# Windows 2.2.0
+
+- F1 框选后截图在原位保留，工具条单独摆放；拖动才移动，仅点击“提取文本”时调用本机 PP-OCRv4，结果可编辑和复制。
+- F2 首次先框选，松开开始录屏，区域红框始终保留；再次按键暂停或继续，“停止并保存”输出 MP4。
+- F3 先框选，再点击选框内部“开始推流”；lighttpd + H264 / WebRTC 提供局域网浏览器观看，由独立 DLL 统一启停。
+- 默认观看人数上限 10 人，可调整，已实测两个并发接收端。端口占用时自动避让，停止后清理后台组件。
+- 设置按截图、录屏、直播、倒计时分开，保留原有桌面倒计时、午休和收入规则。
+- 完整 ZIP 包含离线 PP-OCR、直播组件和操作说明；首次录屏或直播点击“安装 / 修复组件”准备独立编码器。
+- 当前录屏和直播提供画面，不采集声音。跨设备观看需要在同一局域网并允许所需网络连接。
+- 两款参考程序的 PE 结构与局部伪代码分析记录见 docs/REFERENCE-ANALYSIS.md；Bandicam 的保护层后核心源码未还原。
+
+Windows 2.2 adds explicit screenshot OCR, pausable region recording, and DLL-controlled lighttpd/WebRTC LAN viewing. Video only, no audio. Default viewer cap: 10, configurable; two simultaneous receiving peers were tested. Mac functionality is unchanged.
+
 # OffWorkCountdown v2.1.1
 
 ## 简体中文

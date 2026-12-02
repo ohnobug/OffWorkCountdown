@@ -1,0 +1,19 @@
+# Third-party components
+
+OffWorkCountdown's own source is licensed under MIT; see [LICENSE](LICENSE). Components invoked or installed separately retain their own licenses.
+
+| Component | Use | License / source |
+| --- | --- | --- |
+| Lazarus LCL / Free Pascal | Native Windows application | Their respective licenses and linking exceptions; [Lazarus](https://www.lazarus-ide.org/), [Free Pascal](https://www.freepascal.org/) |
+| Python | On-demand local OCR worker | PSF license; portable distribution retains `LICENSE.txt`; [python.org](https://www.python.org/) |
+| lighttpd native Windows build | Viewer HTTP page and WHEP reverse proxy | BSD-style license retained in `runtime/live/lighttpd-LICENSE.txt`; source commit `2ddc51389a139d2b08daf310596c951c1d53dc8d`; [source](https://github.com/lighttpd/lighttpd1.4) |
+| MediaMTX 1.22.0 and its reader.js | H264/WebRTC distribution and browser receiver | MIT; license retained in `runtime/live/MediaMTX-LICENSE.txt`, `web/MediaMTX-LICENSE` and the JS header; [source](https://github.com/bluenviron/mediamtx) |
+| RapidOCR 1.4.4 | PP-OCR ONNX inference pipeline | Apache-2.0; [RapidOCR](https://github.com/RapidAI/RapidOCR), license retained in package metadata |
+| PaddleOCR PP-OCRv4 models | Chinese and English screenshot text recognition | Apache-2.0; [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) |
+| ONNX Runtime | CPU model execution | MIT; [ONNX Runtime](https://github.com/microsoft/onnxruntime) |
+| Pillow, OpenCV, NumPy and other Python dependencies | Image capture, encoding and preprocessing | Respective package licenses retained under `runtime/python/Lib/site-packages/*dist-info/` |
+| FFmpeg | Separate desktop recording and MP4 process | License depends on build. The locally tested Gyan full build is GPL-enabled; it is **not covered by this project's MIT license**. [FFmpeg source](https://ffmpeg.org/download.html), [build provider and source information](https://www.gyan.dev/ffmpeg/builds/) |
+
+The source repository does not contain Python runtime DLLs, ONNX models, FFmpeg binaries, Snipaste or Bandicam binaries. `tools/setup-runtime.ps1` installs components into the local `runtime` directory. Public application packages may include the portable Python/OCR runtime with its license files; FFmpeg is obtained separately using the component installer or an existing local installation. Do not add third-party binaries to a distribution without retaining and satisfying their corresponding license terms.
+
+Snipaste and Bandicam were local reference programs supplied for structural and workflow analysis. Their binaries, assets and decompiled pseudocode are not distributed with this project. New native modules use independently written project code.

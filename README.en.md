@@ -6,9 +6,19 @@ A Windows/macOS desktop countdown widget. Windows includes income estimation, lu
 
 Start with the **[illustrated user guide](docs/GUIDE.en.md)**. Portable ZIPs also include browser-readable HTML instructions and screenshots.
 
+Windows 2.2 adds region screenshots, explicit PP-OCR text extraction, pausable recording and browser LAN streaming. See the [capture tools guide](docs/CAPTURE.en.md).
+
+| Default key | Action |
+| --- | --- |
+| F1 | Select a region and drag the screenshot; click **提取文本** to run OCR |
+| F2 | Select a recording region; keep a red frame visible; press again to pause/resume |
+| F3 | Select a region, click **开始推流** inside it, then share the browser viewing URL |
+
+Settings are separated by function. A DLL controls native lighttpd, H264 publishing and MediaMTX/WebRTC fan-out. The default viewer cap is 10 and can be changed; two concurrent receiving peers have been tested. Recording/streaming currently capture video without audio. Streaming is intended for the same LAN.
+
 ## Download
 
-Get the EXE or `OffWorkCountdown-v2.1.1-windows-x64.zip` from [Releases](https://github.com/ohnobug/OffWorkCountdown/releases/latest). On Mac, choose `macos-arm64.zip` for Apple Silicon or `macos-x64.zip` for Intel. Extract and copy the `.app` to Applications. Mac requires macOS 13 or newer. Release assets include SHA-256 checksums.
+Download and fully extract the Windows `windows-x64.zip` from [Releases](https://github.com/ohnobug/OffWorkCountdown/releases); the new tools need its helper files. Use **安装 / 修复组件** in settings to prepare the encoder before first recording/streaming. Mac users can choose Apple Silicon `macos-arm64.zip` or Intel `macos-x64.zip` and require macOS 13+. Release assets include SHA-256 checksums.
 
 ## Screenshots
 
@@ -62,7 +72,8 @@ Development environment: Lazarus 4.8 / Free Pascal 3.2.2 / x86_64-win64. On Wind
 
 ```powershell
 .\build.ps1 -LazarusDir 'D:\lazarus' -Test
-.\package-release.ps1 -Version '2.1.1' -LazarusDir 'D:\lazarus'
+.\tools\setup-runtime.ps1
+.\package-release.ps1 -Version '2.2.0' -LazarusDir 'D:\lazarus'
 ```
 
 The build script generates resources and `bin\OffWorkCountdown.exe`. `-Test` runs clock/configuration and DirectComposition checks. Run the script once to generate `app.res` before opening `OffWorkCountdown.lpi` in Lazarus. Controls are created in Pascal without `.lfm` files.

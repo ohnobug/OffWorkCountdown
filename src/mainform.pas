@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, Math, DateUtils, Windows, Types, Forms, Controls,
   Graphics, ExtCtrls, StdCtrls, Buttons, Menus, Dialogs, ComCtrls, LCLType, LCLIntf, LMessages,
-  WorkClock, AppConfig, DesktopHost, CompositionRenderer, CardRenderer, SettingsDialog, PopupPlacement;
+  WorkClock, AppConfig, DesktopHost, CompositionRenderer, CardRenderer, SettingsDialog, PopupPlacement, DesktopTools, ToolsConfig;
 
 type
   TCountdownForm = class(TForm)
@@ -18,6 +18,8 @@ type
     FMenu: TPopupMenu;
     FSave, FSettings, FCancel: TButton;
     FAdjustPanel: TForm;
+    FTools:TDesktopTools;
+    FPendingQuit:Boolean;
     FHost: HWND;
     FRequestEvent: THandle;
     FEditing, FBoot, FQuitting, FSettingsOpen: Boolean;
@@ -60,6 +62,8 @@ type
     function AttachToDesktop: Boolean;
     procedure TrayMessage(const AText: string);
     procedure AddMenu(const AText: string; Handler: TNotifyEvent);
+  protected
+    procedure WndProc(var Message:TLMessage); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -116,7 +120,6 @@ begin
   AddMenu('设置…', @OpenSettings);
   AddMenu('调整位置（拖拽）', @BeginEdit);
   AddMenu('-', nil);
-  AddMenu('退出', @QuitApp);
   FAdjustPanel := TForm.CreateNew(Self);
   FAdjustPanel.Caption := '调整位置';
   FAdjustPanel.BorderStyle := bsNone;
@@ -188,6 +191,12 @@ begin
   FTray.Hint := '下班倒计时 · 双击设置 / 右键调整位置';
   FTray.OnDblClick := @OpenSettings;
   FTray.Visible := not (FindCmdLineSwitch('preview') or FindCmdLineSwitch('-preview'));
+  FTools:=TDesktopTools.Create(Self,@TrayMessage);
+  AddMenu('截屏（框选）',@FTools.Capture);
+  AddMenu('录屏 / 暂停 / 继续',@FTools.RecordVideo);
+  AddMenu('区域直播',@FTools.LiveVideo);
+  AddMenu('-',nil);
+  AddMenu('退出', @QuitApp);
   FBoot := True;
   FTimer := TTimer.Create(Self);
   FTimer.Interval := 100;
@@ -197,6 +206,7 @@ end;
 
 destructor TCountdownForm.Destroy;
 begin
+  FreeAndNil(FTools);
   FTray.Visible := False;
   FreeAndNil(FComposition);
   FFrame.Free;
@@ -324,11 +334,14 @@ begin
 end;
 
 procedure TCountdownForm.Tick(Sender: TObject);
+var HotkeyError:string;
 begin
   if FBoot then
   begin
     FBoot := False;
     FTimer.Interval := 33;
+    HotkeyError:=FTools.RegisterKeys;
+    if HotkeyError<>'' then TrayMessage(HotkeyError);
     Show;
     ApplyRegion;
     if FConfig.Docked then
@@ -345,6 +358,8 @@ begin
       if not FConfig.HasPosition then OpenSettings(nil);
     end;
   end;
+  FTools.Poll;
+  if FPendingQuit and not FTools.BusySaving then begin QuitApp(nil); Exit; end;
   RefreshClock;
   if (FRequestEvent <> 0) and
      (WaitForSingleObject(FRequestEvent, 0) = WAIT_OBJECT_0) and not FSettingsOpen then
@@ -355,7 +370,7 @@ begin
     if not IsWindow(FHost) or not IsWindow(Handle) or
        (GetParent(Handle) <> FHost) then
     begin
-      if not IsWindow(Handle) then RecreateWnd(Self);
+      if not IsWindow(Handle) then begin RecreateWnd(Self); FTools.Reload; end;
       if not AttachToDesktop then
       begin
         BeginEdit(nil);
@@ -364,6 +379,13 @@ begin
     end;
     MaintainDesktopOrder(Handle, FHost);
   end;
+end;
+
+procedure TCountdownForm.WndProc(var Message:TLMessage);
+begin
+  if (Message.Msg=WM_HOTKEY) and Assigned(FTools) and not FSettingsOpen then
+  begin FTools.HandleHotkey(Message.WParam); Message.Result:=0; Exit; end;
+  inherited WndProc(Message);
 end;
 
 procedure TCountdownForm.RefreshClock;
@@ -575,6 +597,7 @@ begin
   if FSettingsOpen then Exit;
   FAdjustPanel.Hide;
   FSettingsOpen := True;
+  FTools.UnregisterKeys;
   D := TClockSettingsForm.CreateSettings(Self, FConfig);
   try
     DialogResult := D.ShowModal;
@@ -583,6 +606,7 @@ begin
       NewConfig := D.Value;
       try
         SaveConfig(NewConfig);
+        SaveToolsConfig(D.ToolsValue);
         FConfig := NewConfig;
         if FEditing then
         begin
@@ -605,6 +629,7 @@ begin
   finally
     D.Free;
     FSettingsOpen := False;
+    FTools.Reload;
   end;
   if DialogResult = mrRetry then BeginEdit(nil)
   else if FEditing then ShowAdjustPanel(ClientToScreen(Point(CardWidth, 0)));
@@ -630,6 +655,8 @@ end;
 
 procedure TCountdownForm.QuitApp(Sender: TObject);
 begin
+  FTools.PrepareQuit;
+  if FTools.BusySaving then begin FPendingQuit:=True; Exit; end;
   FQuitting := True;
   FAdjustPanel.Hide;
   FTimer.Enabled := False;

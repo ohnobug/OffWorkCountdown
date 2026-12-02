@@ -6,7 +6,9 @@ try {
     if (!(Test-Path -LiteralPath 'assets\clock.ico')) {
         & (Join-Path $PSScriptRoot 'assets\generate-icon.ps1')
     }
-    New-Item -ItemType Directory -Force -Path 'bin', 'lib', 'lib\tests' | Out-Null
+    New-Item -ItemType Directory -Force -Path 'bin', 'lib', 'lib\tests', 'lib\live-dll' | Out-Null
+    & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\live-dll' '-FEbin' 'native\DesktopLive.lpr'
+    if ($LASTEXITCODE -ne 0) { throw '直播控制 DLL 编译失败' }
     & (Join-Path $compilerBin 'windres.exe') '--preprocessor' (Join-Path $compilerBin 'cpp.exe') '-i' 'app.rc' '-o' 'app.res' '-O' 'res'
     if ($LASTEXITCODE -ne 0) { throw '资源编译失败' }
     & (Join-Path $LazarusDir 'lazbuild.exe') "--lazarusdir=$LazarusDir" '--ws=win32' '--build-mode=Release' 'OffWorkCountdown.lpi'
@@ -24,6 +26,10 @@ try {
         if ($LASTEXITCODE -ne 0) { throw '浮动面板测试编译失败' }
         & '.\bin\popup_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw '浮动面板边界检查失败' }
+        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FEbin' 'tests\tools_tests.lpr'
+        if ($LASTEXITCODE -ne 0) { throw '工具配置测试编译失败' }
+        & '.\bin\tools_tests.exe'
+        if ($LASTEXITCODE -ne 0) { throw '工具配置和热键检查失败' }
         & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FEbin' 'tests\composition_tests.lpr'
         if ($LASTEXITCODE -ne 0) { throw '渲染测试编译失败' }
         & '.\bin\composition_tests.exe'

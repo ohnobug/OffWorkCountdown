@@ -1,0 +1,141 @@
+unit ToolsConfig;
+{$mode objfpc}{$H+}{$codepage utf8}
+interface
+uses Classes, SysUtils, IniFiles, Windows, AppConfig;
+type
+  TDesktopToolsConfig = record
+    ScreenshotKey, RecordKey, LiveKey, ScreenshotDir, RecordDir: string;
+    RecordFPS, LiveFPS, LivePort, LiveQuality, LiveMaxViewers: Integer;
+    RecordCursor: Boolean;
+  end;
+function LoadToolsConfig: TDesktopToolsConfig;
+procedure SaveToolsConfig(const C: TDesktopToolsConfig);
+function ParseHotkey(const Text: string; out Modifiers, Key: UINT): Boolean;
+function ValidateToolsConfig(const C: TDesktopToolsConfig; out ErrorText: string): Boolean;
+function ToolsRoot: string;
+function PythonPath: string;
+function FFmpegPath: string;
+function HelperPath: string;
+function OcrComponentsReady:Boolean;
+implementation
+function ToolsRoot: string;
+var Candidate,Parent:string; I:Integer;
+begin
+  Result := ExcludeTrailingPathDelimiter(ExtractFilePath(ExpandFileName(ParamStr(0))));
+  Candidate:=Result;
+  for I:=0 to 3 do
+  begin
+    if FileExists(Candidate+'\tools\desktop_worker.py') then Exit(Candidate);
+    Parent:=ExtractFileDir(Candidate); if Parent=Candidate then Break; Candidate:=Parent;
+  end;
+end;
+function PythonPath: string;
+begin Result := ToolsRoot + '\runtime\python\python.exe'; end;
+function FFmpegPath: string;
+begin Result := ToolsRoot + '\runtime\ffmpeg.exe'; end;
+function HelperPath: string;
+begin Result := ToolsRoot + '\tools\desktop_worker.py'; end;
+function OcrComponentsReady:Boolean;
+begin
+  Result:=FileExists(PythonPath) and FileExists(ToolsRoot+'\runtime\python\Lib\site-packages\rapidocr_onnxruntime\models\ch_PP-OCRv4_rec_infer.onnx');
+end;
+function ConfigPath: string;
+begin Result := ExtractFilePath(ConfigFileName) + 'tools.ini'; end;
+function LoadToolsConfig: TDesktopToolsConfig;
+var I: TMemIniFile; Base: string;
+begin
+  Base := SysUtils.GetEnvironmentVariable('USERPROFILE');
+  I := TMemIniFile.Create(ConfigPath);
+  try
+    Result.ScreenshotKey := I.ReadString('Screenshot','Hotkey','F1');
+    Result.RecordKey := I.ReadString('Recording','Hotkey','F2');
+    Result.LiveKey := I.ReadString('Live','Hotkey','F3');
+    Result.ScreenshotDir := I.ReadString('Screenshot','Directory',Base + '\Pictures\OffWorkCountdown');
+    Result.RecordDir := I.ReadString('Recording','Directory',Base + '\Videos\OffWorkCountdown');
+    Result.RecordFPS := I.ReadInteger('Recording','FPS',30);
+    if (Result.RecordFPS < 1) or (Result.RecordFPS > 60) then Result.RecordFPS := 30;
+    Result.RecordCursor := I.ReadBool('Recording','Cursor',True);
+    Result.LiveFPS := I.ReadInteger('Live','FPS',15);
+    if (Result.LiveFPS < 1) or (Result.LiveFPS > 30) then Result.LiveFPS := 15;
+    Result.LivePort := I.ReadInteger('Live','Port',8765);
+    if (Result.LivePort < 1024) or (Result.LivePort > 65535) then Result.LivePort := 8765;
+    Result.LiveQuality := I.ReadInteger('Live','Quality',75);
+    if (Result.LiveQuality < 30) or (Result.LiveQuality > 95) then Result.LiveQuality := 75;
+    Result.LiveMaxViewers:=I.ReadInteger('Live','MaxViewers',10);
+    if (Result.LiveMaxViewers<1)or(Result.LiveMaxViewers>100) then Result.LiveMaxViewers:=10;
+  finally I.Free; end;
+end;
+procedure SaveToolsConfig(const C: TDesktopToolsConfig);
+var I: TMemIniFile; Path: string;
+begin
+  Path := ConfigPath;
+  ForceDirectories(ExtractFileDir(Path));
+  I := TMemIniFile.Create(Path + '.tmp');
+  try
+    I.WriteString('Screenshot','Hotkey',C.ScreenshotKey);
+    I.WriteString('Screenshot','Directory',C.ScreenshotDir);
+    I.WriteString('Recording','Hotkey',C.RecordKey);
+    I.WriteString('Recording','Directory',C.RecordDir);
+    I.WriteInteger('Recording','FPS',C.RecordFPS);
+    I.WriteBool('Recording','Cursor',C.RecordCursor);
+    I.WriteString('Live','Hotkey',C.LiveKey);
+    I.WriteInteger('Live','FPS',C.LiveFPS);
+    I.WriteInteger('Live','Port',C.LivePort);
+    I.WriteInteger('Live','Quality',C.LiveQuality);
+    I.WriteInteger('Live','MaxViewers',C.LiveMaxViewers);
+    I.UpdateFile;
+  finally I.Free; end;
+  if not MoveFileExW(PWideChar(UTF8Decode(Path + '.tmp')), PWideChar(UTF8Decode(Path)),
+    MOVEFILE_REPLACE_EXISTING or $00000008) then RaiseLastOSError;
+end;
+function ParseHotkey(const Text: string; out Modifiers, Key: UINT): Boolean;
+var Parts: TStringList; S: string; I, N: Integer; Flag: UINT;
+begin
+  Modifiers := 0; Key := 0; Result := False;
+  Parts := TStringList.Create;
+  try
+    Parts.StrictDelimiter := True; Parts.Delimiter := '+';
+    Parts.DelimitedText := UpperCase(StringReplace(Trim(Text),' ','',[rfReplaceAll]));
+    for I := 0 to Parts.Count - 1 do
+    begin
+      S := Parts[I]; Flag := 0;
+      if (S = 'CTRL') or (S = 'CONTROL') then Flag := MOD_CONTROL
+      else if S = 'ALT' then Flag := MOD_ALT
+      else if S = 'SHIFT' then Flag := MOD_SHIFT
+      else if S = 'WIN' then Flag := MOD_WIN;
+      if Flag <> 0 then
+      begin if (Modifiers and Flag) <> 0 then Exit; Modifiers := Modifiers or Flag; Continue; end;
+      if Key <> 0 then Exit;
+      if (Length(S) = 1) and (S[1] in ['A'..'Z','0'..'9']) then Key := Ord(S[1])
+      else if (Length(S) >= 2) and (S[1] = 'F') and
+        TryStrToInt(Copy(S,2,Length(S)),N) and (N >= 1) and (N <= 24) and (N <> 12) then Key := VK_F1 + N - 1
+      else if (S = 'PRINTSCREEN') or (S = 'PRTSC') then Key := VK_SNAPSHOT
+      else Exit;
+    end;
+    Result := Key <> 0;
+  finally Parts.Free; end;
+end;
+function ValidateToolsConfig(const C: TDesktopToolsConfig; out ErrorText: string): Boolean;
+var M, K: array[0..2] of UINT; I, J: Integer; Keys: array[0..2] of string;
+begin
+  Result := False; ErrorText := ''; Keys[0] := C.ScreenshotKey; Keys[1] := C.RecordKey; Keys[2] := C.LiveKey;
+  for I := 0 to 2 do
+  begin
+    if not ParseHotkey(Keys[I],M[I],K[I]) then
+    begin ErrorText := '快捷键请填写 F1、F2、F3 或 Ctrl+Alt+A 等形式；F12 为系统保留键。'; Exit; end;
+    for J := 0 to I - 1 do if (M[I] = M[J]) and (K[I] = K[J]) then
+    begin ErrorText := '截屏、录屏和直播快捷键不能相同。'; Exit; end;
+  end;
+  if (Trim(C.ScreenshotDir) = '') or (Trim(C.RecordDir) = '') then
+  begin ErrorText := '请选择截图和录屏保存目录。'; Exit; end;
+  if (C.RecordFPS < 1) or (C.RecordFPS > 60) or (C.LiveFPS < 1) or (C.LiveFPS > 30) then
+  begin ErrorText := '请检查帧率设置。'; Exit; end;
+  if (C.LivePort < 1024) or (C.LivePort > 65535) then
+  begin ErrorText := '直播端口需要在 1024 到 65535 之间。'; Exit; end;
+  if (C.LiveQuality < 30) or (C.LiveQuality > 95) then
+  begin ErrorText := '直播画质需要在 30 到 95 之间。'; Exit; end;
+  if (C.LiveMaxViewers<1)or(C.LiveMaxViewers>100) then
+  begin ErrorText:='观看人数上限需要在 1 到 100 之间。'; Exit; end;
+  Result := True;
+end;
+end.

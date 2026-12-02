@@ -1,19 +1,32 @@
-param([string]$Version = '2.1.1', [string]$LazarusDir = 'D:\lazarus')
+param([string]$Version = '2.2.0', [string]$LazarusDir = 'D:\lazarus', [switch]$SkipBuild)
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?$') { throw 'Invalid release version.' }
 Push-Location $PSScriptRoot
 try {
-    .\build.ps1 -LazarusDir $LazarusDir -Test
+    if (!$SkipBuild) { .\build.ps1 -LazarusDir $LazarusDir -Test }
     $projectName = 'OffWorkCountdown'
     $releaseDir = Join-Path $PSScriptRoot ('dist\v' + $Version)
     $stageDir = Join-Path $releaseDir ('package-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
     $binaryName = $projectName + '.exe'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'bin\OffWorkCountdown.exe') -Destination (Join-Path $stageDir $binaryName)
-    foreach ($docName in @('README.md', 'README.en.md', 'RELEASE_NOTES.md', 'LICENSE')) {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'bin\DesktopLive.dll') -Destination $stageDir
+    foreach ($docName in @('README.md', 'README.en.md', 'RELEASE_NOTES.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'Install-Components.cmd', 'Start-Here.html')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $docName) -Destination $stageDir
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs') -Destination $stageDir -Recurse
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tools') -Destination $stageDir -Recurse
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'web') -Destination $stageDir -Recurse
+    $liveDestination = Join-Path $stageDir 'runtime\live'
+    New-Item -ItemType Directory -Path $liveDestination -Force | Out-Null
+    foreach ($liveFile in @('lighttpd.exe','lighttpd-LICENSE.txt','mediamtx.exe','MediaMTX-LICENSE.txt')) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot ('runtime\live\' + $liveFile)) -Destination $liveDestination
+    }
+    $pythonRuntime = Join-Path $PSScriptRoot 'runtime\python'
+    if (Test-Path -LiteralPath $pythonRuntime) {
+        New-Item -ItemType Directory -Path (Join-Path $stageDir 'runtime') -Force | Out-Null
+        Copy-Item -LiteralPath $pythonRuntime -Destination (Join-Path $stageDir 'runtime\python') -Recurse
+    }
     $exeHash = (Get-FileHash -LiteralPath (Join-Path $stageDir $binaryName) -Algorithm SHA256).Hash.ToLowerInvariant()
     Set-Content -LiteralPath (Join-Path $stageDir 'SHA256SUMS.txt') -Value ($exeHash + '  ' + $binaryName) -Encoding ascii
     $zipName = $projectName + '-v' + $Version + '-windows-x64.zip'

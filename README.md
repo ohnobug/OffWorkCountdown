@@ -6,9 +6,19 @@ Windows / macOS 桌面倒计时小组件。Windows 版包含午休、工作日�
 
 第一次使用请看 **[Windows 图文说明](docs/使用说明.md)**、**[Mac 图文说明](docs/macOS使用说明.md)** 或 **[English guide](docs/GUIDE.en.md)**。下载 ZIP 后也可以直接打开包内 HTML 说明。
 
+Windows 2.2 新增截图、PP-OCR 提取文本、录屏和区域直播，见 **[新工具使用说明](docs/截图录屏直播使用说明.md)**。
+
+| 默认快捷键 | 操作 |
+| --- | --- |
+| F1 | 截图原位保留，可拖动；点击“提取文本”才调用 PP-OCR |
+| F2 | 先框选录屏，红框持续显示；再次按键暂停 / 继续 |
+| F3 | 框选后点击内部“开始推流”，复制观看地址给其他机器用浏览器打开 |
+
+截屏、录屏、直播和倒计时分开设置。直播采用 lighttpd + H.264 / WebRTC，由 DLL 统一启停，默认 10 人上限可调，已验证两个接收端并发播放。录屏与直播当前采集画面，不采集声音；直播用于同一局域网。
+
 ## 下载与运行
 
-从 [Releases](https://github.com/ohnobug/OffWorkCountdown/releases/latest) 下载 Windows EXE / `OffWorkCountdown-v2.1.1-windows-x64.zip`，或选择 Apple 芯片的 `macos-arm64.zip`、Intel 的 `macos-x64.zip`。Mac 需要 macOS 13 或更新版本，解压后把 `.app` 拖入“应用程序”。发布页附 SHA-256 校验文件。
+从 [Releases](https://github.com/ohnobug/OffWorkCountdown/releases) 下载并完整解压 Windows 的 `windows-x64.zip`。新工具需要 ZIP 中的辅助文件；首次录屏或直播请在设置中点击“安装 / 修复组件”，准备独立编码器。Mac 选择 Apple 芯片的 `macos-arm64.zip` 或 Intel 的 `macos-x64.zip`，需要 macOS 13 或更新版本。发布页附 SHA-256 校验文件。
 
 ## 界面截图
 
@@ -62,7 +72,8 @@ Windows 适用于 10 / 11 x64。桌面嵌入依赖 Explorer 未公开的 WorkerW
 
 ```powershell
 .\build.ps1 -LazarusDir 'D:\lazarus' -Test
-.\package-release.ps1 -Version '2.1.1' -LazarusDir 'D:\lazarus'
+.\tools\setup-runtime.ps1
+.\package-release.ps1 -Version '2.2.0' -LazarusDir 'D:\lazarus'
 ```
 
 脚本生成资源和 `bin\OffWorkCountdown.exe`，指定 `-Test` 时执行时间 / 配置及 DirectComposition 检查。首次先运行脚本生成 `app.res`，之后可在 Lazarus 中打开 `OffWorkCountdown.lpi`。界面由代码创建，无需 `.lfm`。

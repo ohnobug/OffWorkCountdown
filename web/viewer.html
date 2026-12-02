@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>区域直播</title>
+<style>body{margin:0;background:#101820;color:#eff8f5;font:15px system-ui}header{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid #2c4048}#status{color:#99e7c6}video{display:block;max-width:100%;max-height:calc(100vh - 70px);margin:auto;background:#071017}button{background:#263c44;color:#eff8f5;border:1px solid #58716e;border-radius:7px;padding:7px 14px;cursor:pointer}</style></head>
+<body><header><div><strong>区域直播</strong> · <span id="status">正在连接…</span></div><button id="fullscreen" type="button">全屏观看</button></header><video id="video" autoplay muted playsinline controls></video>
+<script src="reader.js"></script><script>
+const video=document.getElementById('video'),status=document.getElementById('status');
+const endpoint=new URL(location.href);endpoint.search='';endpoint.hash='';endpoint.pathname=endpoint.pathname.replace(/\/$/,'')+'/whep';
+const reader=new MediaMTXWebRTCReader({url:endpoint.href,onError:()=>{status.textContent='正在重新连接…';},onTrack:(event)=>{video.srcObject=event.streams[0];video.play().catch(()=>{});status.textContent='直播中';}});
+document.getElementById('fullscreen').addEventListener('click',()=>video.requestFullscreen?.());
+window.addEventListener('pagehide',()=>reader.close());
+</script></body></html>
