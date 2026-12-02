@@ -8,7 +8,7 @@ Start with the **[illustrated user guide](docs/GUIDE.en.md)**. Portable ZIPs als
 
 ## Download
 
-Get the EXE or `OffWorkCountdown-v2.1.0-windows-x64.zip` from [Releases](https://github.com/ohnobug/OffWorkCountdown/releases/latest). On Mac, choose `macos-arm64.zip` for Apple Silicon or `macos-x64.zip` for Intel. Extract and copy the `.app` to Applications. Mac requires macOS 13 or newer. Release assets include SHA-256 checksums.
+Get the EXE or `OffWorkCountdown-v2.1.1-windows-x64.zip` from [Releases](https://github.com/ohnobug/OffWorkCountdown/releases/latest). On Mac, choose `macos-arm64.zip` for Apple Silicon or `macos-x64.zip` for Intel. Extract and copy the `.app` to Applications. Mac requires macOS 13 or newer. Release assets include SHA-256 checksums.
 
 ## Screenshots
 
@@ -62,15 +62,19 @@ Development environment: Lazarus 4.8 / Free Pascal 3.2.2 / x86_64-win64. On Wind
 
 ```powershell
 .\build.ps1 -LazarusDir 'D:\lazarus' -Test
-.\package-release.ps1 -Version '2.1.0' -LazarusDir 'D:\lazarus'
+.\package-release.ps1 -Version '2.1.1' -LazarusDir 'D:\lazarus'
 ```
 
 The build script generates resources and `bin\OffWorkCountdown.exe`. `-Test` runs clock/configuration and DirectComposition checks. Run the script once to generate `app.res` before opening `OffWorkCountdown.lpi` in Lazarus. Controls are created in Pascal without `.lfm` files.
 
 Source modules cover the UI (`mainform.pas`), shift calculations (`workclock.pas`), configuration (`appconfig.pas`), desktop hosting (`desktophost.pas`), and bitmap composition (`compositionrenderer.pas`). `tests/` also contains desktop diagnostic tools.
 
-Mac source is in `macos/`; run `bash macos/build.sh 2.1.0` on a Mac. Mac packages are not Developer ID signed or Apple notarized; see the guide for first-open notes.
+Mac source is in `macos/`; run `bash macos/build.sh 2.1.1` on a Mac. Mac packages are not Developer ID signed or Apple notarized; see the guide for first-open notes.
 
 ## Releases
 
 See [release notes](RELEASE_NOTES.md). Personal settings, build output and local run records are excluded from source control. Portable ZIPs contain the EXE, Chinese/English documentation and checksums.
+
+## License
+
+This project is available under the [MIT License](LICENSE).

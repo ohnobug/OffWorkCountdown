@@ -8,7 +8,7 @@ Windows / macOS 桌面倒计时小组件。Windows 版包含午休、工作日�
 
 ## 下载与运行
 
-从 [Releases](https://github.com/ohnobug/OffWorkCountdown/releases/latest) 下载 Windows EXE / `OffWorkCountdown-v2.1.0-windows-x64.zip`，或选择 Apple 芯片的 `macos-arm64.zip`、Intel 的 `macos-x64.zip`。Mac 需要 macOS 13 或更新版本，解压后把 `.app` 拖入“应用程序”。发布页附 SHA-256 校验文件。
+从 [Releases](https://github.com/ohnobug/OffWorkCountdown/releases/latest) 下载 Windows EXE / `OffWorkCountdown-v2.1.1-windows-x64.zip`，或选择 Apple 芯片的 `macos-arm64.zip`、Intel 的 `macos-x64.zip`。Mac 需要 macOS 13 或更新版本，解压后把 `.app` 拖入“应用程序”。发布页附 SHA-256 校验文件。
 
 ## 界面截图
 
@@ -62,15 +62,19 @@ Windows 适用于 10 / 11 x64。桌面嵌入依赖 Explorer 未公开的 WorkerW
 
 ```powershell
 .\build.ps1 -LazarusDir 'D:\lazarus' -Test
-.\package-release.ps1 -Version '2.1.0' -LazarusDir 'D:\lazarus'
+.\package-release.ps1 -Version '2.1.1' -LazarusDir 'D:\lazarus'
 ```
 
 脚本生成资源和 `bin\OffWorkCountdown.exe`，指定 `-Test` 时执行时间 / 配置及 DirectComposition 检查。首次先运行脚本生成 `app.res`，之后可在 Lazarus 中打开 `OffWorkCountdown.lpi`。界面由代码创建，无需 `.lfm`。
 
 `src/mainform.pas` 负责卡片与交互，`workclock.pas` 负责时间计算，`appconfig.pas` 负责配置，`desktophost.pas` 负责桌面挂接，`compositionrenderer.pas` 负责位图合成。`tests/` 提供逻辑、配置、合成及桌面诊断检查。
 
-Mac 源码位于 `macos/`，在 Mac 运行 `bash macos/build.sh 2.1.0` 可测试并构建 `.app` 和 ZIP。Mac 包尚未使用 Apple Developer ID 签名或进行 Apple 公证，首次打开可能需要核验来源，参见 Mac 操作指南。
+Mac 源码位于 `macos/`，在 Mac 运行 `bash macos/build.sh 2.1.1` 可测试并构建 `.app` 和 ZIP。Mac 包尚未使用 Apple Developer ID 签名或进行 Apple 公证，首次打开可能需要核验来源，参见 Mac 操作指南。
 
 ## 发布
 
 见 [发布说明](RELEASE_NOTES.md)。源码仓库不包含个人设置、本机运行记录或编译产物。便携包包含程序、中英文说明和校验文件。
+
+## 开源协议
+
+本项目采用 [MIT 协议](LICENSE)，允许使用、修改和再分发。

@@ -1,4 +1,4 @@
-# OffWorkCountdown v2.1.0
+# OffWorkCountdown v2.1.1
 
 ## 简体中文
 
@@ -23,3 +23,7 @@ Choose Windows x64 EXE/ZIP, Apple Silicon macos-arm64 ZIP, or Intel macos-x64 ZI
 Native Mac builds and logic tests pass for both architectures. All desktop-space, Stage Manager and wallpaper combinations have not been visually tested.
 
 Previous published Windows version: v2.0.1. For rollback, exit via the tray and replace the EXE with its verified Release binary. Retain settings.ini to preserve preferences.
+
+## License / 协议
+
+MIT License · Copyright (c) 2026 ohnobug. 下载包附 LICENSE，应用二进制沿用已验证构建，本次补充许可与文档。
