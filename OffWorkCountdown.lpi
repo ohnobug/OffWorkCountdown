@@ -11,7 +11,7 @@
     </General>
     <BuildModes Count="1"><Item1 Name="Release" Default="True"/></BuildModes>
     <RequiredPackages Count="1"><Item1><PackageName Value="LCL"/></Item1></RequiredPackages>
-    <Units Count="8">
+    <Units Count="9">
       <Unit0><Filename Value="OffWorkCountdown.lpr"/><IsPartOfProject Value="True"/></Unit0>
       <Unit1><Filename Value="src/mainform.pas"/><IsPartOfProject Value="True"/></Unit1>
       <Unit2><Filename Value="src/workclock.pas"/><IsPartOfProject Value="True"/></Unit2>
@@ -20,6 +20,7 @@
       <Unit5><Filename Value="src/compositionrenderer.pas"/><IsPartOfProject Value="True"/></Unit5>
       <Unit6><Filename Value="src/cardrenderer.pas"/><IsPartOfProject Value="True"/></Unit6>
       <Unit7><Filename Value="src/settingsdialog.pas"/><IsPartOfProject Value="True"/></Unit7>
+      <Unit8><Filename Value="src/popupplacement.pas"/><IsPartOfProject Value="True"/></Unit8>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

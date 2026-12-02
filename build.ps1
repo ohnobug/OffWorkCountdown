@@ -20,6 +20,10 @@ try {
         if ($LASTEXITCODE -ne 0) { throw '收入测试编译失败' }
         & '.\bin\income_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw '收入与工作制测试失败' }
+        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FEbin' 'tests\popup_tests.lpr'
+        if ($LASTEXITCODE -ne 0) { throw '浮动面板测试编译失败' }
+        & '.\bin\popup_tests.exe'
+        if ($LASTEXITCODE -ne 0) { throw '浮动面板边界检查失败' }
         & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FEbin' 'tests\composition_tests.lpr'
         if ($LASTEXITCODE -ne 0) { throw '渲染测试编译失败' }
         & '.\bin\composition_tests.exe'

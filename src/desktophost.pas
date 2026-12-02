@@ -14,10 +14,21 @@ procedure KeepOnScreen(var X, Y: Integer; W, H: Integer);
 function WindowClass(Wnd: HWND): string;
 procedure MaintainDesktopOrder(Wnd, Host: HWND);
 procedure SetWidgetOpacity(Wnd: HWND; Percent: Integer);
+function WorkAreaAt(const Anchor: TPoint): TRect;
 
 implementation
 
 type PWindowHandle = ^HWND;
+
+function WorkAreaAt(const Anchor: TPoint): TRect;
+var Info: MONITORINFO; Mon: HMONITOR;
+begin
+  Mon := MonitorFromPoint(Anchor, MONITOR_DEFAULTTONEAREST);
+  FillChar(Info, SizeOf(Info), 0);
+  Info.cbSize := SizeOf(Info);
+  if GetMonitorInfo(Mon, @Info) then Result := Info.rcWork
+  else Result := Rect(0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+end;
 
 function WindowClass(Wnd: HWND): string;
 var Buffer: array[0..255] of Char;

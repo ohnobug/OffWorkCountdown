@@ -104,9 +104,10 @@ var W, H, Y, HeaderY, BodyY, X, TimeFont, MillisFont, MainWidth, StartX,
   end;
 begin
   WidgetSize(C, W, H);
-  Canvas.Brush.Color := Ink; Canvas.FillRect(Rect(0, 0, W, H + Ord(Editing) * 110));
+  Canvas.Brush.Color := Ink; Canvas.FillRect(Rect(0, 0, W, H));
   Canvas.Pen.Color := Edge; Canvas.Pen.Width := 1;
-  Canvas.RoundRect(0, 0, W, H + Ord(Editing) * 110, 28, 28);
+  if Editing then Canvas.Pen.Color := Mint;
+  Canvas.RoundRect(0, 0, W, H, 28, 28);
   HeaderY := 16;
   if C.ShowTitle and (C.TitleText <> '') then
   begin Text(24, HeaderY, 10, C.TitleText, White, True, 'Microsoft YaHei UI', W - 110); Inc(HeaderY, 24); end;
@@ -188,7 +189,6 @@ begin
   Text(24, H - 23, 8, S, Muted, False, 'Microsoft YaHei UI', W div 2 - 30);
   S := Trim(C.EndLabel + ' ' + MinuteText(C.EndMinute));
   Text(W - 24 - TextWidth(S, 8), H - 23, 8, S, Muted, False, 'Microsoft YaHei UI', W div 2 - 30);
-  if Editing then Text(24, H + 4, 8, '拖动定位 · Enter 保存 · Esc 取消', Muted);
 end;
 
 end.

@@ -1,4 +1,4 @@
-param([string]$Version = '2.0.0', [switch]$SkipBuild)
+param([string]$Version = '2.0.1', [switch]$SkipBuild)
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw '版本格式需要为 2.0.0 这样的数字。' }
 Push-Location $PSScriptRoot
@@ -16,7 +16,8 @@ try {
 2. 打开“使用说明.html”，可离线查看带布局配图的操作教程。
 3. 设置中填写开始、结束、午休开始和休息时长、日薪与工作日。
 4. 右键托盘时钟图标可打开设置、调整位置或退出。
-5. 调整模式中可拖动位置、调整透明度，点“保存”回到桌面状态。
+5. 调整模式中拖动卡片，右键卡片打开浮动面板，调透明度后点“保存”。
+6. 浮动面板标题和空白处也可以拖动；靠近屏幕边缘会自动向内展开。
 
 金额前缀和所有标签都可以在“文字”页面修改或清空。
 本包仅适用于 Windows 64 位。

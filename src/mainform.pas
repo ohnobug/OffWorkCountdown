@@ -6,8 +6,8 @@ interface
 
 uses
   Classes, SysUtils, Math, DateUtils, Windows, Types, Forms, Controls,
-  Graphics, ExtCtrls, StdCtrls, Spin, Menus, Dialogs, ComCtrls, LCLType, LCLIntf, LMessages,
-  WorkClock, AppConfig, DesktopHost, CompositionRenderer, CardRenderer, SettingsDialog;
+  Graphics, ExtCtrls, StdCtrls, Buttons, Menus, Dialogs, ComCtrls, LCLType, LCLIntf, LMessages,
+  WorkClock, AppConfig, DesktopHost, CompositionRenderer, CardRenderer, SettingsDialog, PopupPlacement;
 
 type
   TCountdownForm = class(TForm)
@@ -17,10 +17,10 @@ type
     FTray: TTrayIcon;
     FMenu: TPopupMenu;
     FSave, FSettings, FCancel: TButton;
+    FAdjustPanel: TForm;
     FHost: HWND;
     FRequestEvent: THandle;
-    FEditing, FDragging, FBoot, FQuitting, FSettingsOpen: Boolean;
-    FDragPoint, FDragOrigin: TPoint;
+    FEditing, FBoot, FQuitting, FSettingsOpen: Boolean;
     FNextHealthCheck, FNextTrayUpdate: QWord;
     FEditOpacity: Integer;
     FOpacitySlider: TTrackBar;
@@ -40,8 +40,12 @@ type
     function CardHeight: Integer;
     procedure MouseDownCard(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
-    procedure MouseMoveCard(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-    procedure MouseUpCard(Sender: TObject; Button: TMouseButton;
+    procedure ContextCard(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
+    procedure ShowAdjustPanel(const Anchor: TPoint);
+    procedure HideAdjustPanel(Sender: TObject);
+    procedure CloseAdjustPanel(Sender: TObject; var CloseAction: TCloseAction);
+    procedure PaintAdjustPanel(Sender: TObject);
+    procedure MouseDownAdjustPanel(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
     procedure KeyDownCard(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure BeginEdit(Sender: TObject);
@@ -56,8 +60,6 @@ type
     function AttachToDesktop: Boolean;
     procedure TrayMessage(const AText: string);
     procedure AddMenu(const AText: string; Handler: TNotifyEvent);
-  protected
-    procedure WndProc(var Message: TLMessage); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -77,6 +79,7 @@ const
   CAccent = $00C4E89C;
 
 constructor TCountdownForm.Create(AOwner: TComponent);
+var PanelTitle: TLabel; CloseButton: TSpeedButton;
 begin
   inherited CreateNew(AOwner);
   Caption := '下班倒计时';
@@ -92,8 +95,7 @@ begin
   KeyPreview := True;
   OnPaint := @PaintCard;
   OnMouseDown := @MouseDownCard;
-  OnMouseMove := @MouseMoveCard;
-  OnMouseUp := @MouseUpCard;
+  OnContextPopup := @ContextCard;
   OnKeyDown := @KeyDownCard;
   OnDblClick := @OpenSettings;
   OnClose := @CloseCard;
@@ -115,25 +117,62 @@ begin
   AddMenu('调整位置（拖拽）', @BeginEdit);
   AddMenu('-', nil);
   AddMenu('退出', @QuitApp);
-  PopupMenu := FMenu;
+  FAdjustPanel := TForm.CreateNew(Self);
+  FAdjustPanel.Caption := '调整位置';
+  FAdjustPanel.BorderStyle := bsNone;
+  FAdjustPanel.ShowInTaskbar := stNever;
+  FAdjustPanel.FormStyle := fsStayOnTop;
+  FAdjustPanel.PopupMode := pmExplicit;
+  FAdjustPanel.PopupParent := Self;
+  FAdjustPanel.Position := poDesigned;
+  FAdjustPanel.Scaled := False;
+  FAdjustPanel.ClientWidth := 288;
+  FAdjustPanel.ClientHeight := 164;
+  FAdjustPanel.Color := CBackground;
+  FAdjustPanel.Font.Assign(Font);
+  FAdjustPanel.KeyPreview := True;
+  FAdjustPanel.OnKeyDown := @KeyDownCard;
+  FAdjustPanel.OnDeactivate := @HideAdjustPanel;
+  FAdjustPanel.OnClose := @CloseAdjustPanel;
+  FAdjustPanel.OnPaint := @PaintAdjustPanel;
+  FAdjustPanel.OnMouseDown := @MouseDownAdjustPanel;
+  PanelTitle := TLabel.Create(Self);
+  PanelTitle.Parent := FAdjustPanel;
+  PanelTitle.Caption := '调整位置';
+  PanelTitle.SetBounds(16, 12, 200, 20);
+  PanelTitle.Font.Color := CText;
+  PanelTitle.Font.Style := [fsBold];
+  PanelTitle.OnMouseDown := @MouseDownAdjustPanel;
+  CloseButton := TSpeedButton.Create(Self);
+  CloseButton.Parent := FAdjustPanel;
+  CloseButton.SetBounds(252, 6, 28, 28);
+  CloseButton.Caption := '×';
+  CloseButton.Flat := True;
+  CloseButton.Font.Color := CMuted;
+  CloseButton.Hint := '收起面板';
+  CloseButton.ShowHint := True;
+  CloseButton.OnClick := @HideAdjustPanel;
   FSave := TButton.Create(Self);
-  FSave.Parent := Self;
+  FSave.Parent := FAdjustPanel;
   FSave.Caption := '保存';
+  FSave.Default := True;
   FSave.OnClick := @SavePosition;
   FSettings := TButton.Create(Self);
-  FSettings.Parent := Self;
+  FSettings.Parent := FAdjustPanel;
   FSettings.Caption := '设置';
   FSettings.OnClick := @OpenSettings;
   FCancel := TButton.Create(Self);
-  FCancel.Parent := Self;
+  FCancel.Parent := FAdjustPanel;
   FCancel.Caption := '取消';
+  FCancel.Cancel := True;
   FCancel.OnClick := @CancelEdit;
   FOpacityLabel := TLabel.Create(Self);
-  FOpacityLabel.Parent := Self;
+  FOpacityLabel.Parent := FAdjustPanel;
   FOpacityLabel.Font.Color := CMuted;
   FOpacityLabel.Font.Size := 9;
+  FOpacityLabel.OnMouseDown := @MouseDownAdjustPanel;
   FOpacitySlider := TTrackBar.Create(Self);
-  FOpacitySlider.Parent := Self;
+  FOpacitySlider.Parent := FAdjustPanel;
   FOpacitySlider.Min := 40;
   FOpacitySlider.Max := 100;
   FOpacitySlider.Position := FEditOpacity;
@@ -196,7 +235,6 @@ end;
 function TCountdownForm.CardHeight: Integer;
 begin
   Result := ContentHeight;
-  if FEditing then Inc(Result, 110);
 end;
 
 procedure TCountdownForm.OpacityChanged(Sender: TObject);
@@ -207,32 +245,81 @@ begin
   SetWidgetOpacity(Handle, FEditOpacity);
 end;
 
-procedure TCountdownForm.WndProc(var Message: TLMessage);
-var P: TPoint;
+procedure TCountdownForm.ContextCard(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
+var Anchor: TPoint;
 begin
-  inherited WndProc(Message);
-  if (Message.Msg = LM_NCHITTEST) and FEditing and not FSettingsOpen then
-  begin
-    GetCursorPos(P);
-    Windows.ScreenToClient(Handle, P);
-    if (P.Y >= 0) and (P.Y < ContentHeight + 22) then Message.Result := HTCAPTION;
-  end;
+  Handled := True;
+  if not FEditing or FSettingsOpen then Exit;
+  if (MousePos.X < 0) and (MousePos.Y < 0) then
+    Anchor := ClientToScreen(Point(CardWidth div 2, CardHeight div 2))
+  else Anchor := ClientToScreen(MousePos);
+  ShowAdjustPanel(Anchor);
+end;
+
+procedure TCountdownForm.ShowAdjustPanel(const Anchor: TPoint);
+var Bounds: TRect;
+begin
+  if not FEditing or FSettingsOpen then Exit;
+  UpdateButtons;
+  Bounds := PopupBounds(Anchor, 288, 164, WorkAreaAt(Anchor));
+  FAdjustPanel.SetBounds(Bounds.Left, Bounds.Top, Bounds.Right - Bounds.Left, Bounds.Bottom - Bounds.Top);
+  SetWindowRgn(FAdjustPanel.Handle, CreateRoundRectRgn(0, 0,
+    FAdjustPanel.Width + 1, FAdjustPanel.Height + 1, 20, 20), True);
+  FAdjustPanel.Show;
+  FAdjustPanel.BringToFront;
+  FOpacitySlider.SetFocus;
+end;
+
+procedure TCountdownForm.HideAdjustPanel(Sender: TObject);
+begin
+  FAdjustPanel.Hide;
+end;
+
+procedure TCountdownForm.CloseAdjustPanel(Sender: TObject; var CloseAction: TCloseAction);
+begin
+  CloseAction := caHide;
+end;
+
+procedure TCountdownForm.PaintAdjustPanel(Sender: TObject);
+begin
+  FAdjustPanel.Canvas.Brush.Color := CBackground;
+  FAdjustPanel.Canvas.Pen.Color := CBorder;
+  FAdjustPanel.Canvas.RoundRect(0, 0, FAdjustPanel.ClientWidth,
+    FAdjustPanel.ClientHeight, 20, 20);
+end;
+
+procedure TCountdownForm.MouseDownAdjustPanel(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+var Bounds: TRect; NX, NY: Integer;
+begin
+  if Button <> mbLeft then Exit;
+  SetCaptureControl(nil);
+  Windows.ReleaseCapture;
+  Windows.SendMessage(FAdjustPanel.Handle, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+  if not FAdjustPanel.Visible then Exit;
+  GetWindowRect(FAdjustPanel.Handle, Bounds);
+  NX := Bounds.Left;
+  NY := Bounds.Top;
+  KeepOnScreen(NX, NY, Bounds.Right - Bounds.Left, Bounds.Bottom - Bounds.Top);
+  FAdjustPanel.SetBounds(NX, NY, Bounds.Right - Bounds.Left, Bounds.Bottom - Bounds.Top);
 end;
 
 procedure TCountdownForm.UpdateButtons;
 begin
   FSave.Visible := FEditing;
   FSettings.Visible := FEditing;
-  FCancel.Visible := FEditing and FConfig.Docked;
+  FCancel.Visible := FEditing;
+  FCancel.Enabled := FConfig.Docked;
   FOpacitySlider.Visible := FEditing;
   FOpacityLabel.Visible := FEditing;
-  FSettings.SetBounds(24, CardHeight - 42, 64, 28);
-  FCancel.SetBounds(100, CardHeight - 42, 64, 28);
-  FSave.SetBounds(CardWidth - 108, CardHeight - 42, 84, 28);
-  FOpacityLabel.SetBounds(24, ContentHeight + 34, 100, 22);
-  FOpacitySlider.SetBounds(126, ContentHeight + 28, CardWidth - 150, 30);
+  FSettings.SetBounds(16, 114, 72, 30);
+  FCancel.SetBounds(104, 114, 72, 30);
+  FSave.SetBounds(192, 114, 80, 30);
+  FOpacityLabel.SetBounds(16, 42, 240, 22);
+  FOpacitySlider.SetBounds(16, 68, 256, 30);
   FOpacityLabel.Caption := Format('不透明度 %d%%', [FEditOpacity]);
   if FEditing then Cursor := crSizeAll else Cursor := crDefault;
+  if not FEditing then FAdjustPanel.Hide;
   Invalidate;
 end;
 
@@ -357,33 +444,17 @@ end;
 
 procedure TCountdownForm.MouseDownCard(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
+var R: TRect; NX, NY: Integer;
 begin
   if (Button <> mbLeft) or not FEditing then Exit;
-  FDragging := True;
-  GetCursorPos(FDragPoint);
-  FDragOrigin := Point(Left, Top);
-  MouseCapture := True;
-end;
-
-procedure TCountdownForm.MouseMoveCard(Sender: TObject; Shift: TShiftState; X, Y: Integer);
-var P: TPoint; NX, NY: Integer;
-begin
-  if not FDragging then Exit;
-  GetCursorPos(P);
-  NX := FDragOrigin.X + P.X - FDragPoint.X;
-  NY := FDragOrigin.Y + P.Y - FDragPoint.Y;
-  SetBounds(NX, NY, CardWidth, CardHeight);
-end;
-
-procedure TCountdownForm.MouseUpCard(Sender: TObject; Button: TMouseButton;
-  Shift: TShiftState; X, Y: Integer);
-var NX, NY: Integer;
-begin
-  if not FDragging then Exit;
-  FDragging := False;
+  FAdjustPanel.Hide;
   MouseCapture := False;
-  NX := Left;
-  NY := Top;
+  Windows.ReleaseCapture;
+  Windows.SendMessage(Handle, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+  if not FEditing then Exit;
+  GetWindowRect(Handle, R);
+  NX := R.Left;
+  NY := R.Top;
   KeepOnScreen(NX, NY, CardWidth, CardHeight);
   SetBounds(NX, NY, CardWidth, CardHeight);
 end;
@@ -398,7 +469,12 @@ end;
 procedure TCountdownForm.BeginEdit(Sender: TObject);
 var R: TRect; X, Y: Integer;
 begin
-  if FEditing then begin BringToFront; Exit; end;
+  if FEditing then
+  begin
+    BringToFront;
+    ShowAdjustPanel(ClientToScreen(Point(CardWidth, 0)));
+    Exit;
+  end;
   if IsWindow(Handle) then
   begin
     GetWindowRect(Handle, R);
@@ -420,11 +496,13 @@ begin
   ApplyRegion;
   UpdateButtons;
   BringToFront;
+  ShowAdjustPanel(ClientToScreen(Point(CardWidth, 0)));
 end;
 
 function TCountdownForm.AttachToDesktop: Boolean;
 begin
   FRenderError := '';
+  FAdjustPanel.Hide;
   FreeAndNil(FComposition);
   FEditing := False;
   FHost := FindWallpaperHost;
@@ -492,9 +570,10 @@ begin
 end;
 
 procedure TCountdownForm.OpenSettings(Sender: TObject);
-var D: TClockSettingsForm; NewConfig: TClockConfig; DialogResult: Integer;
+var D: TClockSettingsForm; NewConfig: TClockConfig; DialogResult, X, Y: Integer;
 begin
   if FSettingsOpen then Exit;
+  FAdjustPanel.Hide;
   FSettingsOpen := True;
   D := TClockSettingsForm.CreateSettings(Self, FConfig);
   try
@@ -507,7 +586,9 @@ begin
         FConfig := NewConfig;
         if FEditing then
         begin
-          SetBounds(Left, Top, CardWidth, CardHeight);
+          X := Left; Y := Top;
+          KeepOnScreen(X, Y, CardWidth, CardHeight);
+          SetBounds(X, Y, CardWidth, CardHeight);
           ApplyRegion;
           UpdateButtons;
         end
@@ -525,7 +606,8 @@ begin
     D.Free;
     FSettingsOpen := False;
   end;
-  if DialogResult = mrRetry then BeginEdit(nil);
+  if DialogResult = mrRetry then BeginEdit(nil)
+  else if FEditing then ShowAdjustPanel(ClientToScreen(Point(CardWidth, 0)));
 end;
 
 procedure TCountdownForm.TrayMessage(const AText: string);
@@ -549,6 +631,7 @@ end;
 procedure TCountdownForm.QuitApp(Sender: TObject);
 begin
   FQuitting := True;
+  FAdjustPanel.Hide;
   FTimer.Enabled := False;
   FreeAndNil(FComposition);
   FTray.Visible := False;
