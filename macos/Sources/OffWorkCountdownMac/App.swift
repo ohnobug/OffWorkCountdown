@@ -61,7 +61,7 @@ struct SettingsView: View {
                     let calendar = Calendar.current
                     if calendar.component(.hour, from: start) == calendar.component(.hour, from: end) && calendar.component(.minute, from: start) == calendar.component(.minute, from: end) { error = "上下班时间不能相同。" }
                     else { save(start, end, title, progress) }
-                }.keyboardShortcut(.defaultAction)
+                }.keyboardShortcut(.defaultAction).buttonStyle(.bordered).foregroundStyle(Color.primary)
             }
         }.padding(28).frame(width: 430).background(Color(NSColor.windowBackgroundColor))
     }
@@ -149,7 +149,12 @@ struct SettingsView: View {
         view = NSHostingView(rootView: ClockCard(model: model)); view.frame = NSRect(x: 0, y: 0, width: 340, height: model.height)
     }
     let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-    window.contentView = view; window.orderFrontRegardless(); view.layoutSubtreeIfNeeded(); view.displayIfNeeded()
+    window.contentView = view
+    view.wantsLayer = true
+    if settings { view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
+    window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+    view.layoutSubtreeIfNeeded(); view.displayIfNeeded()
     guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw NSError(domain: "Screenshot", code: 1) }
     view.cacheDisplay(in: view.bounds, to: bitmap)
     guard let data = bitmap.representation(using: .png, properties: [:]) else { throw NSError(domain: "Screenshot", code: 2) }
