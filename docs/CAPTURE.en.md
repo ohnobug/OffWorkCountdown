@@ -4,7 +4,13 @@ Fully extract the Windows ZIP. If components are missing, use **安装 / 修复�
 
 ## F1 screenshots
 
-Press F1, drag a region and release. The screenshot stays at its original position and size, with a separate toolbar beside it. Drag the image or toolbar background to move it. **复制** copies the image; **保存** saves a PNG. Only clicking **提取文本** starts local PP-OCR. Opening, moving or saving a screenshot never automatically invokes OCR. Edit the result and click **复制全部文本** to copy it. Escape cancels a selection or closes a screenshot; right-clicking a screenshot also closes it.
+Press F1, drag a region and release. The screenshot stays at its original position and size, with a soft shadow and separate toolbar. Use the move tool to drag the image; dragging the toolbar background also moves it. **复制** copies the image; **保存** saves a PNG. Only clicking **提取文本** starts local PP-OCR. Opening, moving or saving a screenshot never automatically invokes OCR. Edit the result and click **复制全部文本** to copy it. Escape cancels a selection or closes a screenshot. Right-clicking the image opens a menu.
+
+The toolbar provides move, rectangle, ellipse, arrow, pen, translucent highlight, mosaic, text, eraser, undo/redo, color and stroke width. Hover to see tool names. The eraser restores the original pixels of the current source image. Ctrl+Z undoes; Ctrl+Y redoes. Copy/save/OCR use the edited image. **贴图** hides the toolbar and returns to moving the image.
+
+The context menu controls toolbar and shadow visibility, zoom, display opacity, rotation/flip/grayscale, clipboard image replacement, position lock and close. Zoom and opacity affect display only: exported images retain source pixel dimensions. The window shadow is excluded from exports and OCR. Image transforms and replacement can be undone.
+
+While selecting with F1, hold **Alt** to see a pixel magnifier, crosshair, desktop coordinates and RGB color. Negative multi-monitor coordinates are retained. While holding Alt, press **Shift** to toggle RGB/HEX and **C** to copy the color. Copying a color does not finish capture or invoke OCR.
 
 ## F2 recording
 

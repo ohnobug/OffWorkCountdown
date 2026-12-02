@@ -11,7 +11,7 @@
     </General>
     <BuildModes Count="1"><Item1 Name="Release" Default="True"/></BuildModes>
     <RequiredPackages Count="1"><Item1><PackageName Value="LCL"/></Item1></RequiredPackages>
-    <Units Count="14">
+    <Units Count="17">
       <Unit0><Filename Value="OffWorkCountdown.lpr"/><IsPartOfProject Value="True"/></Unit0>
       <Unit1><Filename Value="src/mainform.pas"/><IsPartOfProject Value="True"/></Unit1>
       <Unit2><Filename Value="src/workclock.pas"/><IsPartOfProject Value="True"/></Unit2>
@@ -26,6 +26,9 @@
       <Unit11><Filename Value="src/screenrecorder.pas"/><IsPartOfProject Value="True"/></Unit11>
       <Unit12><Filename Value="src/desktoptools.pas"/><IsPartOfProject Value="True"/></Unit12>
       <Unit13><Filename Value="src/liveclient.pas"/><IsPartOfProject Value="True"/></Unit13>
+      <Unit14><Filename Value="src/imageeditor.pas"/><IsPartOfProject Value="True"/></Unit14>
+      <Unit15><Filename Value="src/imageshadow.pas"/><IsPartOfProject Value="True"/></Unit15>
+      <Unit16><Filename Value="src/pixelinspector.pas"/><IsPartOfProject Value="True"/></Unit16>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

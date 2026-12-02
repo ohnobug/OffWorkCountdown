@@ -8,6 +8,8 @@ Start with the **[illustrated user guide](docs/GUIDE.en.md)**. Portable ZIPs als
 
 Windows 2.2 adds region screenshots, explicit PP-OCR text extraction, pausable recording and browser LAN streaming. See the [capture tools guide](docs/CAPTURE.en.md).
 
+Screenshots include soft shadows, a context menu, annotation tools, undo/redo and pinning. Hold Alt during selection for a pixel magnifier; Shift toggles RGB/HEX and C copies the color. Display zoom/opacity preserve exported source dimensions.
+
 | Default key | Action |
 | --- | --- |
 | F1 | Select a region and drag the screenshot; click **提取文本** to run OCR |

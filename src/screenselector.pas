@@ -18,6 +18,11 @@ type
     FAction: TCaptureAction;
     FToolbar: TPanel;
     FStartLive: TButton;
+    FInspectorTimer:TTimer;
+    FPointer:TPoint;
+    FInspect,FHex,FShiftHeld,FCopyHeld:Boolean;
+    procedure PollInspector(Sender:TObject);
+    procedure PaintInspector;
     procedure PaintScreen(Sender: TObject);
     procedure PointerDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X,Y: Integer);
     procedure PointerMove(Sender: TObject; Shift: TShiftState; X,Y: Integer);
@@ -44,16 +49,31 @@ procedure PinImage(Image: TBitmap);
 procedure ShowScreenshot(Image:TBitmap; Handler:TScreenshotCommand);
 procedure ShowScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand);
 implementation
-uses LMessages;
+uses LMessages, Buttons, Dialogs, Menus, ImageEditor, ImageShadow, PixelInspector;
 type
   TPinForm = class(TForm)
   private
-    FImage: TBitmap;
+    FEditor:TImageEditor;
     FPicture:TPaintBox;
     FToolbar:TForm;
     FHandler:TScreenshotCommand;
+    FShadow:TImageShadow;
+    FMenu:TPopupMenu;
+    FTool:TAnnotationTool;
+    FDrawing,FLocked,FShowTools:Boolean;
+    FZoom:Integer;
+    FUndoButton,FRedoButton:TSpeedButton;
+    FSizeMenu,FToolbarMenu,FShadowMenu,FLockMenu: TMenuItem;
     procedure DrawImage(Sender: TObject);
     procedure MoveImage(Sender: TObject; Button: TMouseButton; Shift:TShiftState; X,Y:Integer);
+    procedure PaintMove(Sender:TObject; Shift:TShiftState; X,Y:Integer);
+    procedure PaintUp(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
+    function SourcePoint(X,Y:Integer):TPoint;
+    procedure SelectTool(Sender:TObject);
+    procedure WidthChanged(Sender:TObject);
+    procedure BuildMenu;
+    procedure PrepareMenu(Sender:TObject);
+    procedure RefreshImage;
     procedure ClosePin(Sender:TObject; var Key:Word; Shift:TShiftState);
     procedure ReleasePin(Sender:TObject; var AAction:TCloseAction);
     procedure Command(Sender:TObject);
@@ -118,6 +138,9 @@ begin
   FStartLive := TButton.Create(Self); FStartLive.Parent := Self;
   FStartLive.Caption := '开始推流'; FStartLive.Tag := 5;
   FStartLive.OnClick := @ChooseAction; FStartLive.Visible := False;
+  FPointer:=Types.Point(0,0);
+  FInspectorTimer:=TTimer.Create(Self); FInspectorTimer.Enabled:=False;
+  FInspectorTimer.Interval:=30; FInspectorTimer.OnTimer:=@PollInspector;
 end;
 destructor TScreenSelector.Destroy;
 begin FDesktop.Free; FDimmed.Free; inherited Destroy; end;
@@ -154,6 +177,8 @@ end;
 procedure TScreenSelector.PointerMove(Sender:TObject; Shift:TShiftState; X,Y:Integer);
 var DX,DY:Integer;
 begin
+  FPointer:=Types.Point(EnsureRange(X,0,FDesktop.Width-1),EnsureRange(Y,0,FDesktop.Height-1));
+  if FInspect then Invalidate;
   if not FDragging then
   begin
     if CornerAt(X,Y) in [1,3] then Cursor:=crSizeNWSE
@@ -230,6 +255,49 @@ begin
   if (FMode=smLive) and FSelected and not FStartLive.Visible then S:='请框选至少 100 × 44 的区域，再点击选框内的“开始推流”';
   Canvas.Brush.Color:=$00251B11; Canvas.Font.Color:=clWhite;
   Canvas.TextOut(HintRect.Left+20,HintRect.Top+18,S);
+  if FInspect then PaintInspector;
+end;
+procedure TScreenSelector.PollInspector(Sender:TObject);
+var InspectNow,ShiftNow,CopyNow,NeedsPaint:Boolean; P:TPoint;
+begin
+  if FMode<>smScreenshot then Exit;
+  InspectNow:=GetAsyncKeyState(VK_MENU)<0; ShiftNow:=GetAsyncKeyState(VK_SHIFT)<0;
+  CopyNow:=GetAsyncKeyState(Ord('C'))<0; GetCursorPos(P);
+  Dec(P.X,FBounds.Left); Dec(P.Y,FBounds.Top);
+  P.X:=EnsureRange(P.X,0,FDesktop.Width-1); P.Y:=EnsureRange(P.Y,0,FDesktop.Height-1);
+  NeedsPaint:=(InspectNow<>FInspect)or(P.X<>FPointer.X)or(P.Y<>FPointer.Y);
+  FPointer:=P; FInspect:=InspectNow;
+  if FInspect and ShiftNow and not FShiftHeld then begin FHex:=not FHex; NeedsPaint:=True; end;
+  if FInspect and CopyNow and not FCopyHeld then Clipboard.AsText:=PixelColorText(FDesktop.Canvas.Pixels[P.X,P.Y],FHex);
+  FShiftHeld:=ShiftNow; FCopyHeld:=CopyNow;
+  if NeedsPaint then Invalidate;
+end;
+procedure TScreenSelector.PaintInspector;
+var R,Area,Source,Target:TRect; P:TPoint; Sample:TBitmap; C:TColor; X,Y:Integer;
+begin
+  Canvas.Pen.Width:=1; Canvas.Pen.Color:=$00E9D9B9;
+  Canvas.Line(0,FPointer.Y,ClientWidth,FPointer.Y); Canvas.Line(FPointer.X,0,FPointer.X,ClientHeight);
+  P:=Types.Point(FPointer.X+FBounds.Left,FPointer.Y+FBounds.Top); Area:=WorkAreaAt(P);
+  Types.OffsetRect(Area,-FBounds.Left,-FBounds.Top);
+  R:=PopupBounds(Types.Point(FPointer.X+10,FPointer.Y+10),194,250,Area);
+  Canvas.Brush.Color:=$00251B11; Canvas.FillRect(R); Canvas.Pen.Color:=$00807763; Canvas.Rectangle(R);
+  Sample:=TBitmap.Create;
+  try
+    Sample.SetSize(17,17); Sample.Canvas.Brush.Color:=clBlack; Sample.Canvas.FillRect(0,0,17,17);
+    Source:=Types.Rect(Max(0,FPointer.X-8),Max(0,FPointer.Y-8),Min(FDesktop.Width,FPointer.X+9),Min(FDesktop.Height,FPointer.Y+9));
+    Target:=Types.Rect(Source.Left-FPointer.X+8,Source.Top-FPointer.Y+8,Source.Right-FPointer.X+8,Source.Bottom-FPointer.Y+8);
+    Sample.Canvas.CopyRect(Target,FDesktop.Canvas,Source);
+    Canvas.CopyRect(Types.Rect(R.Left+12,R.Top+10,R.Left+182,R.Top+180),Sample.Canvas,Types.Rect(0,0,17,17));
+  finally Sample.Free; end;
+  X:=R.Left+12+80; Y:=R.Top+10+80; Canvas.Brush.Style:=bsClear; Canvas.Pen.Color:=clBlack;
+  Canvas.Rectangle(X-1,Y-1,X+11,Y+11); Canvas.Pen.Color:=clWhite; Canvas.Rectangle(X,Y,X+10,Y+10);
+  Canvas.Brush.Style:=bsSolid; Canvas.Brush.Color:=$00251B11; Canvas.Font.Color:=clWhite;
+  Canvas.TextOut(R.Left+12,R.Top+184,PixelPosition(FPointer,FBounds));
+  C:=FDesktop.Canvas.Pixels[FPointer.X,FPointer.Y]; Canvas.Brush.Color:=C;
+  Canvas.FillRect(R.Left+12,R.Top+207,R.Left+25,R.Top+220); Canvas.Brush.Color:=$00251B11;
+  Canvas.TextOut(R.Left+32,R.Top+203,PixelColorText(C,FHex));
+  Canvas.Font.Size:=8; Canvas.Font.Color:=$00B9ACA0;
+  Canvas.TextOut(R.Left+12,R.Top+229,'C 复制颜色 · Shift 切换 RGB/HEX'); Canvas.Font.Size:=10;
 end;
 procedure TScreenSelector.KeyPressed(Sender:TObject; var Key:Word; Shift:TShiftState);
 begin
@@ -255,7 +323,10 @@ end;
 function TScreenSelector.Execute(out Bounds:TRect; out Image:TBitmap):TCaptureAction;
 begin
   Image:=nil; Result:=caNone;
-  if ShowModal<>mrOK then Exit;
+  FInspectorTimer.Enabled:=FMode=smScreenshot;
+  try
+    if ShowModal<>mrOK then Exit;
+  finally FInspectorTimer.Enabled:=False; end;
   Hide;
   Bounds:=FSelection; OffsetRect(Bounds,FBounds.Left,FBounds.Top);
   Result:=FAction;
@@ -279,74 +350,7 @@ begin
 end;
 procedure TRegionFrame.PaintFrame(Sender:TObject);
 begin Canvas.Brush.Color:=FColor; Canvas.FillRect(ClientRect); end;
-constructor TPinForm.CreatePin(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand);
-var I:Integer; B:TButton;
-const Names:array[0..3]of string=('复制','保存','提取文本','关闭');
-begin
-  inherited CreateNew(nil); FImage:=TBitmap.Create; FImage.Assign(Image); FHandler:=Handler;
-  BorderStyle:=bsNone; FormStyle:=fsStayOnTop; ShowInTaskbar:=stNever; Scaled:=False;
-  Caption:='截图 · 拖动图片移动'; Color:=$00251B11; Font.Name:='Microsoft YaHei UI';
-  Position:=poDesigned; SetBounds(Origin.X,Origin.Y,Image.Width,Image.Height);
-  OnChangeBounds:=@PositionToolbar;
-  FToolbar:=TForm.CreateNew(nil); FToolbar.Caption:='截图工具';
-  FToolbar.BorderStyle:=bsNone; FToolbar.FormStyle:=fsStayOnTop; FToolbar.ShowInTaskbar:=stNever;
-  FToolbar.Position:=poDesigned; FToolbar.Scaled:=False; FToolbar.Color:=Color;
-  FToolbar.Font.Assign(Font); FToolbar.PopupMode:=pmExplicit; FToolbar.PopupParent:=Self;
-  FToolbar.SetBounds(0,0,340,44); FToolbar.OnMouseDown:=@MoveImage;
-  FToolbar.OnClose:=@CloseToolbar; FToolbar.KeyPreview:=True; FToolbar.OnKeyDown:=@ClosePin;
-  for I:=0 to 3 do
-  begin
-    B:=TButton.Create(Self); B.Parent:=FToolbar; B.Caption:=Names[I]; B.Tag:=I;
-    B.SetBounds(8+I*82,6,76,32); B.OnClick:=@Command;
-  end;
-  FPicture:=TPaintBox.Create(Self); FPicture.Parent:=Self; FPicture.Align:=alClient;
-  FPicture.OnPaint:=@DrawImage; FPicture.OnMouseDown:=@MoveImage;
-  OnKeyDown:=@ClosePin; OnClose:=@ReleasePin; KeyPreview:=True; Show;
-  PositionToolbar(nil); FToolbar.Show;
-end;
-destructor TPinForm.Destroy;
-begin FreeAndNil(FToolbar); FImage.Free; inherited Destroy; end;
-procedure TPinForm.PositionToolbar(Sender:TObject);
-var Work,R:TRect; X,Y,W:Integer;
-begin
-  if FToolbar=nil then Exit;
-  Work:=WorkAreaAt(Types.Point(Left+Width div 2,Top+Height div 2));
-  W:=Min(340,Work.Right-Work.Left);
-  X:=Left; Y:=Top-52;
-  if Y<Work.Top+8 then Y:=Top+Height+8;
-  if Y+44>Work.Bottom-8 then Y:=Work.Top+8;
-  R:=PopupBounds(Types.Point(X-12,Y-12),W,44,Work);
-  FToolbar.SetBounds(R.Left,R.Top,R.Right-R.Left,R.Bottom-R.Top);
-end;
-procedure TPinForm.CloseToolbar(Sender:TObject; var AAction:TCloseAction);
-begin AAction:=Forms.caNone; Close; end;
-procedure TPinForm.DrawImage(Sender:TObject);
-var Ratio:Double; W,H:Integer;
-begin
-  Ratio:=Math.Min(1,Math.Min(FPicture.Width/FImage.Width,FPicture.Height/FImage.Height));
-  W:=Round(FImage.Width*Ratio); H:=Round(FImage.Height*Ratio);
-  FPicture.Canvas.StretchDraw(Types.Rect((FPicture.Width-W)div 2,(FPicture.Height-H)div 2,
-    (FPicture.Width+W)div 2,(FPicture.Height+H)div 2),FImage);
-end;
-procedure TPinForm.Command(Sender:TObject);
-var CaptureAction:TCaptureAction;
-begin
-  case TControl(Sender).Tag of
-    0:CaptureAction:=caCopy; 1:CaptureAction:=caSave; 2:CaptureAction:=caOcr;
-    else begin Close; Exit; end;
-  end;
-  if Assigned(FHandler) then FHandler(CaptureAction,FImage)
-  else if CaptureAction=caCopy then Clipboard.Assign(FImage);
-end;
-procedure TPinForm.MoveImage(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
-begin
-  if Button=mbRight then begin Close; Exit; end;
-  if Button=mbLeft then begin SetCaptureControl(nil); Windows.ReleaseCapture; SendMessage(Handle,WM_NCLBUTTONDOWN,HTCAPTION,0); end;
-end;
-procedure TPinForm.ClosePin(Sender:TObject; var Key:Word; Shift:TShiftState);
-begin if Key=VK_ESCAPE then Close; end;
-procedure TPinForm.ReleasePin(Sender:TObject; var AAction:TCloseAction);
-begin AAction:=caFree; end;
+{$I pinform.inc}
 procedure PinImage(Image:TBitmap);
 var P:TPoint;
 begin GetCursorPos(P); TPinForm.CreatePin(Image,P,nil); end;

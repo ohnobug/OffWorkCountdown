@@ -34,6 +34,13 @@ try {
         if ($LASTEXITCODE -ne 0) { throw '渲染测试编译失败' }
         & '.\bin\composition_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw 'DirectComposition 渲染测试失败' }
+        $lclFlags = @('-Mobjfpc','-Sh','-Fusrc',"-Fu$LazarusDir\lcl\units\x86_64-win64", "-Fu$LazarusDir\lcl\units\x86_64-win64\win32", "-Fu$LazarusDir\components\lazutils\lib\x86_64-win64",'-FUlib\tests','-FEbin')
+        foreach ($nativeTest in @('imageeditor_tests','selector_tests')) {
+            & (Join-Path $compilerBin 'fpc.exe') @lclFlags "tests\$nativeTest.lpr"
+            if ($LASTEXITCODE -ne 0) { throw "$nativeTest 编译失败" }
+            & ".\bin\$nativeTest.exe"
+            if ($LASTEXITCODE -ne 0) { throw "$nativeTest 验证失败" }
+        }
     }
     Write-Output (Join-Path $PSScriptRoot 'bin\OffWorkCountdown.exe')
 } finally { Pop-Location }
