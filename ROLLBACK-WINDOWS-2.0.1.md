@@ -26,3 +26,14 @@ git -C D:\ltools\OffWorkCountdown revert d06d005b83c4cceae2903c5275fc15ee1e48baf
 - 用户按 Esc 停止了界面自动化；新增面板拖拽未再做实际鼠标操作验证。
 - EXE SHA-256：`0cc9ac4a15952f72e05324bceda874d99bc7f4cb699820d0d1253313a158c2af`。
 - ZIP SHA-256：`26a03dedb7a840c2d12957b25fa086b620661c08002c33958b63bc2ec271fd30`。
+
+## GitHub 发布补记
+
+2026-12-02，用户要求推送后，已同步 `origin/main`，推送调整面板检查点和 `v2.0.1` 标签，并公开发布 [Windows 2.0.1](https://github.com/ohnobug/OffWorkCountdown/releases/tag/v2.0.1)。以上“未推送、未上传”的描述记录的是本地打包时的状态。
+
+- 发布前 GitHub Releases 列表为空，没有覆盖已有发布或附件；旧本地 2.0.0 包仍保留。
+- 发布标签提交：`d9039ca3d852c9e43c8bcb1926d490dbfec8d0cd`；相对已验证 Windows 源码提交 `1850910c448b7c1c5b0de74b8fcab86c137cecc7`，只多出 macOS 文件修复，Windows 源码相同。
+- 附件：Windows ZIP、EXE、带配图的离线 HTML 说明和 `SHA256SUMS.txt`。
+- 已通过匿名公开地址回下载 ZIP，SHA-256 与本地包一致；GitHub 返回的四个附件摘要也与本地文件一致。
+- 发布前版本记录、完整发布响应保存在本地 `dist\v2.0.1\pre-publish-record.json` 和 `published-record.json`，不包含登录凭据。
+- 需要恢复程序时，可复用保留的已验证 2.0.0 本地包；代码回退继续使用上面的单提交 `git revert` 命令。用户配置与收入设置仍保留。
