@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, Math, DateUtils, Windows, Types, Forms, Controls,
   Graphics, ExtCtrls, StdCtrls, Spin, Menus, Dialogs, ComCtrls, LCLType, LCLIntf, LMessages,
-  WorkClock, AppConfig, DesktopHost, CompositionRenderer;
+  WorkClock, AppConfig, DesktopHost, CompositionRenderer, CardRenderer, SettingsDialog;
 
 type
   TCountdownForm = class(TForm)
@@ -26,6 +26,7 @@ type
     FOpacitySlider: TTrackBar;
     FOpacityLabel: TLabel;
     FInfo: TShiftInfo;
+    FClockTime: TDateTime;
     FComposition: TCompositionRenderer;
     FFrame: TBitmap;
     FRenderError: string;
@@ -35,6 +36,7 @@ type
     procedure PresentDesktop;
     procedure OpacityChanged(Sender: TObject);
     function ContentHeight: Integer;
+    function CardWidth: Integer;
     function CardHeight: Integer;
     procedure MouseDownCard(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
@@ -66,147 +68,13 @@ var CountdownForm: TCountdownForm;
 
 implementation
 
+
 const
-  CardWidth = 360;
   CBackground = $00251B11;
   CBorder = $0050402D;
   CText = $00FFFAF5;
   CMuted = $00C4B5A3;
   CAccent = $00C4E89C;
-
-type
-  TScheduleDialog = class(TForm)
-  private
-    FStartHour, FStartMin, FEndHour, FEndMin: TSpinEdit;
-    FShowTitle, FShowProgress: TCheckBox;
-    FError: TLabel;
-    procedure Accept(Sender: TObject);
-    procedure LabelAt(const S: string; X, Y, Size: Integer; Bold: Boolean = False);
-    function TimeSpin(X, Y, MaxVal, Value: Integer): TSpinEdit;
-  public
-    constructor CreateSchedule(AOwner: TComponent; const Config: TClockConfig);
-    function StartMinute: Integer;
-    function EndMinute: Integer;
-    function TitleVisible: Boolean;
-    function ProgressVisible: Boolean;
-  end;
-
-procedure TScheduleDialog.LabelAt(const S: string; X, Y, Size: Integer; Bold: Boolean);
-var L: TLabel;
-begin
-  L := TLabel.Create(Self);
-  L.Parent := Self;
-  L.Caption := S;
-  L.SetBounds(X, Y, 430, 30);
-  L.Font.Size := Size;
-  if Bold then L.Font.Style := [fsBold];
-end;
-
-function TScheduleDialog.TimeSpin(X, Y, MaxVal, Value: Integer): TSpinEdit;
-begin
-  Result := TSpinEdit.Create(Self);
-  Result.Parent := Self;
-  Result.SetBounds(X, Y, 88, 38);
-  Result.MinValue := 0;
-  Result.MaxValue := MaxVal;
-  Result.Value := Value;
-  Result.Font.Size := 15;
-end;
-
-constructor TScheduleDialog.CreateSchedule(AOwner: TComponent; const Config: TClockConfig);
-var B: TButton;
-begin
-  inherited CreateNew(AOwner);
-  Caption := '倒计时设置';
-  BorderStyle := bsDialog;
-  ShowInTaskBar := stAlways;
-  Position := poScreenCenter;
-  Font.Name := 'Microsoft YaHei UI';
-  Font.Size := 10;
-  Color := $00F8F7F4;
-  ClientWidth := 460;
-  ClientHeight := 458;
-  LabelAt('让下班，变得看得见。', 28, 22, 18, True);
-  LabelAt('设置每天的工作时段和卡片显示内容。', 28, 62, 10);
-  LabelAt('上班时间', 28, 112, 11, True);
-  LabelAt('下班时间', 248, 112, 11, True);
-  FStartHour := TimeSpin(28, 148, 23, Config.StartMinute div 60);
-  LabelAt(':', 122, 150, 17);
-  FStartMin := TimeSpin(140, 148, 59, Config.StartMinute mod 60);
-  FEndHour := TimeSpin(248, 148, 23, Config.EndMinute div 60);
-  LabelAt(':', 342, 150, 17);
-  FEndMin := TimeSpin(360, 148, 59, Config.EndMinute mod 60);
-  FStartHour.Hint := '上班小时（0 至 23）';
-  FStartMin.Hint := '上班分钟（0 至 59）';
-  FEndHour.Hint := '下班小时（0 至 23）';
-  FEndMin.Hint := '下班分钟（0 至 59）';
-  ShowHint := True;
-  LabelAt('采用 24 小时制；下班早于上班时，按跨午夜班次计算。', 28, 208, 9);
-  LabelAt('每天重复，包括周末。位置请在卡片上拖拽后另行保存。', 28, 234, 9);
-  LabelAt('卡片显示', 28, 270, 11, True);
-  FShowTitle := TCheckBox.Create(Self);
-  FShowTitle.Parent := Self;
-  FShowTitle.Caption := '显示标题（下班倒计时）';
-  FShowTitle.SetBounds(28, 302, 400, 24);
-  FShowTitle.Checked := Config.ShowTitle;
-  FShowProgress := TCheckBox.Create(Self);
-  FShowProgress.Parent := Self;
-  FShowProgress.Caption := '显示工作进度（百分比和进度条）';
-  FShowProgress.SetBounds(28, 332, 400, 24);
-  FShowProgress.Checked := Config.ShowProgress;
-  FError := TLabel.Create(Self);
-  FError.Parent := Self;
-  FError.SetBounds(28, 366, 410, 22);
-  FError.Font.Color := clRed;
-  B := TButton.Create(Self);
-  B.Parent := Self;
-  B.SetBounds(28, 400, 142, 36);
-  B.Caption := '仅调整桌面位置';
-  B.ModalResult := mrRetry;
-  B := TButton.Create(Self);
-  B.Parent := Self;
-  B.SetBounds(196, 400, 102, 36);
-  B.Caption := '取消';
-  B.Cancel := True;
-  B.ModalResult := mrCancel;
-  B := TButton.Create(Self);
-  B.Parent := Self;
-  B.SetBounds(314, 400, 118, 36);
-  B.Caption := '保存设置';
-  B.Default := True;
-  B.OnClick := @Accept;
-  ActiveControl := FStartHour;
-end;
-
-function TScheduleDialog.StartMinute: Integer;
-begin
-  Result := FStartHour.Value * 60 + FStartMin.Value;
-end;
-
-function TScheduleDialog.EndMinute: Integer;
-begin
-  Result := FEndHour.Value * 60 + FEndMin.Value;
-end;
-
-function TScheduleDialog.TitleVisible: Boolean;
-begin
-  Result := FShowTitle.Checked;
-end;
-
-function TScheduleDialog.ProgressVisible: Boolean;
-begin
-  Result := FShowProgress.Checked;
-end;
-
-procedure TScheduleDialog.Accept(Sender: TObject);
-begin
-  if StartMinute = EndMinute then
-  begin
-    FError.Caption := '上下班时间不能相同，请重新设置。';
-    Exit;
-  end;
-  ModalResult := mrOK;
-end;
 
 constructor TCountdownForm.Create(AOwner: TComponent);
 begin
@@ -314,10 +182,15 @@ begin
 end;
 
 function TCountdownForm.ContentHeight: Integer;
+var W: Integer;
 begin
-  Result := 176;
-  if FConfig.ShowTitle then Inc(Result, 28);
-  if FConfig.ShowProgress then Inc(Result, 32);
+  WidgetSize(FConfig, W, Result);
+end;
+
+function TCountdownForm.CardWidth: Integer;
+var H: Integer;
+begin
+  WidgetSize(FConfig, Result, H);
 end;
 
 function TCountdownForm.CardHeight: Integer;
@@ -410,7 +283,8 @@ procedure TCountdownForm.RefreshClock;
 var OldState: TWorkState;
 begin
   OldState := FInfo.State;
-  FInfo := CalculateShift(Now, FConfig.StartMinute, FConfig.EndMinute);
+  FClockTime := Now;
+  FInfo := CalculateSchedule(FClockTime, ConfigSchedule(FConfig));
   if (OldState = ssWorking) and (FInfo.State = ssFinished) then
     TrayMessage('今天辛苦了，下班时间到！');
   if GetTickCount64 >= FNextTrayUpdate then
@@ -448,8 +322,23 @@ end;
 procedure TCountdownForm.ExportPreview(const Path: string);
 var Png: TPortableNetworkGraphic;
 begin
+  FTimer.Enabled := False;
   FConfig.ShowTitle := FindCmdLineSwitch('show-title') or FindCmdLineSwitch('-show-title');
   FConfig.ShowProgress := FindCmdLineSwitch('show-progress') or FindCmdLineSwitch('-show-progress');
+  if FindCmdLineSwitch('-layout0') then FConfig.LayoutStyle := 0;
+  if FindCmdLineSwitch('-layout1') then FConfig.LayoutStyle := 1;
+  if FindCmdLineSwitch('-layout2') then FConfig.LayoutStyle := 2;
+  if FindCmdLineSwitch('-analog') then FConfig.ShowAnalog := True;
+  if FindCmdLineSwitch('-sample') then
+  begin
+    FConfig.StartMinute := 540; FConfig.EndMinute := 1080;
+    FConfig.MorningMinutes := 180; FConfig.AfternoonMinutes := 300;
+    FConfig.DailyPayCents := 30000; FConfig.WorkDaysMask := 127;
+    FConfig.StartLabel := '上班'; FConfig.EndLabel := '下班'; FConfig.IncomeLabel := '收入';
+    FConfig.CurrencyText := ''; FConfig.TitleText := ''; FConfig.HeadingText := ''; FConfig.BadgeText := '';
+    FClockTime := EncodeDate(2026, 12, 2) + EncodeTime(15, 35, 42, 253);
+    FInfo := CalculateSchedule(FClockTime, ConfigSchedule(FConfig));
+  end;
   FFrame.SetSize(CardWidth, CardHeight);
   DrawCard(FFrame.Canvas);
   Png := TPortableNetworkGraphic.Create;
@@ -462,79 +351,8 @@ begin
 end;
 
 procedure TCountdownForm.DrawCard(DrawCanvas: TCanvas);
-var Badge, Heading, ScheduleEnd, MainTime, Millis, ProgressText: string;
-  BarWidth, TitleOffset, ProgressOffset, MainY, RuleY: Integer;
-  procedure TextAt(X, Y, Size: Integer; const S: string; AColor: TColor;
-    Bold: Boolean = False; const Name: string = 'Microsoft YaHei UI');
-  begin
-    DrawCanvas.Font.Name := Name;
-    DrawCanvas.Font.Size := Size;
-    DrawCanvas.Font.Color := AColor;
-    if Bold then DrawCanvas.Font.Style := [fsBold] else DrawCanvas.Font.Style := [];
-    DrawCanvas.Brush.Style := bsClear;
-    DrawCanvas.TextOut(X, Y, S);
-    DrawCanvas.Brush.Style := bsSolid;
-  end;
 begin
-  TitleOffset := 0;
-  ProgressOffset := 0;
-  if FConfig.ShowTitle then TitleOffset := 28;
-  if FConfig.ShowProgress then ProgressOffset := 32;
-  MainY := 52 + TitleOffset;
-  RuleY := 125 + TitleOffset + ProgressOffset;
-  DrawCanvas.Brush.Color := CBackground;
-  DrawCanvas.FillRect(Rect(0, 0, CardWidth, CardHeight));
-  DrawCanvas.Pen.Color := CBorder;
-  DrawCanvas.RoundRect(0, 0, CardWidth, CardHeight, 28, 28);
-  if FConfig.ShowTitle then
-    TextAt(24, 20, 10, '下班倒计时', CText, True);
-  case FInfo.State of
-    ssBefore: begin Badge := '待上班'; Heading := '距离下班'; end;
-    ssWorking: begin Badge := '上班中'; Heading := '距离下班'; end;
-    ssFinished: begin Badge := '已下班'; Heading := '今天辛苦了'; end;
-  end;
-  TextAt(24, 22 + TitleOffset, 9, Heading, CMuted);
-  DrawCanvas.Brush.Color := $00383D20;
-  DrawCanvas.Pen.Color := $00383D20;
-  DrawCanvas.RoundRect(CardWidth - 96, 18, CardWidth - 24, 44, 12, 12);
-  DrawCanvas.Brush.Color := CAccent;
-  DrawCanvas.Pen.Color := CAccent;
-  DrawCanvas.Ellipse(CardWidth - 85, 29, CardWidth - 81, 33);
-  TextAt(CardWidth - 75, 23, 8, Badge, CAccent);
-  MainTime := CountdownText(FInfo.RemainingMilliseconds div 1000);
-  Millis := Format('.%.3d', [FInfo.RemainingMilliseconds mod 1000]);
-  TextAt(20, MainY, 38, MainTime, CText, True, 'Consolas');
-  TextAt(266, MainY + 23, 16, Millis, CAccent, False, 'Consolas');
-  if FConfig.ShowProgress then
-  begin
-    TextAt(24, 114 + TitleOffset, 8, '今日进度', CMuted);
-    ProgressText := IntToStr(Round(FInfo.Progress * 100)) + '%';
-    TextAt(304, 114 + TitleOffset, 8, ProgressText, CAccent);
-    DrawCanvas.Brush.Color := $00473A29;
-    DrawCanvas.Pen.Color := $00473A29;
-    DrawCanvas.RoundRect(24, 137 + TitleOffset, CardWidth - 24,
-      141 + TitleOffset, 4, 4);
-    BarWidth := Round((CardWidth - 48) * FInfo.Progress);
-    if BarWidth > 2 then
-    begin
-      DrawCanvas.Brush.Color := CAccent;
-      DrawCanvas.Pen.Color := CAccent;
-      DrawCanvas.RoundRect(24, 137 + TitleOffset, 24 + BarWidth,
-        141 + TitleOffset, 4, 4);
-    end;
-  end;
-  DrawCanvas.Pen.Color := $00473A29;
-  DrawCanvas.Line(24, RuleY, CardWidth - 24, RuleY);
-  TextAt(24, RuleY + 15, 8, MinuteText(FConfig.StartMinute) + UTF8String(' 上班'), CMuted);
-  ScheduleEnd := MinuteText(FConfig.EndMinute) + UTF8String(' 下班');
-  if FConfig.EndMinute < FConfig.StartMinute then ScheduleEnd := UTF8String('次日 ') + ScheduleEnd;
-  DrawCanvas.Font.Name := 'Microsoft YaHei UI';
-  DrawCanvas.Font.Size := 8;
-  DrawCanvas.Font.Style := [];
-  TextAt(CardWidth - 24 - DrawCanvas.TextWidth(ScheduleEnd), RuleY + 15, 8,
-    ScheduleEnd, CMuted);
-  if FEditing then
-    TextAt(24, ContentHeight + 4, 8, '拖动定位 · Enter 保存 · Esc 取消', CMuted);
+  RenderCard(DrawCanvas, FConfig, FInfo, FClockTime, FEditing);
 end;
 
 procedure TCountdownForm.MouseDownCard(Sender: TObject; Button: TMouseButton;
@@ -674,20 +492,16 @@ begin
 end;
 
 procedure TCountdownForm.OpenSettings(Sender: TObject);
-var D: TScheduleDialog; NewConfig: TClockConfig; DialogResult: Integer;
+var D: TClockSettingsForm; NewConfig: TClockConfig; DialogResult: Integer;
 begin
   if FSettingsOpen then Exit;
   FSettingsOpen := True;
-  D := TScheduleDialog.CreateSchedule(Self, FConfig);
+  D := TClockSettingsForm.CreateSettings(Self, FConfig);
   try
     DialogResult := D.ShowModal;
     if DialogResult = mrOK then
     begin
-      NewConfig := FConfig;
-      NewConfig.StartMinute := D.StartMinute;
-      NewConfig.EndMinute := D.EndMinute;
-      NewConfig.ShowTitle := D.TitleVisible;
-      NewConfig.ShowProgress := D.ProgressVisible;
+      NewConfig := D.Value;
       try
         SaveConfig(NewConfig);
         FConfig := NewConfig;
@@ -700,7 +514,8 @@ begin
         else if not AttachToDesktop then
           BeginEdit(nil);
         // Refresh without triggering a false shift-complete notification.
-        FInfo := CalculateShift(Now, FConfig.StartMinute, FConfig.EndMinute);
+        FClockTime := Now;
+        FInfo := CalculateSchedule(FClockTime, ConfigSchedule(FConfig));
         RefreshClock;
       except
         on E: Exception do MessageDlg('时间保存失败', E.Message, mtError, [mbOK], 0);

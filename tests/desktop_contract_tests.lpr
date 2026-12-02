@@ -69,9 +69,10 @@ begin
   Check((ExStyle and WS_EX_TRANSPARENT) <> 0, 'locked widget passes mouse input');
   Check((ExStyle and WS_EX_NOACTIVATE) <> 0, 'locked widget does not activate');
   Check(TaskbarWindows = 0, 'no visible application taskbar windows while embedded');
-  Check((R.Left = C.X) and (R.Top = C.Y), 'saved screen position preserved');
-  Check((R.Right - R.Left = 360) and (R.Bottom - R.Top >= 176) and
-    (R.Bottom - R.Top <= 236), 'compact card dimensions');
+  KeepOnScreen(C.X, C.Y, R.Right - R.Left, R.Bottom - R.Top);
+  Check((R.Left = C.X) and (R.Top = C.Y), 'saved screen position preserved within the active monitor');
+  Check((R.Right - R.Left >= 280) and (R.Right - R.Left <= 510) and
+    (R.Bottom - R.Top >= 90) and (R.Bottom - R.Top <= 450), 'chosen layout dimensions');
   Check((WindowClass(Host) = 'Progman') or (WindowClass(Host) = 'WorkerW'), 'desktop host');
   if WindowClass(Host) = 'Progman' then
   begin

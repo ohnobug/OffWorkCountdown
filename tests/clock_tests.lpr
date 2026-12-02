@@ -66,20 +66,33 @@ begin
   Check((C.StartMinute = 540) and not C.HasPosition, 'first-run defaults');
   Check(not C.ShowTitle and not C.ShowProgress, 'title and progress hidden by default');
   Check(C.OpacityPercent = 90, 'default opacity');
+  Check(C.CurrencyText = '', 'currency prefix hidden by default');
+  Check(C.ShowDigital and C.ShowIncome and not C.ShowAnalog, 'default display composition');
   C.StartMinute := 1320; C.EndMinute := 360;
   C.X := -1200; C.Y := 80; C.HasPosition := True; C.Docked := True;
   C.ShowTitle := True; C.ShowProgress := True;
   C.OpacityPercent := 64;
+  C.DailyPayCents := 12345; C.MorningMinutes := 210; C.AfternoonMinutes := 240;
+  C.StartLabel := ''; C.EndLabel := ''; C.IncomeLabel := ''; C.CurrencyText := '$';
+  C.LayoutStyle := 2; C.ShowDigital := False; C.ShowAnalog := True;
   SaveConfig(C);
   Loaded := LoadConfig;
   Check((Loaded.StartMinute = 1320) and (Loaded.EndMinute = 360) and
     (Loaded.X = -1200) and Loaded.Docked, 'settings round trip with negative monitor coordinates');
   Check(Loaded.ShowTitle and Loaded.ShowProgress, 'persist enabled display options');
   Check(Loaded.OpacityPercent = 64, 'persist opacity');
+  Check((Loaded.DailyPayCents = 12345) and (Loaded.MorningMinutes = 210) and
+    (Loaded.AfternoonMinutes = 240), 'persist paid work schedule');
+  Check((Loaded.StartLabel = '') and (Loaded.EndLabel = '') and (Loaded.IncomeLabel = ''),
+    'empty labels stay empty');
+  Check((Loaded.CurrencyText = '$') and (Loaded.LayoutStyle = 2) and Loaded.ShowAnalog and
+    not Loaded.ShowDigital, 'persist currency and clock layout');
   C.ShowTitle := False; C.ShowProgress := False;
+  C.CurrencyText := '';
   SaveConfig(C);
   Loaded := LoadConfig;
   Check(not Loaded.ShowTitle and not Loaded.ShowProgress, 'persist disabled display options');
+  Check(Loaded.CurrencyText = '', 'currency prefix can be cleared');
   C.StartMinute := 2000;
   C.OpacityPercent := 999;
   SaveConfig(C);
