@@ -1,0 +1,9 @@
+lib/
+bin/
+backup/
+dist/
+*.lps
+*.bak
+*.res
+*.compiled
+assets/preview*.png

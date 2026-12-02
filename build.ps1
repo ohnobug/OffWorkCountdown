@@ -1,0 +1,25 @@
+param([string]$LazarusDir = 'D:\lazarus', [switch]$Test)
+$ErrorActionPreference = 'Stop'
+Push-Location $PSScriptRoot
+try {
+    $compilerBin = Join-Path $LazarusDir 'fpc\3.2.2\bin\x86_64-win64'
+    if (!(Test-Path -LiteralPath 'assets\clock.ico')) {
+        & (Join-Path $PSScriptRoot 'assets\generate-icon.ps1')
+    }
+    New-Item -ItemType Directory -Force -Path 'bin', 'lib', 'lib\tests' | Out-Null
+    & (Join-Path $compilerBin 'windres.exe') '--preprocessor' (Join-Path $compilerBin 'cpp.exe') '-i' 'app.rc' '-o' 'app.res' '-O' 'res'
+    if ($LASTEXITCODE -ne 0) { throw '资源编译失败' }
+    & (Join-Path $LazarusDir 'lazbuild.exe') "--lazarusdir=$LazarusDir" '--ws=win32' '--build-mode=Release' 'OffWorkCountdown.lpi'
+    if ($LASTEXITCODE -ne 0) { throw '项目编译失败' }
+    if ($Test) {
+        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FEbin' 'tests\clock_tests.lpr'
+        if ($LASTEXITCODE -ne 0) { throw '测试编译失败' }
+        & '.\bin\clock_tests.exe'
+        if ($LASTEXITCODE -ne 0) { throw '测试失败' }
+        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FEbin' 'tests\composition_tests.lpr'
+        if ($LASTEXITCODE -ne 0) { throw '渲染测试编译失败' }
+        & '.\bin\composition_tests.exe'
+        if ($LASTEXITCODE -ne 0) { throw 'DirectComposition 渲染测试失败' }
+    }
+    Write-Output (Join-Path $PSScriptRoot 'bin\OffWorkCountdown.exe')
+} finally { Pop-Location }
