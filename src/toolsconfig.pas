@@ -4,13 +4,14 @@ interface
 uses Classes, SysUtils, Windows, AppConfig, ConfigStore;
 type
   TDesktopToolsConfig = record
-    ScreenshotKey, RecordKey, LiveKey, ScreenshotDir, RecordDir: string;
+    ScreenshotKey, RecordKey, RecordStopKey,RecordPauseKey,LiveKey,LiveStopKey,ScreenshotDir,RecordDir: string;
     RecordFPS, LiveFPS, LivePort, LiveQuality, LiveMaxViewers: Integer;
     RecordCursor,SaveScreenshotHistory: Boolean;
   end;
 function LoadToolsConfig: TDesktopToolsConfig;
 procedure SaveToolsConfig(const C: TDesktopToolsConfig);
 function ParseHotkey(const Text: string; out Modifiers, Key: UINT): Boolean;
+function HotkeysEqual(const A,B:string):Boolean;
 function HotkeyMenuCaption(const Title,Hotkey:string):string;
 function ValidateToolsConfig(const C: TDesktopToolsConfig; out ErrorText: string): Boolean;
 function ToolsRoot: string;
@@ -57,7 +58,7 @@ begin
   Result:=UTF8FileExists(PythonPath) and UTF8FileExists(ToolsRoot+'\runtime\python\Lib\site-packages\rapidocr_onnxruntime\models\ch_PP-OCRv4_rec_infer.onnx');
 end;
 function LoadToolsConfig: TDesktopToolsConfig;
-var I: TJsonSettings; Base: string;
+var I: TJsonSettings; Base,PauseDefault: string;
 begin
   Base := UserProfileDirectory;
   I := TJsonSettings.Create('tools');
@@ -66,6 +67,12 @@ begin
     Result.SaveScreenshotHistory:=I.ReadBool('Screenshot','SaveHistory',True);
     Result.RecordKey := I.ReadString('Recording','Hotkey','F2');
     Result.LiveKey := I.ReadString('Live','Hotkey','F3');
+    Result.RecordStopKey:=I.ReadString('Recording','StopHotkey',Result.RecordKey);
+    Result.LiveStopKey:=I.ReadString('Live','StopHotkey',Result.LiveKey);
+    PauseDefault:='Ctrl+F2';
+    if HotkeysEqual(PauseDefault,Result.ScreenshotKey)or HotkeysEqual(PauseDefault,Result.RecordKey)or
+      HotkeysEqual(PauseDefault,Result.RecordStopKey)or HotkeysEqual(PauseDefault,Result.LiveKey)or HotkeysEqual(PauseDefault,Result.LiveStopKey)then PauseDefault:='';
+    Result.RecordPauseKey:=I.ReadString('Recording','PauseHotkey',PauseDefault);
     Result.ScreenshotDir := I.ReadString('Screenshot','Directory',Base + '\Pictures\OffWorkCountdown');
     Result.RecordDir := I.ReadString('Recording','Directory',Base + '\Videos\OffWorkCountdown');
     if IsPortableMode then
@@ -104,10 +111,13 @@ begin
     I.WriteBool('Screenshot','SaveHistory',C.SaveScreenshotHistory);
     I.WriteString('Screenshot','Directory',ShotDir);
     I.WriteString('Recording','Hotkey',C.RecordKey);
+    I.WriteString('Recording','StopHotkey',C.RecordStopKey);
+    I.WriteString('Recording','PauseHotkey',C.RecordPauseKey);
     I.WriteString('Recording','Directory',RecordDir);
     I.WriteInteger('Recording','FPS',C.RecordFPS);
     I.WriteBool('Recording','Cursor',C.RecordCursor);
     I.WriteString('Live','Hotkey',C.LiveKey);
+    I.WriteString('Live','StopHotkey',C.LiveStopKey);
     I.WriteInteger('Live','FPS',C.LiveFPS);
     I.WriteInteger('Live','Port',C.LivePort);
     I.WriteInteger('Live','Quality',C.LiveQuality);
@@ -157,17 +167,24 @@ begin
   else DisplayKey:=DisplayKey+Chr(Key);
   Result:=Title+#9+DisplayKey;
 end;
+function HotkeysEqual(const A,B:string):Boolean;
+var AM,AK,BM,BK:UINT;
+begin Result:=ParseHotkey(A,AM,AK)and ParseHotkey(B,BM,BK)and(AM=BM)and(AK=BK);end;
 function ValidateToolsConfig(const C: TDesktopToolsConfig; out ErrorText: string): Boolean;
-var M, K: array[0..2] of UINT; I, J: Integer; Keys: array[0..2] of string;
+const Names:array[0..5]of string=('截屏','开始录屏','停止录屏','暂停 / 继续录屏','开始直播','停止直播');
+var M, K: array[0..5] of UINT; I, J: Integer; Keys: array[0..5] of string;
 begin
-  Result := False; ErrorText := ''; Keys[0] := C.ScreenshotKey; Keys[1] := C.RecordKey; Keys[2] := C.LiveKey;
-  for I := 0 to 2 do
+  Result := False; ErrorText := ''; Keys[0] := C.ScreenshotKey; Keys[1] := C.RecordKey;Keys[2]:=C.RecordStopKey;Keys[3]:=C.RecordPauseKey;Keys[4]:=C.LiveKey;Keys[5]:=C.LiveStopKey;
+  for I := 0 to 5 do
   begin
     M[I]:=0;K[I]:=0;if Trim(Keys[I])=''then Continue;
     if not ParseHotkey(Keys[I],M[I],K[I]) then
     begin ErrorText := '快捷键请填写 F1、F2、F3 或 Ctrl+Alt+A 等形式；F12 为系统保留键。'; Exit; end;
     for J := 0 to I - 1 do if (K[J]<>0)and(M[I] = M[J]) and (K[I] = K[J]) then
-    begin ErrorText := '截屏、录屏和直播快捷键不能相同。'; Exit; end;
+    begin
+      if((I=2)and(J=1))or((I=5)and(J=4))then Continue;
+      ErrorText:=Format('快捷键冲突：%s 与 %s。只有同一功能的开始和停止可以共用快捷键。',[Names[J],Names[I]]);Exit;
+    end;
   end;
   if (Trim(C.ScreenshotDir) = '') or (Trim(C.RecordDir) = '') then
   begin ErrorText := '请选择截图和录屏保存目录。'; Exit; end;

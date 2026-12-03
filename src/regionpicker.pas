@@ -20,11 +20,13 @@ Type
       FHeader,FGrip: TForm;
       FSize: TLabel;
       FStartButton,FCancelButton,FStopButton,FMenuButton,FRegionButton,FPresetButton,FAlphaButton,FFullButton,
-      FShotButton,FDrawButton: TCaptureIconButton;
+      FShotButton,FDrawButton,FLiveCopyButton: TCaptureIconButton;
       FMenu,FSizeMenu,FAlphaMenu: TPopupMenu;
       FCanvasMenu:TForm;
       FStartItem,FStopItem,FResizeItem,FTopItem,FSizeItem,FShowItem,FHideItem,FDelayItem,FAdjustItem: TMenuItem;
       FActive,FIsLive,FPaused,FHeaderHidden,FHideWorkspace,FStartRequested,FOffscreenPreview: Boolean;
+      FGeometryUpdating,FInputSuspended:Boolean;
+      FLiveURL:string;
       FStartCaption,FStatus: string;
       FOpacity,FDelay,FDPI: Integer;
       FRatio: Double;
@@ -34,6 +36,7 @@ Type
       FOnAction: TRegionActionEvent;
       FOnStart: TRegionStartEvent;
       FOnCancel: TNotifyEvent;
+      procedure SetInputSuspended(Value:Boolean);
       Procedure PaintFrame(Sender:TObject);
       Procedure PointerDown(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
       Procedure PointerMove(Sender:TObject;Shift:TShiftState;X,Y:Integer);
@@ -48,16 +51,19 @@ Type
       Procedure OpenMenu(Sender:TObject);
       procedure ContextMenu(Sender:TObject;MousePos:TPoint;var Handled:Boolean);
       Procedure PrepareMenu(Sender:TObject);
+      procedure SyncShortcuts;
       Procedure LayoutBar;
       Procedure ExecuteStart;
       Procedure CountdownTick(Sender:TObject);
       Procedure Action(Command:TRegionCommand);
       Procedure ToggleDraw;
       Procedure SavePreferences;
+      procedure CopyLiveClicked(Sender:TObject);
       Procedure ApplyOpacity;
       Function D(Value:Integer): Integer;
       Function StateName: string;
     Protected
+      function IsShortCut(var Message:TLMKey):Boolean;override;
       Procedure WndProc(Var Message:TLMessage);
       override;
     Public
@@ -67,9 +73,14 @@ Type
       Procedure SetRegion(Const Bounds:TRect);
       Procedure ShowPicker;
       Procedure HidePicker;
+      procedure RestoreVisibility;
+      procedure RaiseForCapture;
+      procedure DismissMenus;
+      procedure SetLiveURL(const URL:string);
       Procedure Start;
       Procedure UpdateSession(Const StatusText,ActionCaption:String;ActionEnabled,StopEnabled:Boolean);
       property Active: Boolean read FActive;
+      property InputSuspended:Boolean read FInputSuspended write SetInputSuspended;
       property OnAction: TRegionActionEvent read FOnAction write FOnAction;
       property Region: TRect read FRegion;
       property OnStart: TRegionStartEvent read FOnStart write FOnStart;
@@ -81,28 +92,37 @@ Type
       procedure PaintMenuShadow(Target:TCanvas);
   End;
 Function AdjustRegion(Const Original,Desktop:TRect;Grip,DX,DY:Integer): TRect;
+function FitFrameToArea(const Saved,Area:TRect;DefaultWidth,DefaultHeight:Integer):TRect;
+function InitialLiveFrameRegion:TRect;
 
 Implementation
 
-Uses DesktopHost,V16Storage,fpjson,MultiMon;
+Uses DesktopHost,V16Storage,fpjson,MultiMon,ActionShortcuts;
 type
+  TRegionAccessory=class(TForm)
+  protected procedure WndProc(var M:TLMessage);override;
+    function IsShortCut(var Message:TLMKey):Boolean;override;
+  end;
   TRecordingMenuWindow=class(TForm)
   private
     FRoot:TMenuItem;FItems:array of TMenuItem;FHot,FDPI,FScroll:Integer;
-    FParentPopup,FChild:TRecordingMenuWindow;FWatch:TTimer;FOwnerBar,FShadow:HWND;FWasDown,FPreview:Boolean;
+    FParentPopup,FChild:TRecordingMenuWindow;FWatch:TTimer;FOwnerBar,FShadow:HWND;FWasDown,FPreview,FListening:Boolean;
     FShadowDC:HDC;FShadowBitmap,FShadowOld:HBITMAP;
     procedure BuildShadow;procedure ShowShadow;
     function D(V:Integer):Integer;
     function RowTop(Index:Integer):Integer;
     function RowHeight(Index:Integer):Integer;
     procedure Watch(Sender:TObject);
+    procedure UserInput(Sender:TObject;Msg:Cardinal);
     procedure CloseTree;
     function Hit(X,Y:Integer):Integer;
     procedure Select(Index:Integer);
     function ContainsPoint(P:TPoint):Boolean;
     function OwnsFocus(Wnd:HWND):Boolean;
+    function OwnerTriggerAt(P:TPoint):Boolean;
   protected
     procedure CreateParams(var Params:TCreateParams);override;
+    procedure WndProc(var M:TLMessage);override;
     procedure Paint;override;
     procedure MouseMove(Shift:TShiftState;X,Y:Integer);override;
     procedure MouseLeave;override;
@@ -133,6 +153,44 @@ Begin
   Result.Right := Result.Left+GetSystemMetrics(SM_CXVIRTUALSCREEN);
   Result.Bottom := Result.Top+GetSystemMetrics(SM_CYVIRTUALSCREEN);
 End;
+procedure TRegionAccessory.WndProc(var M:TLMessage);
+begin
+  if(M.Msg=WM_NCHITTEST)and(PopupParent is TRegionPicker)and TRegionPicker(PopupParent).InputSuspended then begin M.Result:=HTTRANSPARENT;Exit;end;
+  { All surfaces share the ROI's physical coordinates; independently accepting
+    popup WM_DPICHANGED bounds would move the toolbar away from its frame. }
+  if M.Msg=$02E0 then begin M.Result:=0;Exit;end;
+  inherited WndProc(M);
+end;
+function TRegionAccessory.IsShortCut(var Message:TLMKey):Boolean;
+begin
+ if PopupParent is TRegionPicker then begin TRegionPicker(PopupParent).SyncShortcuts;if TRegionPicker(PopupParent).InputSuspended then Exit(False);end;
+ Result:=inherited IsShortCut(Message);
+end;
+function FitFrameToArea(const Saved,Area:TRect;DefaultWidth,DefaultHeight:Integer):TRect;
+var W,H,L,T:Integer;
+begin
+ W:=Saved.Right-Saved.Left;H:=Saved.Bottom-Saved.Top;L:=Saved.Left;T:=Saved.Top;
+ if(W<MinimumWidth)or(H<MinimumHeight)then begin
+  W:=DefaultWidth;H:=DefaultHeight;L:=Area.Left+(Area.Right-Area.Left-W)div 2;T:=Area.Top+(Area.Bottom-Area.Top-H)div 2;
+ end;
+ W:=EnsureRange(W,Min(MinimumWidth,Area.Right-Area.Left),Max(1,Area.Right-Area.Left));
+ H:=EnsureRange(H,Min(MinimumHeight,Area.Bottom-Area.Top),Max(1,Area.Bottom-Area.Top));
+ L:=EnsureRange(L,Area.Left,Area.Right-W);T:=EnsureRange(T,Area.Top,Area.Bottom-H);
+ Result:=Types.Rect(L,T,L+W,T+H);
+end;
+function InitialLiveFrameRegion:TRect;
+var O:TJSONObject;P:TPoint;Area,Saved:TRect;W,H:Integer;
+begin
+ O:=LoadState('live-frame');
+ try
+  W:=O.Get('width',0);H:=O.Get('height',0);
+  Saved:=Types.Rect(EnsureRange(O.Get('left',0),-1000000,1000000),EnsureRange(O.Get('top',0),-1000000,1000000),0,0);
+  Saved.Right:=Saved.Left+EnsureRange(W,0,32768);Saved.Bottom:=Saved.Top+EnsureRange(H,0,32768);
+  if(W>=MinimumWidth)and(H>=MinimumHeight)then Area:=Screen.MonitorFromRect(Saved).WorkareaRect
+  else begin GetCursorPos(P);Area:=WorkAreaAt(P);end;
+  Result:=FitFrameToArea(Saved,Area,640,360);
+ finally O.Free;end;
+end;
 Function AdjustRegion(Const Original,Desktop:TRect;Grip,DX,DY:Integer): TRect;
 
 Var W,H: Integer;
@@ -205,7 +263,7 @@ OnMouseDown := @PointerDown;
 OnMouseMove := @PointerMove;
 OnMouseUp := @PointerUp;
 OnKeyDown := @KeyPressed;
-FHeader := TForm.CreateNew(Nil);
+FHeader := TRegionAccessory.CreateNew(Nil);
 FHeader.BorderStyle := bsNone;
 FHeader.FormStyle := FormStyle;
 FHeader.ShowInTaskbar := stNever;
@@ -214,13 +272,13 @@ FHeader.Scaled := False;
 FHeader.PopupMode := pmExplicit;
 FHeader.PopupParent := Self;
 FHeader.Color := $362c23;
-FHeader.Font.Name := 'Segoe UI';
+FHeader.Font.Name := 'Microsoft YaHei UI';
 FHeader.Font.Color := $f4ede7;
 FHeader.Font.Size := 9;
 FHeader.KeyPreview := True;
 FHeader.OnKeyDown := @KeyPressed;
 FHeader.OnMouseDown := @PointerDown;
-FGrip:=TForm.CreateNew(nil);FGrip.BorderStyle:=bsNone;FGrip.ShowInTaskbar:=stNever;FGrip.FormStyle:=FormStyle;FGrip.Position:=poDesigned;FGrip.Scaled:=False;FGrip.Color:=$9e7447;FGrip.Cursor:=crSizeNWSE;FGrip.OnMouseDown:=@PointerDown;FGrip.OnMouseMove:=@PointerMove;FGrip.OnMouseUp:=@PointerUp;
+FGrip:=TRegionAccessory.CreateNew(nil);FGrip.BorderStyle:=bsNone;FGrip.ShowInTaskbar:=stNever;FGrip.FormStyle:=FormStyle;FGrip.Position:=poDesigned;FGrip.Scaled:=False;FGrip.PopupMode:=pmExplicit;FGrip.PopupParent:=Self;FGrip.KeyPreview:=True;FGrip.OnKeyDown:=@KeyPressed;FGrip.Color:=$9e7447;FGrip.Cursor:=crSizeNWSE;FGrip.OnMouseDown:=@PointerDown;FGrip.OnMouseMove:=@PointerMove;FGrip.OnMouseUp:=@PointerUp;
 FMenuButton := Icon(17,0,'菜单',@OpenMenu);
 FRegionButton := Icon(18,10,'重新选择区域',@MenuClicked);
 FPresetButton := Icon(19,1,'尺寸',@OpenMenu);
@@ -240,6 +298,7 @@ FStartButton.GlyphInk := $504cf0;
 FStartButton.Caption := 'REC';
 If FIsLive Then FStartButton.Caption := '开始推流';
 FStopButton := Icon(21,0,'暂停 / 继续',@PauseClicked);
+FLiveCopyButton:=Icon(-1,20,'复制直播地址',@CopyLiveClicked);FLiveCopyButton.TextButton:=True;FLiveCopyButton.Caption:='复制直播地址';FLiveCopyButton.Enabled:=False;FLiveCopyButton.Visible:=FIsLive;
 FShotButton := Icon(13,11,'截取当前区域',@MenuClicked);
 FDrawButton := Icon(4,31,'绘制模式 Ctrl+Alt+D',@MenuClicked);
 FCancelButton := Icon(24,0,'关闭选框',@CancelClicked);
@@ -268,6 +327,7 @@ Procedure TRegionPicker.SavePreferences;
 
 Var O: TJSONObject;
 Begin
+  if(FRegion.Right<=FRegion.Left)or(FRegion.Bottom<=FRegion.Top)then Exit;
   O := TJSONObject.Create;
   Try
     O.Add('opacity',FOpacity);
@@ -275,6 +335,7 @@ Begin
     O.Add('hideWorkspace',FHideWorkspace);
     O.Add('ratio',FRatio);
     O.Add('topmost',FormStyle=fsStayOnTop);
+    O.Add('left',FRegion.Left);O.Add('top',FRegion.Top);O.Add('width',FRegion.Right-FRegion.Left);O.Add('height',FRegion.Bottom-FRegion.Top);
     SaveState(StateName,O);
   Finally
     O.Free;
@@ -299,6 +360,8 @@ Var Outer,Inner: HRGN;
   DX,DY: UINT;
 Begin
   If FActive And Not EqualRect(FRegion,Bounds)Then Exit;
+  if FGeometryUpdating then Exit;FGeometryUpdating:=True;
+  try
   Desktop := VirtualDesktop;
   If FActive Then
     Begin
@@ -328,7 +391,7 @@ Begin
   SetWindowRgn(Handle,Outer,True);
   DX := 96;
   DY := 96;
-  MonitorDPI(MonitorFromRect(@FRegion,MONITOR_DEFAULTTONEAREST),0,DX,DY);
+  MonitorDPI(MonitorFromPoint(Types.Point((FRegion.Left+FRegion.Right)div 2,(FRegion.Top+FRegion.Bottom)div 2),MONITOR_DEFAULTTONEAREST),0,DX,DY);
   FDPI := DX;
   LayoutBar;
   SetCaptureAffinity(Handle,$11);
@@ -336,9 +399,10 @@ Begin
   FGrip.SetBounds(Min(FRegion.Right-D(5),Desktop.Right-D(10)),Min(FRegion.Bottom-D(5),Desktop.Bottom-D(10)),D(10),D(10));SetCaptureAffinity(FGrip.Handle,$11);
   ApplyOpacity;
   Invalidate;
+  finally FGeometryUpdating:=False;end;
 End;
 Procedure TRegionPicker.LayoutBar;
-var Area:TRect;W,H,BarW,BarX,BarY,L,R,SizeW,FullW,RecW,Required:Integer;
+var Area:TRect;W,H,BarW,BarX,BarY,L,R,SizeW,FullW,RecW,CopyW,Required:Integer;Compact:Boolean;
   procedure LeftButton(B:TCaptureIconButton;ButtonWidth:Integer);
   begin B.Visible:=True;B.SetBounds(L,D(2),ButtonWidth,D(26));Inc(L,ButtonWidth+D(2));end;
   procedure RightButton(B:TCaptureIconButton;ButtonWidth:Integer);
@@ -348,17 +412,28 @@ begin
   FSize.Caption:=Format('%d×%d',[W,H]);FSize.Font.Name:='Segoe UI';FSize.Font.Height:=-D(12);
   FHeader.Canvas.Font.Name:='Segoe UI';FHeader.Canvas.Font.Height:=-D(12);SizeW:=Round(((Length(IntToStr(W))+Length(IntToStr(H)))*6.46875+8.21875)*FDPI/96);
   FHeader.Canvas.Font.Height:=-D(13);FullW:=D(51);
+  if FIsLive then FHeader.Canvas.Font.Name:='Microsoft YaHei UI';
   RecW:=Max(D(52),FHeader.Canvas.TextWidth(FStartButton.Caption)+D(26));
+  CopyW:=Max(D(92),FHeader.Canvas.TextWidth('复制直播地址')+D(16));
   Required:=D(4+28*3)+SizeW+D(2+28)+FullW+D(2+28*4)+RecW+D(6);
+  if FIsLive then Inc(Required,CopyW-D(26));
   Area:=WorkAreaAt(Types.Point(FRegion.Left+W div 2,FRegion.Top+H div 2));
-  BarW:=Min(Max(W+FrameMargin*2,Required),Area.Right-Area.Left);BarX:=EnsureRange(Left,Area.Left,Area.Right-BarW);
-  BarY:=Top-D(28);if BarY<Area.Top then BarY:=FRegion.Bottom+FrameMargin;
+  BarW:=Min(Max(W+FrameMargin*2,Required),Area.Right-Area.Left);BarX:=EnsureRange(FRegion.Left-FrameMargin,Area.Left,Area.Right-BarW);
+  BarY:=FRegion.Top-FrameMargin-D(28);if BarY<Area.Top then BarY:=FRegion.Bottom+FrameMargin;
   if BarY+D(30)>Area.Bottom then BarY:=Max(Area.Top,FRegion.Top+FrameMargin);
   FHeader.SetBounds(BarX,BarY,BarW,D(30));FHeader.Font.Height:=-D(13);FSize.Font.Height:=-D(12);
+  SetWindowPos(FHeader.Handle,0,BarX,BarY,BarW,D(30),SWP_NOZORDER or SWP_NOOWNERZORDER or SWP_NOACTIVATE);
   L:=D(4);R:=BarW-D(4);
-  LeftButton(FMenuButton,D(26));LeftButton(FRegionButton,D(26));LeftButton(FPresetButton,D(26));
-  FSize.Visible:=True;FSize.SetBounds(L,D(7),SizeW,D(16));Inc(L,SizeW+D(2));LeftButton(FAlphaButton,D(26));LeftButton(FFullButton,FullW);
-  RightButton(FCancelButton,D(26));RightButton(FDrawButton,D(26));RightButton(FShotButton,D(26));RightButton(FStartButton,RecW);RightButton(FStopButton,D(26));
+  Compact:=Required>BarW;
+  LeftButton(FMenuButton,D(26));
+  FRegionButton.Visible:=not Compact;FPresetButton.Visible:=not Compact;FAlphaButton.Visible:=not Compact;FFullButton.Visible:=not Compact;FDrawButton.Visible:=not Compact;FShotButton.Visible:=not Compact;
+  if not Compact then begin LeftButton(FRegionButton,D(26));LeftButton(FPresetButton,D(26));end;
+  FSize.Visible:=True;FSize.SetBounds(L,D(7),SizeW,D(16));Inc(L,SizeW+D(2));
+  if not Compact then begin LeftButton(FAlphaButton,D(26));LeftButton(FFullButton,FullW);end;
+  RightButton(FCancelButton,D(26));if not Compact then begin RightButton(FDrawButton,D(26));RightButton(FShotButton,D(26));end;RightButton(FStartButton,RecW);
+  if FIsLive then begin FStopButton.Visible:=False;RightButton(FLiveCopyButton,CopyW);end
+  else begin FLiveCopyButton.Visible:=False;RightButton(FStopButton,D(26));end;
+  if R<L then FSize.Visible:=False;
   FSize.Hint:=FSize.Caption+' '+FStatus;
   FRegionButton.Enabled:=not FActive and not FStartRequested;FPresetButton.Enabled:=FRegionButton.Enabled;FFullButton.Enabled:=FRegionButton.Enabled;
     if FOverlay<>nil then begin FOverlay.Place(FRegion,BarY);if FOverlay.Tools.Visible then FOverlay.Tools.BringToFront;end;
@@ -371,6 +446,7 @@ Begin
   FActive := False;
   FPaused := False;
   FStatus := '';
+  SetLiveURL('');
   FStartButton.Kind := 11;
   FStartButton.Caption := 'REC';
   If FIsLive Then FStartButton.Caption := '开始推流';
@@ -386,12 +462,41 @@ Begin
       FHeader.BringToFront;
     End;
 End;
+procedure TRegionPicker.SetLiveURL(const URL:string);
+begin FLiveURL:=Trim(URL);if FLiveCopyButton<>nil then begin FLiveCopyButton.Enabled:=FIsLive and(FLiveURL<>'');FLiveCopyButton.Invalidate;end;end;
+procedure TRegionPicker.CopyLiveClicked(Sender:TObject);
+begin if FIsLive and(FLiveURL<>'')then Action(rcCopyURL);end;
+procedure TRegionPicker.RestoreVisibility;
+begin
+ if FOffscreenPreview then Exit;
+ SetRegion(FRegion);ShowWindow(Handle,SW_SHOWNOACTIVATE);
+ if not FHeaderHidden then ShowWindow(FHeader.Handle,SW_SHOWNOACTIVATE);
+ if not FActive then ShowWindow(FGrip.Handle,SW_SHOWNOACTIVATE);
+end;
+procedure TRegionPicker.RaiseForCapture;
+begin
+ if FOffscreenPreview then Exit;
+ RestoreVisibility;
+ SetWindowPos(Handle,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+ if not FHeaderHidden then SetWindowPos(FHeader.Handle,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+ if not FActive then SetWindowPos(FGrip.Handle,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+end;
+procedure TRegionPicker.SetInputSuspended(Value:Boolean);
+begin
+ FInputSuspended:=Value;
+ if not Value and(FormStyle<>fsStayOnTop)then begin
+  SetWindowPos(Handle,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+  SetWindowPos(FHeader.Handle,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+  SetWindowPos(FGrip.Handle,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+ end;
+end;
 Procedure TRegionPicker.WndProc(Var Message:TLMessage);
 Begin
-  If (FHeader<>Nil)And(Message.Msg=$02E0)Then
+  if(Message.Msg=WM_NCHITTEST)and FInputSuspended then begin Message.Result:=HTTRANSPARENT;Exit;end;
+   If (FHeader<>Nil)And(Message.Msg=$02E0)Then
     Begin
       FDPI := EnsureRange(Message.WParam And $ffff,96,768);
-      LayoutBar;
+      if not FGeometryUpdating then LayoutBar;
       Message.Result := 0;
       Exit;
     End;
@@ -425,8 +530,6 @@ Begin
   Else FStopButton.Kind := 21;
   If FIsLive Then
     Begin
-      FStopButton.Kind := 19;
-      FStopButton.Hint := '复制观看地址';
       FStartButton.Caption := '停止直播';
       FStartButton.GlyphInk := $98dcaf;
     End;
@@ -484,7 +587,8 @@ Begin
 End;
 Procedure TRegionPicker.PointerDown(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
 Begin
-  If (Button<>mbLeft)Or FActive Or FStartRequested Then Exit;
+   DismissMenus;
+   If (Button<>mbLeft)Or FActive Or FStartRequested Or FInputSuspended Then Exit;
   FOriginal := FRegion;
   GetCursorPos(FDown);
   If Sender=Self Then FHit := GripAt(X,Y)
@@ -525,10 +629,12 @@ Begin
       PointerMove(Sender,Shift,X,Y);
       FDragging := False;
       MouseCapture := False;
+      SavePreferences;
     End;
 End;
 Procedure TRegionPicker.Action(Command:TRegionCommand);
 Begin
+  DismissMenus;
   If Assigned(FOnAction)Then FOnAction(Self,Command);
 End;
 Procedure TRegionPicker.ExecuteStart;
@@ -536,6 +642,7 @@ Begin
   FCountdownTimer.Enabled := False;
   FCountdown := 0;
   FStartRequested := True;
+  SavePreferences;
   If FHideWorkspace Then Action(rcHideWorkspace);
   If Assigned(FOnStart)Then FOnStart(Self,FRegion);
 End;
@@ -554,9 +661,10 @@ Begin
 End;
 Procedure TRegionPicker.Start;
 Begin
+  DismissMenus;
   If FActive Then
     Begin
-      If FIsLive Then Action(rcCopyURL)
+      If FIsLive Then Action(rcStop)
       Else Action(rcPause);
     End
   Else If Not FStartRequested And(FCountdown=0)Then
@@ -582,6 +690,7 @@ Begin
 End;
 Procedure TRegionPicker.CancelClicked(Sender:TObject);
 Begin
+  DismissMenus;
   FCountdownTimer.Enabled := False;
   FCountdown := 0;
   If FActive Then Action(rcStop)
@@ -602,95 +711,40 @@ Begin
   if not FOffscreenPreview then FOverlay.Toggle;
   FDrawButton.Down := False;
 End;
+function TRegionPicker.IsShortCut(var Message:TLMKey):Boolean;
+begin
+ SyncShortcuts;if FInputSuspended then Exit(False);
+ Result:=inherited IsShortCut(Message);
+end;
 Procedure TRegionPicker.KeyPressed(Sender:TObject;Var Key:Word;Shift:TShiftState);
-
-Procedure Run(ID:Integer);
-
-Var Item: TMenuItem;
-Begin
-  Item := TMenuItem.Create(Nil);
-  Try
-    Item.Tag := ID;
-    MenuClicked(Item);
-  Finally
-    Item.Free;
-End;
-End;
-Begin
-  If Key=VK_ESCAPE Then
-    Begin
-      CancelClicked(Self);
-      Key := 0;
-      Exit;
-    End;
-  If (ssCtrl In Shift)And(ssAlt In Shift)Then Case Key Of
-                                                Ord('D'):
-                                                          Begin
-                                                            ToggleDraw;
-                                                            Key := 0;
-                                                          End;
-                                                Ord('H'):
-                                                          Begin
-                                                            Run(34);
-                                                            Key := 0;
-                                                          End;
-    End;
-  If (ssCtrl In Shift)And(Key=Ord('C'))Then
-    Begin
-      Action(rcCopyRegion);
-      Key := 0;
-    End;
-  If Not FActive And Not FStartRequested Then
-    Begin
-      If (ssCtrl In Shift)Then Case Key Of
-                                 Ord('F'):
-                                           Begin
-                                             Action(rcReselect);
-                                             Key := 0;
-                                           End;
-                                 Ord('U'):
-                                           Begin
-                                             Run(103);
-                                             Key := 0;
-                                           End;
-                                 VK_RETURN:
-                                            Begin
-                                              Run(30);
-                                              Key := 0;
-                                            End;
-                                 Ord('1')..Ord('9'):
-                                                     Begin
-                                                       Run(110+Key-Ord('1'));
-                                                       Key := 0;
-                                                     End;
-        End;
-      Case Key Of
-        VK_LEFT:
-                 Begin
-                   If ssShift In Shift Then Run(405)
-                   Else Run(400);
-                   Key := 0;
-                 End;
-        VK_RIGHT:
-                  Begin
-                    If ssShift In Shift Then Run(404)
-                    Else Run(401);
-                    Key := 0;
-                  End;
-        VK_UP:
-               Begin
-                 If ssShift In Shift Then Run(406)
-                 Else Run(402);
-                 Key := 0;
-               End;
-        VK_DOWN:
-                 Begin
-                   If ssShift In Shift Then Run(407)
-                   Else Run(403);
-                   Key := 0;
-                 End;
-      End;
-    End;
-End;
+var Index,CommandID:Integer;
+ procedure Run(ID:Integer);
+ var Item:TMenuItem;
+ begin Item:=TMenuItem.Create(nil);try Item.Tag:=ID;MenuClicked(Item);finally Item.Free;end;end;
+begin
+ if FInputSuspended then begin Key:=0;Exit;end;
+ if(Key=VK_ESCAPE)and(FCanvasMenu<>nil)and FCanvasMenu.Visible then begin DismissMenus;Key:=0;Exit;end;
+ if FActive and(Key=VK_ESCAPE)then begin Key:=0;Exit;end;
+ if EditorShortcutMatches(eaCancel,Key,Shift)then begin
+  if(FCanvasMenu<>nil)and FCanvasMenu.Visible then TRecordingMenuWindow(FCanvasMenu).CloseAll
+  else if(FOverlay<>nil)and FOverlay.Tools.Visible then FOverlay.HideTools
+  else if not FActive then CancelClicked(Self);
+  Key:=0;Exit;
+ end;
+ if EditorShortcutMatches(eaFrameDraw,Key,Shift)then begin ToggleDraw;Key:=0;Exit;end;
+ if EditorShortcutMatches(eaFrameToolbar,Key,Shift)then begin Run(34);Key:=0;Exit;end;
+ if EditorShortcutMatches(eaCopy,Key,Shift)then begin Action(rcCopyRegion);Key:=0;Exit;end;
+ if FActive or FStartRequested then Exit;
+ if EditorShortcutMatches(eaFrameReselect,Key,Shift)then begin Action(rcReselect);Key:=0;Exit;end;
+ if EditorShortcutMatches(eaFrameSize,Key,Shift)then begin Run(103);Key:=0;Exit;end;
+ if EditorShortcutMatches(eaFrameFullscreen,Key,Shift)then begin Run(30);Key:=0;Exit;end;
+ Index:=EditorShortcutIndex(eaFramePreset,Key,Shift);if Index>=0 then begin Run(110+Index);Key:=0;Exit;end;
+ Index:=EditorShortcutIndex(eaFrameMove,Key,Shift);if Index>=0 then begin Run(400+Index);Key:=0;Exit;end;
+ Index:=EditorShortcutIndex(eaFrameResize,Key,Shift);
+ if Index>=0 then begin
+  case Index of 0:CommandID:=405;1:CommandID:=404;2:CommandID:=407;else CommandID:=406;end;
+  Run(CommandID);Key:=0;
+ end;
+end;
 {$I regionmenu.inc}
 End.

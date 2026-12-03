@@ -7,6 +7,7 @@ try {
     if (!(Test-Path -LiteralPath 'assets\clock.ico')) {
         & (Join-Path $PSScriptRoot 'assets\generate-icon.ps1')
     }
+    & (Join-Path $PSScriptRoot 'tools\generate-share-page.ps1')
     New-Item -ItemType Directory -Force -Path 'bin', 'lib', 'lib\tests', 'lib\live-dll', 'lib\test-bin' | Out-Null
     if (!$SkipLiveDll) {
         & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\live-dll' '-FEbin' 'native\DesktopLive.lpr'
@@ -38,7 +39,7 @@ try {
         & '.\lib\test-bin\composition_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw 'DirectComposition 渲染测试失败' }
         $lclFlags = @('-Mobjfpc','-Sh','-Fusrc',"-Fu$LazarusDir\lcl\units\x86_64-win64", "-Fu$LazarusDir\lcl\units\x86_64-win64\win32", "-Fu$LazarusDir\components\lazutils\lib\x86_64-win64",'-FUlib\tests','-FElib\test-bin')
-        foreach ($nativeTest in @('imageeditor_tests','selector_tests','tools_ui_tests','workspace_tests','native_recorder_tests','native_h264_tests','recording_frame_v5_tests','widget_tests','alpha_widget_tests','clock_design_tests','cursor_tests','v16_probe','v16_settings_tests','v16_checkbox_tests','v16_scrollbox_tests','configstore_tests','config_adapter_tests','media_library_config_tests','hotkey_registration_tests','share_state_tests')) {
+        foreach ($nativeTest in @('imageeditor_tests','selector_tests','capture_pin_flow_tests','tools_ui_tests','workspace_tests','workspace_hotkey_tests','native_settings_controls_tests','settings_wheel_tests','native_recorder_tests','native_h264_tests','recording_frame_v5_tests','widget_tests','alpha_widget_tests','clock_design_tests','cursor_tests','v16_probe','v16_settings_tests','v16_checkbox_tests','v16_scrollbox_tests','configstore_tests','config_adapter_tests','media_library_config_tests','hotkey_registration_tests','share_state_tests','share_page_tests','action_shortcuts_tests')) {
             & (Join-Path $compilerBin 'fpc.exe') @lclFlags "tests\$nativeTest.lpr"
             if ($LASTEXITCODE -ne 0) { throw "$nativeTest 编译失败" }
             & ".\lib\test-bin\$nativeTest.exe"

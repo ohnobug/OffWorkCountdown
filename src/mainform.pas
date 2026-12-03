@@ -79,7 +79,7 @@ type
 var CountdownForm: TCountdownForm;
 
 implementation
-
+uses ActionShortcuts;
 
 const
   CBackground = $00251B11;
@@ -478,8 +478,8 @@ end;
 procedure TCountdownForm.KeyDownCard(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
   if not FEditing then Exit;
-  if Key = VK_RETURN then begin SavePosition(nil); Key := 0; end
-  else if Key = VK_ESCAPE then begin CancelEdit(nil); Key := 0; end;
+  if EditorShortcutMatches(eaConfirm,Key,Shift)then begin SavePosition(nil);Key:=0;end
+  else if EditorShortcutMatches(eaCancel,Key,Shift)then begin CancelEdit(nil);Key:=0;end;
 end;
 
 procedure TCountdownForm.BeginEdit(Sender: TObject);

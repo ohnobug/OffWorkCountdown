@@ -7,12 +7,13 @@ interface
 uses Windows, SysUtils, Types, Math, MultiMon;
 
 function FindWallpaperHost: HWND;
+function FindWidgetHost(Interactive:Boolean):HWND;
 function EmbedWindow(Wnd, Host: HWND; ScreenX, ScreenY, W, H: Integer;
-  OpacityPercent: Integer = 100): Boolean;
+  OpacityPercent: Integer = 100; Interactive:Boolean=False): Boolean;
 procedure FloatWindow(Wnd: HWND; X, Y, W, H: Integer);
 procedure KeepOnScreen(var X, Y: Integer; W, H: Integer);
 function WindowClass(Wnd: HWND): string;
-procedure MaintainDesktopOrder(Wnd, Host: HWND);
+procedure MaintainDesktopOrder(Wnd, Host: HWND;Interactive:Boolean=False);
 procedure SetWidgetOpacity(Wnd: HWND; Percent: Integer);
 function WorkAreaAt(const Anchor: TPoint): TRect;
 
@@ -77,18 +78,31 @@ begin
   end;
 end;
 
-procedure MaintainDesktopOrder(Wnd, Host: HWND);
-var Icons: HWND;
+function FindIconDesktopHost(Wnd:HWND;Param:LPARAM):BOOL;stdcall;
 begin
-  if (Host = 0) or not IsWindow(Host) or (GetParent(Wnd) <> Host) then Exit;
-  Icons := FindWindowEx(Host, 0, 'SHELLDLL_DefView', nil);
-  if (WindowClass(Host) = 'Progman') and (Icons <> 0) then
-    SetWindowPos(Wnd, Icons, 0, 0, 0, 0,
-      SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
+ Result:=True;if IsWindowVisible(Wnd)and((WindowClass(Wnd)='Progman')or(WindowClass(Wnd)='WorkerW'))and(FindWindowEx(Wnd,0,'SHELLDLL_DefView',nil)<>0)then begin PWindowHandle(Param)^:=Wnd;Result:=False;end;
+end;
+function FindWidgetHost(Interactive:Boolean):HWND;
+var InputHost:HWND;
+begin
+ Result:=FindWallpaperHost;if not Interactive then Exit;
+ // A wallpaper WorkerW can be behind a separate, full-screen icon view.
+ // Interactive widgets must be siblings above that view inside its desktop
+ // container, rather than top-level windows above ordinary applications.
+ if(Result<>0)and(FindWindowEx(Result,0,'SHELLDLL_DefView',nil)<>0)then Exit;
+ InputHost:=0;EnumWindows(@FindIconDesktopHost,LPARAM(@InputHost));if InputHost<>0 then Result:=InputHost;
+end;
+procedure MaintainDesktopOrder(Wnd,Host:HWND;Interactive:Boolean);
+var Icons:HWND;
+begin
+ if(Host=0)or not IsWindow(Host)or(GetParent(Wnd)<>Host)then Exit;
+ Icons:=FindWindowEx(Host,0,'SHELLDLL_DefView',nil);
+ if Interactive then SetWindowPos(Wnd,HWND_TOP,0,0,0,0,SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE)
+ else if Icons<>0 then SetWindowPos(Wnd,Icons,0,0,0,0,SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
 end;
 
 function EmbedWindow(Wnd, Host: HWND; ScreenX, ScreenY, W, H: Integer;
-  OpacityPercent: Integer): Boolean;
+  OpacityPercent: Integer;Interactive:Boolean): Boolean;
 var Style, ExStyle, NewEx: PtrInt; P: TPoint; R: TRect;
   OldParent, InsertAfter, Icons: HWND; Raised: Boolean;
 begin
@@ -106,8 +120,9 @@ begin
   SetWindowLongPtr(Wnd, GWL_STYLE,
     (Style and not WS_POPUP) or WS_CHILD or WS_CLIPSIBLINGS);
   NewEx := (ExStyle and not (WS_EX_APPWINDOW or WS_EX_TOPMOST)) or
-    WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE or WS_EX_TRANSPARENT;
-  if Raised or (OpacityPercent < 100) then NewEx := NewEx or WS_EX_LAYERED;
+    WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE;
+  if Interactive then NewEx:=NewEx and not WS_EX_TRANSPARENT else NewEx:=NewEx or WS_EX_TRANSPARENT;
+  if Raised or Interactive or (OpacityPercent < 100) then NewEx := NewEx or WS_EX_LAYERED;
   SetWindowLongPtr(Wnd, GWL_EXSTYLE, NewEx);
   Windows.SetParent(Wnd, Host);
   if GetParent(Wnd) <> Host then
@@ -130,7 +145,7 @@ begin
       ShowWindow(Wnd, SW_SHOWNOACTIVATE);
       Exit;
     end;
-    InsertAfter := Icons;
+    if Interactive then InsertAfter:=HWND_TOP else InsertAfter:=Icons;
   end
   else
   begin

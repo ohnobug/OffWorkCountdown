@@ -23,10 +23,18 @@ begin
   try
     C:=LoadToolsConfig;
     Check((C.ScreenshotKey='F1')and(C.RecordKey='F2')and(C.LiveKey='F3'),'defaults without config');
+    Check((C.RecordStopKey='F2')and(C.LiveStopKey='F3')and(C.RecordPauseKey='Ctrl+F2'),'start and stop share defaults while pause has its own binding');
+    Check(HotkeysEqual('Ctrl+Alt+A',' alt + control + a')and not HotkeysEqual('',''),'hotkey identity normalizes aliases and ignores disabled keys');
     Check(ValidateToolsConfig(C,ErrorText),'default configuration valid');
     Check(not FileExists(ConfigFileName),'reading defaults does not create config');
     Clock:=LoadConfig;Clock.X:=-4321;Clock.StartLabel:='';SaveConfig(Clock);O:=LoadConfigObject('app');try ClockBefore:=O.AsJSON;finally O.Free;end;
-    D:=C;D.ScreenshotKey:='';D.RecordKey:='';D.LiveKey:='';Check(ValidateToolsConfig(D,ErrorText),'empty shortcuts disable global registration without losing actions');
+    D:=C;D.ScreenshotKey:='';D.RecordKey:='';D.RecordStopKey:='';D.RecordPauseKey:='';D.LiveKey:='';D.LiveStopKey:='';Check(ValidateToolsConfig(D,ErrorText),'empty shortcuts disable global registration without losing actions');
+    D:=C;D.RecordStopKey:='Ctrl+Alt+X';D.RecordPauseKey:='Ctrl+Alt+P';D.LiveStopKey:='Ctrl+Alt+Y';Check(ValidateToolsConfig(D,ErrorText),'independent start stop and pause bindings are accepted');
+    D:=C;D.RecordStopKey:=' f2 ';D.LiveStopKey:='f3';Check(ValidateToolsConfig(D,ErrorText),'same-feature shared bindings are allowed regardless of spelling');
+    D:=C;D.RecordStopKey:='F3';Check(not ValidateToolsConfig(D,ErrorText),'record stop cannot collide with streaming');
+    D:=C;D.RecordPauseKey:='F2';Check(not ValidateToolsConfig(D,ErrorText),'record pause cannot shadow start or stop');
+    D:=C;D.LiveStopKey:='F1';Check(not ValidateToolsConfig(D,ErrorText),'stream stop cannot shadow screenshot');
+    D:=C;D.RecordKey:='';Check(ValidateToolsConfig(D,ErrorText),'a separate stop binding remains valid with keyboard start disabled');
     C.RecordKey:='f1'; Check(not ValidateToolsConfig(C,ErrorText),'case-insensitive key collision');
     C.RecordKey:='F2'; C.LivePort:=80; Check(not ValidateToolsConfig(C,ErrorText),'privileged stream port rejected');
     C.LivePort:=8765; C.LiveQuality:=100; Check(not ValidateToolsConfig(C,ErrorText),'invalid image quality rejected');
@@ -34,6 +42,7 @@ begin
     C.ScreenshotDir:=TempBase+'\截图 folder'; C.RecordDir:=TempBase+'\录屏 folder';
     SaveToolsConfig(C); D:=LoadToolsConfig;
     Check((D.ScreenshotKey=C.ScreenshotKey)and(D.RecordFPS=25),'settings persist');
+    Check((D.RecordStopKey=C.RecordStopKey)and(D.RecordPauseKey=C.RecordPauseKey)and(D.LiveStopKey=C.LiveStopKey),'all start stop and pause bindings persist');
     Check((D.RecordDir=C.RecordDir)and(D.ScreenshotDir=C.ScreenshotDir),'Unicode folders persist');
     Check(not FileExists(ConfigFileName+'.tmp'),'atomic config replacement');
     Check(FileExists(ConfigFileName)and(ExtractFileName(ConfigFileName)='config.json'),'tools and clock use the single config.json');

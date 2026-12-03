@@ -2,7 +2,7 @@ constructor TPinForm.CreatePin(Image:TBitmap; const Origin:TPoint; Handler:TScre
 var I:Integer; B:TButton; S:TSpeedButton; C:TComboBox;
 const Names:array[0..4]of string=('收起工具栏','提取文本','保存','复制','关闭');
       Tags:array[0..4]of Integer=(4,2,1,0,3);
-      Hints:array[0..11]of string=('移动图片','矩形','椭圆','箭头','画笔','荧光笔','马赛克','文字','橡皮擦（恢复原图）','撤销 Ctrl+Z','重做 Ctrl+Y','标注颜色');
+      Hints:array[0..11]of string=('移动图片','矩形','椭圆','箭头','画笔','荧光笔','马赛克','文字','橡皮擦（恢复原图）','撤销','重做','标注颜色');
       Glyphs:array[0..11]of string=('↔','□','○','↗','╱','▰','▦','T','◇','↶','↷','●');
 begin
   inherited CreateNew(nil); FEditor:=TImageEditor.Create(Image); FHandler:=Handler;
@@ -34,7 +34,7 @@ begin
   for I:=0 to 4 do
   begin
     B:=TButton.Create(Self); B.Parent:=FToolbar; B.Caption:=Names[I]; B.Tag:=Tags[I];
-    if(I=0)and FEditing then begin B.Caption:='贴到屏幕';B.Tag:=8;B.Hint:='贴到屏幕 Ctrl+T';B.ShowHint:=True;end;
+    if(I=0)and FEditing then begin B.Caption:='贴到屏幕';B.Tag:=8;B.Hint:='贴到屏幕';B.ShowHint:=True;end;
     B.SetBounds(8+I*88,44,80,30); B.OnClick:=@Command;
   end;
   FPicture:=TPaintBox.Create(Self); FPicture.Parent:=Self; FPicture.Align:=alClient;
@@ -50,17 +50,19 @@ end;
 destructor TPinForm.Destroy;
 begin FreeAndNil(FShadow); FreeAndNil(FToolbar); FEditor.Free; inherited Destroy; end;
 procedure TPinForm.PositionToolbar(Sender:TObject);
-var Work,R:TRect; X,Y,W,H,DPI:Integer;
+var Work,R:TRect;W,H,DPI:Integer;ImageMonitor:TMonitor;
 begin
   if Assigned(FShadow) then FShadow.Update(BoundsRect);
   if FToolbar=nil then Exit;
-  DPI:=Screen.MonitorFromPoint(Types.Point(Left+Width div 2,Top+Height div 2)).PixelsPerInch;
+  ImageMonitor:=Screen.MonitorFromRect(BoundsRect);DPI:=ImageMonitor.PixelsPerInch;
+  Work:=ImageMonitor.WorkareaRect;
+  // On an unusually small/high-scale work area, shrink the complete toolbar
+  // uniformly so its right-hand commands are not merely clipped away.
+  DPI:=Min(DPI,Max(1,(Work.Right-Work.Left)*96 div 456));
+  DPI:=Min(DPI,Max(1,(Work.Bottom-Work.Top)*96 div 82));
   FToolbar.AutoAdjustLayout(lapAutoAdjustForDPI,FToolbar.PixelsPerInch,DPI,1,1);
-  Work:=WorkAreaAt(Types.Point(Left+Width div 2,Top+Height div 2));
-  W:=Min(MulDiv(456,DPI,96),Work.Right-Work.Left); H:=MulDiv(82,DPI,96); X:=Left; Y:=Top-H-8;
-  if Y<Work.Top+8 then Y:=Top+Height+8;
-  if Y+H>Work.Bottom-8 then Y:=Work.Top+8;
-  R:=PopupBounds(Types.Point(X-12,Y-12),W,H,Work);
+  W:=MulDiv(456,DPI,96);H:=MulDiv(82,DPI,96);
+  R:=ImageToolbarBounds(BoundsRect,Work,W,H,MulDiv(8,ImageMonitor.PixelsPerInch,96));
   FToolbar.SetBounds(R.Left,R.Top,R.Right-R.Left,R.Bottom-R.Top);
 end;
 procedure TPinForm.CloseToolbar(Sender:TObject; var AAction:TCloseAction);
@@ -94,7 +96,7 @@ const Zooms:array[0..6]of Integer=(25,50,75,100,150,200,400);
   begin Result:=TMenuItem.Create(Self); Result.Caption:=Text; Result.Tag:=Tag; Result.OnClick:=@Command; Parent.Add(Result); end;
 begin
   FMenu:=TPopupMenu.Create(Self); FMenu.OnPopup:=@PrepareMenu;
-  FPinMenu:=Item(FMenu.Items,'贴到屏幕',8);FPinMenu.ShortCut:=ShortCut(Ord('T'),[ssCtrl]);FPinMenu.Visible:=FEditing;
+  FPinMenu:=Item(FMenu.Items,'贴到屏幕',8);FPinMenu.Visible:=FEditing;
   Item(FMenu.Items,'复制图像',0); Item(FMenu.Items,'图像另存为…',1); Item(FMenu.Items,'提取文本',2);
   Item(FMenu.Items,'-',-1);
   FToolbarMenu:=Item(FMenu.Items,'显示工具栏',4); FShadowMenu:=Item(FMenu.Items,'窗口阴影',5);
@@ -107,9 +109,31 @@ begin
   Item(FMenu.Items,'粘贴图像替换',7); Item(FMenu.Items,'-',-1);
   FLockMenu:=Item(FMenu.Items,'锁定位置',6); Item(FMenu.Items,'关闭',3);
   FSizeMenu:=Item(FMenu.Items,'',-1); FSizeMenu.Enabled:=False;
+  SyncShortcuts;
+end;
+procedure TPinForm.SyncShortcuts;
+var I:Integer;Item:TMenuItem;Button:TButton;
+begin
+  if FMenu=nil then Exit;
+  for I:=0 to FMenu.Items.Count-1 do begin Item:=FMenu.Items[I];case Item.Tag of
+    0:Item.ShortCut:=EditorShortcutMenuKey(eaCopy);1:Item.ShortCut:=EditorShortcutMenuKey(eaSave);
+    2:Item.ShortCut:=EditorShortcutMenuKey(eaOCR);3:Item.ShortCut:=EditorShortcutMenuKey(eaCancel);
+    8:if FEditing then Item.ShortCut:=EditorShortcutMenuKey(eaPin)else Item.ShortCut:=0;
+  end;end;
+  FUndoButton.Hint:='撤销 · '+EditorShortcutCaption(eaUndo);FRedoButton.Hint:='重做 · '+EditorShortcutCaption(eaRedo);
+  for I:=0 to ComponentCount-1 do if(Components[I]is TButton)and(TButton(Components[I]).Tag=8)then begin
+    Button:=TButton(Components[I]);Button.Hint:='贴到屏幕 · '+EditorShortcutCaption(eaPin);
+  end;
+end;
+function TPinForm.IsShortCut(var Message:TLMKey):Boolean;
+begin
+  // Synchronize before LCL searches popup accelerators, including after the
+  // settings change while an existing pinned image remains open.
+  SyncShortcuts;Result:=inherited IsShortCut(Message);
 end;
 procedure TPinForm.PrepareMenu(Sender:TObject);
 begin
+  SyncShortcuts;
   FPinMenu.Visible:=FEditing;
   FToolbarMenu.Checked:=FShowTools; FShadowMenu.Checked:=IsWindowVisible(FShadow.Handle); FLockMenu.Checked:=FLocked;
   FSizeMenu.Caption:=Format('%d × %d · %d%%',[FEditor.Bitmap.Width,FEditor.Bitmap.Height,FZoom]);
@@ -215,19 +239,14 @@ begin
 end;
 procedure TPinForm.ClosePin(Sender:TObject; var Key:Word; Shift:TShiftState);
 begin
-  if Key=VK_ESCAPE then begin Close; Key:=0; end
-  else if(Key=VK_RETURN)and FEditing then begin CopyImage;Key:=0;end
-  else if ssCtrl in Shift then
-  begin
-    case Key of
-      Ord('Z'):FEditor.Undo; Ord('Y'):FEditor.Redo;
-      Ord('C'):begin CopyImage;Key:=0;Exit;end;
-      Ord('T'):begin CommitPin;Key:=0;Exit;end;
-      Ord('S'):if Assigned(FHandler) then FHandler(caSave,FEditor.Bitmap);
-      else Exit;
-    end;
-    RefreshImage; Key:=0;
-  end;
+  if EditorShortcutMatches(eaCancel,Key,Shift)then begin Close;Key:=0;Exit;end;
+  if FEditing and EditorShortcutMatches(eaConfirm,Key,Shift)then begin CopyImage;Key:=0;Exit;end;
+  if EditorShortcutMatches(eaCopy,Key,Shift)then begin CopyImage;Key:=0;Exit;end;
+  if EditorShortcutMatches(eaPin,Key,Shift)then begin CommitPin;Key:=0;Exit;end;
+  if EditorShortcutMatches(eaUndo,Key,Shift)then begin FEditor.Undo;RefreshImage;Key:=0;Exit;end;
+  if EditorShortcutMatches(eaRedo,Key,Shift)then begin FEditor.Redo;RefreshImage;Key:=0;Exit;end;
+  if EditorShortcutMatches(eaSave,Key,Shift)then begin if Assigned(FHandler)then FHandler(caSave,FEditor.Bitmap);Key:=0;Exit;end;
+  if EditorShortcutMatches(eaOCR,Key,Shift)then begin if Assigned(FHandler)then FHandler(caOcr,FEditor.Bitmap);Key:=0;Exit;end;
 end;
 procedure TPinForm.ReleasePin(Sender:TObject; var AAction:TCloseAction);
 begin

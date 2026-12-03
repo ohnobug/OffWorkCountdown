@@ -1,0 +1,53 @@
+program ActionShortcutsTests;
+{$mode objfpc}{$H+}{$codepage utf8}
+uses Classes,SysUtils,Windows,fpjson,ConfigStore,ActionShortcuts;
+var Settings,Clone,Reloaded:TActionShortcuts;Choices:TStringList;O:TJSONObject;Action:TEditorAction;
+  Base,Previous,Error,Choice:string;Checks,I:Integer;Pressed:set of Byte;
+procedure Check(OK:Boolean;const S:string);
+begin Inc(Checks);if not OK then raise Exception.Create(S);WriteLn('PASS ',S);end;
+function Down(Key:Word):Boolean;
+begin Result:=(Key<=255)and(Key in Pressed);end;
+begin
+  SetMultiByteConversionCodePage(CP_UTF8);SetMultiByteRTLFileSystemCodePage(CP_UTF8);DefaultSystemCodePage:=CP_UTF8;
+  Previous:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');Base:=ExpandFileName('lib\tests\action-shortcuts-'+IntToStr(GetCurrentProcessId));ForceDirectories(Base);SetEnvironmentVariableW('LOCALAPPDATA',PWideChar(UTF8Decode(Base)));
+  Settings:=TActionShortcuts.Create;Choices:=TStringList.Create;
+  try
+    Check(Settings.Validate(Error),'all original default shortcuts are conflict-free');Check(not FileExists(UnifiedConfigFileName),'reading default keys creates no configuration');
+    Check(Settings.Matches(eaCopy,Ord('C'),[ssCtrl]),'copy retains Ctrl+C');Check(Settings.Matches(eaSave,Ord('S'),[ssCtrl]),'save retains Ctrl+S');
+    Check(Settings.Matches(eaUndo,Ord('Z'),[ssCtrl])and Settings.Matches(eaRedo,Ord('Y'),[ssCtrl]),'undo and redo are separate original actions');
+    Check(Settings.Matches(eaFrameReselect,Ord('F'),[ssCtrl])and Settings.Matches(eaFrameReselect,Ord('F'),[ssCtrl,ssShift]),'reselect keeps both original aliases');
+    Check(not Settings.Matches(eaCopy,Ord('C'),[ssCtrl,ssAlt]),'extra modifiers do not accidentally invoke an ordinary action');
+    Check(not Settings.Matches(eaCopy,0,[]),'a consumed zero key can never invoke an action');
+    for I:=0 to 8 do Check(Settings.Index(eaFramePreset,Ord('1')+I,[ssCtrl])=I,'preset family expands index '+IntToStr(I));
+    Check((Settings.Index(eaFrameMove,VK_LEFT,[])=0)and(Settings.Index(eaFrameMove,VK_RIGHT,[])=1)and(Settings.Index(eaFrameMove,VK_UP,[])=2)and(Settings.Index(eaFrameMove,VK_DOWN,[])=3),'direction family uses left right up down order');
+    Check(Settings.Index(eaFrameResize,VK_UP,[ssShift])=2,'resize group retains Shift+arrows');
+    Pressed:=[VK_MENU];Check(Settings.InspectorHeld(@Down)and not Settings.InspectorSubkeyDown(eaColorFormat,@Down),'Alt hold activates only the inspector');
+    Include(Pressed,VK_SHIFT);Check(Settings.InspectorSubkeyDown(eaColorFormat,@Down),'format trigger is evaluated inside the held inspector');
+    Include(Pressed,Ord('C'));Check(Settings.InspectorSubkeyDown(eaColorCopy,@Down),'pixel copy uses the held inspector subkey');
+    Pressed:=[Ord('C')];Check(not Settings.InspectorSubkeyDown(eaColorCopy,@Down),'C alone never copies a pixel');
+    Clone:=Settings.Clone;try Clone.SetBinding(eaCopy,'None');Check(not Clone.Matches(eaCopy,Ord('C'),[ssCtrl])and(Clone.MenuKey(eaCopy)=0),'disabled key also removes its native menu accelerator');
+      Check(Settings.Matches(eaCopy,Ord('C'),[ssCtrl]),'editing a draft does not mutate the original configuration');
+    finally Clone.Free;end;
+    for Action:=Low(TEditorAction)to High(TEditorAction)do begin Settings.Choices(Action,Choices);Check(Choices.Count>=4,'action '+EditorActionName(Action)+' offers real alternative and disabled choices');
+      for I:=0 to Choices.Count-1 do begin Choice:=EditorChoiceID(Action,I);Clone:=Settings.Clone;try Clone.SetBinding(Action,Choice);Check(Clone.Binding(Action)=Choice,'choice round-trip '+EditorActionName(Action)+' '+Choice);finally Clone.Free;end;end;
+    end;
+    Settings.SetBinding(eaUndo,'Ctrl+Shift+Z');Settings.SetBinding(eaRedo,'Ctrl+Shift+Z');Check(not Settings.Validate(Error)and(Pos('冲突',Error)>0),'two image actions sharing a key are rejected');Settings.ResetDefaults;
+    Settings.SetBinding(eaCopy,'Alt+C');Check(not Settings.Validate(Error),'ordinary copy cannot collide with pixel copy in the same scope');Settings.ResetDefaults;
+    Settings.SetBinding(eaFrameMove,'Ctrl+Arrows');Settings.SetBinding(eaFrameResize,'Ctrl+Shift+Arrows');Check(Settings.Validate(Error),'different direction modifiers remain independent');
+    Settings.SetBinding(eaInspectorHold,'Alt+Shift');Check(not Settings.Validate(Error),'a format trigger already held by the inspector is rejected');Settings.SetBinding(eaColorFormat,'Ctrl');Check(Settings.Validate(Error),'another subkey resolves the hold-trigger conflict');
+    Settings.SetBinding(eaFramePreset,'Alt+Digits');Check((Settings.Index(eaFramePreset,Ord('5'),[ssAlt])=4)and(Settings.Index(eaFramePreset,Ord('5'),[ssCtrl])<0),'changing a family genuinely changes its matches');
+    Settings.SetBinding(eaFrameMove,'WASD');Check((Settings.Index(eaFrameMove,Ord('A'),[])=0)and(Settings.Index(eaFrameMove,VK_LEFT,[])<0),'WASD mapping replaces the original arrow family');
+    Settings.ResetDefaults;Check(not Settings.ValidateGlobal(['Ctrl+C'],Error),'local/global shortcut collisions are rejected');Check(not Settings.ValidateGlobal(['Control + C'],Error),'global aliases and whitespace cannot bypass conflict validation');Check(Settings.ValidateGlobal(['F1','F2','F3','Ctrl+F2'],Error),'normal global defaults do not conflict');
+    O:=TJSONObject.Create;try O.Add('futureKey','保留🙂');SaveConfigValue('actionShortcuts',O);finally O.Free;end;
+    Settings.Free;Settings:=TActionShortcuts.Create;Settings.SetBinding(eaCopy,'Ctrl+Shift+C');Settings.Save;
+    Check(EditorShortcutMatches(eaCopy,Ord('C'),[ssCtrl,ssShift])and not EditorShortcutMatches(eaCopy,Ord('C'),[ssCtrl]),'saved runtime matcher immediately uses the chosen key');
+    ReloadEditorShortcuts;Reloaded:=TActionShortcuts.Create;
+    try Check(Reloaded.Binding(eaCopy)='Ctrl+Shift+C','restart/reload restores saved local keys');Reloaded.ResetDefaults;finally Reloaded.Free;end;
+    O:=LoadConfigObject('actionShortcuts');try Check(O.Get('futureKey','')='保留🙂','saving known actions preserves future section fields');finally O.Free;end;
+    Check(EditorShortcutMatches(eaCopy,Ord('C'),[ssCtrl,ssShift]),'discarding an unsaved defaults draft leaves runtime keys unchanged');
+    Settings.SetBinding(eaCopy,'None');Settings.Save;Check(not EditorShortcutMatches(eaCopy,Ord('C'),[ssCtrl,ssShift])and(EditorShortcutMenuKey(eaCopy)=0),'saved disabled key has no hidden accelerator');
+    Settings.ResetDefaults;Settings.Save;Check(EditorShortcutMatches(eaCopy,Ord('C'),[ssCtrl]),'explicitly saving restored defaults re-enables original behavior');
+    WriteLn('PASS ',Checks,' configurable editor shortcut checks');
+  except on E:Exception do begin WriteLn('FAIL ',E.ClassName,': ',E.Message);DumpExceptionBackTrace(Output);ExitCode:=1;end;end;
+  Choices.Free;Settings.Free;ReloadEditorShortcuts;SetEnvironmentVariableW('LOCALAPPDATA',PWideChar(UTF8Decode(Previous)));
+end.

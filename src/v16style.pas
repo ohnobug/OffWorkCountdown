@@ -8,6 +8,11 @@ const
   V16Text=TColor($3B2B20);V16Muted=TColor($98877B);V16Blue=TColor($E97539);
   V16Selection=TColor($FCE9DF);V16SelectedInk=TColor($C95F24);
 type
+  TV16SpinEdit=class(TSpinEdit)
+  private FOldProc:Pointer;
+  protected procedure WndProc(var M:TLMessage);override;
+    procedure CreateWnd;override;procedure DestroyWnd;override;
+  end;
   TV16NumberEdit=class(TEdit)
   private FMinimum,FMaximum:Integer;
     function GetValue:Integer;
@@ -42,7 +47,8 @@ type
   public constructor Create(AOwner:TComponent);override;
   end;
   TV16Combo=class(TComboBox)
-  private FOldProc:Pointer;FSettingHeight:Boolean;procedure DrawClosed(DC:HDC);procedure FitHeight;
+  private FOldProc,FOldListProc:Pointer;FListWindow:HWND;FSettingHeight:Boolean;procedure DrawClosed(DC:HDC);procedure FitHeight;
+    procedure Wheel(WP:WPARAM;LP:LPARAM);
   protected procedure WndProc(var M:TLMessage);override;
     procedure CreateWnd;override;procedure DestroyWnd;override;procedure Resize;override;
   public constructor Create(AOwner:TComponent);override;
@@ -97,6 +103,28 @@ function V16Edit(Owner:TComponent;Parent:TWinControl;const Value:string;X,Y,W:In
 procedure V16TextOut(C:TCanvas;const S:string;var R:TRect;Flags:Cardinal);
 implementation
 uses V16IconAssets;
+type TWheelControlAccess=class(TWinControl);
+procedure ForwardSettingsWheel(Control:TControl;WP:WPARAM;LP:LPARAM);
+var P:TWinControl;Shift:TShiftState;Pos:TPoint;
+begin
+  Shift:=[];if(WP and MK_SHIFT)<>0 then Include(Shift,ssShift);if(WP and MK_CONTROL)<>0 then Include(Shift,ssCtrl);
+  Pos:=Types.Point(SmallInt(LOWORD(LP)),SmallInt(HIWORD(LP)));
+  P:=Control.Parent;
+  while P<>nil do begin
+    // Native WM_MOUSEWHEEL re-targets itself to the hovered child. Invoke the
+    // parent LCL handler directly so it cannot loop back into this dropdown.
+    if P is TScrollBox then begin TWheelControlAccess(P).DoMouseWheel(Shift,SmallInt(HIWORD(WP)),Pos);Exit;end;
+    P:=P.Parent;
+  end;
+end;
+function ComboListWheelProc(Wnd:HWND;Msg:UINT;WP:WPARAM;LP:LPARAM):LRESULT;stdcall;
+var C:TV16Combo;
+begin
+  C:=TV16Combo(GetPropW(Wnd,'OWC.V16.ComboWheel'));
+  if(Msg=WM_MOUSEWHEEL)or(Msg=WM_MOUSEHWHEEL)then Exit(0);
+  if(C<>nil)and(C.FOldListProc<>nil)then Result:=CallWindowProcW(WNDPROC(C.FOldListProc),Wnd,Msg,WP,LP)
+  else Result:=DefWindowProcW(Wnd,Msg,WP,LP);
+end;
 procedure V16TextOut(C:TCanvas;const S:string;var R:TRect;Flags:Cardinal);
 var State:Integer;DC:HDC;
 begin
@@ -108,7 +136,7 @@ function StyledProc(Wnd:HWND;Msg:UINT;WP:WPARAM;LP:LPARAM):LRESULT;stdcall;
 var C:TObject;Old:Pointer;DC:HDC;PS:Windows.TPaintStruct;Handled:Boolean;Track:Windows.TTrackMouseEvent;
 begin
   C:=TObject(GetPropW(Wnd,'OWC.V16.Style'));Old:=nil;Handled:=False;
-  if C is TV16Button then Old:=TV16Button(C).FOldProc else if C is TV16Combo then Old:=TV16Combo(C).FOldProc else if C is TV16Segments then Old:=TV16Segments(C).FOldProc else if C is TV16Slider then Old:=TV16Slider(C).FOldProc else if C is TV16PageControl then Old:=TV16PageControl(C).FOldProc else if C is TV16CheckBox then Old:=TV16CheckBox(C).FOldProc else if C is TV16ListView then Old:=TV16ListView(C).FOldProc;
+  if C is TV16Button then Old:=TV16Button(C).FOldProc else if C is TV16Combo then Old:=TV16Combo(C).FOldProc else if C is TV16Segments then Old:=TV16Segments(C).FOldProc else if C is TV16Slider then Old:=TV16Slider(C).FOldProc else if C is TV16PageControl then Old:=TV16PageControl(C).FOldProc else if C is TV16CheckBox then Old:=TV16CheckBox(C).FOldProc else if C is TV16ListView then Old:=TV16ListView(C).FOldProc else if C is TV16SpinEdit then Old:=TV16SpinEdit(C).FOldProc;
   if C is TV16Button then begin
     if(Msg=WM_MOUSEMOVE)and not TV16Button(C).FHover then begin TV16Button(C).FHover:=True;FillChar(Track,SizeOf(Track),0);Track.cbSize:=SizeOf(Track);Track.dwFlags:=TME_LEAVE;Track.hwndTrack:=Wnd;Windows.TrackMouseEvent(Track);TV16Button(C).Invalidate;end;
     if Msg=WM_MOUSELEAVE then begin TV16Button(C).FHover:=False;TV16Button(C).Invalidate;end;
@@ -117,6 +145,8 @@ begin
     if(Msg=WM_MOUSEMOVE)and not TV16CheckBox(C).FHover then begin TV16CheckBox(C).FHover:=True;FillChar(Track,SizeOf(Track),0);Track.cbSize:=SizeOf(Track);Track.dwFlags:=TME_LEAVE;Track.hwndTrack:=Wnd;Windows.TrackMouseEvent(Track);TV16CheckBox(C).Invalidate;end;
     if Msg=WM_MOUSELEAVE then begin TV16CheckBox(C).FHover:=False;TV16CheckBox(C).Invalidate;end;
   end;
+  if(C is TV16Combo)and((Msg=WM_MOUSEWHEEL)or(Msg=WM_MOUSEHWHEEL))then begin if Msg=WM_MOUSEWHEEL then TV16Combo(C).Wheel(WP,LP);Exit(0);end;
+  if((C is TV16SpinEdit)or(C is TV16Slider))and((Msg=WM_MOUSEWHEEL)or(Msg=WM_MOUSEHWHEEL))then begin if Msg=WM_MOUSEWHEEL then ForwardSettingsWheel(TControl(C),WP,LP);Exit(0);end;
   if(C is TV16PageControl)and(Msg=WM_ERASEBKGND)then begin TV16PageControl(C).Draw(HDC(WP));Exit(1);end;
   if(C is TV16ListView)and(Msg=WM_ERASEBKGND)then begin TV16ListView(C).DrawBackground(HDC(WP));Exit(1);end;
   if(C is TV16PageControl)and(Msg=WM_PRINT)then begin Result:=CallWindowProcW(WNDPROC(Old),Wnd,Msg,WP,LP);TV16PageControl(C).DrawFrame(HDC(WP));Exit;end;
@@ -170,9 +200,23 @@ begin inherited;SetPropW(Handle,'OWC.V16.Style',THandle(Self));FOldProc:=Pointer
 procedure TV16Button.DestroyWnd;
 begin if HandleAllocated then begin SetWindowLongPtrW(Handle,GWLP_WNDPROC,PtrInt(FOldProc));RemovePropW(Handle,'OWC.V16.Style');end;FOldProc:=nil;inherited;end;
 procedure TV16Combo.CreateWnd;
-begin inherited;FitHeight;SetPropW(Handle,'OWC.V16.Style',THandle(Self));FOldProc:=Pointer(SetWindowLongPtrW(Handle,GWLP_WNDPROC,PtrInt(@StyledProc)));end;
+var Info:Windows.TComboBoxInfo;
+begin
+  inherited;FitHeight;SetPropW(Handle,'OWC.V16.Style',THandle(Self));FOldProc:=Pointer(SetWindowLongPtrW(Handle,GWLP_WNDPROC,PtrInt(@StyledProc)));
+  FillChar(Info,SizeOf(Info),0);Info.cbSize:=SizeOf(Info);
+  if Windows.GetComboBoxInfo(Handle,@Info)then begin
+    FListWindow:=Info.hwndList;
+    if FListWindow<>0 then begin SetPropW(FListWindow,'OWC.V16.ComboWheel',THandle(Self));FOldListProc:=Pointer(SetWindowLongPtrW(FListWindow,GWLP_WNDPROC,PtrInt(@ComboListWheelProc)));end;
+  end;
+end;
 procedure TV16Combo.DestroyWnd;
-begin if HandleAllocated then begin SetWindowLongPtrW(Handle,GWLP_WNDPROC,PtrInt(FOldProc));RemovePropW(Handle,'OWC.V16.Style');end;FOldProc:=nil;inherited;end;
+begin
+  if(FListWindow<>0)and IsWindow(FListWindow)and(FOldListProc<>nil)then begin SetWindowLongPtrW(FListWindow,GWLP_WNDPROC,PtrInt(FOldListProc));RemovePropW(FListWindow,'OWC.V16.ComboWheel');end;
+  FListWindow:=0;FOldListProc:=nil;
+  if HandleAllocated then begin SetWindowLongPtrW(Handle,GWLP_WNDPROC,PtrInt(FOldProc));RemovePropW(Handle,'OWC.V16.Style');end;FOldProc:=nil;inherited;
+end;
+procedure TV16Combo.Wheel(WP:WPARAM;LP:LPARAM);
+begin if not DroppedDown then ForwardSettingsWheel(Self,WP,LP);end;
 function ScaleFor(C:TControl;N:Integer):Integer;
 var F:TCustomForm;
 begin F:=GetParentForm(C);if F=nil then Result:=N else Result:=MulDiv(N,F.PixelsPerInch,96);end;
@@ -265,6 +309,7 @@ end;
 procedure TV16Combo.WndProc(var M:TLMessage);
 var DC:HDC;PS:Windows.TPaintStruct;
 begin
+ if M.Msg=WM_MOUSEWHEEL then begin Wheel(M.WParam,M.LParam);M.Result:=1;Exit;end;
   if Style=csDropDownList then begin
     if M.Msg=LM_ERASEBKGND then begin M.Result:=1;Exit;end;
     if(M.Msg=WM_PRINTCLIENT)or(M.Msg=WM_PRINT)then begin DrawClosed(HDC(M.WParam));M.Result:=1;Exit;end;
@@ -289,8 +334,17 @@ function V16Spin(Owner:TComponent;Parent:TWinControl;Value,MinValue,MaxValue,X,Y
 var Frame:TV16Card;
 begin
  Frame:=TV16Card.Create(Owner);Frame.Parent:=Parent;Frame.InputFrame:=True;Frame.Radius:=5;Frame.SetBounds(X,Y,W,31);
- Result:=TSpinEdit.Create(Owner);Result.Parent:=Frame;Result.AutoSize:=False;TSpinAccess(Result).BorderStyle:=bsNone;Result.SetBounds(8,5,W-16,21);Result.MinValue:=MinValue;Result.MaxValue:=MaxValue;Result.Value:=Value;Result.Color:=clWhite;Result.OnEnter:=@Frame.FieldEnter;Result.OnExit:=@Frame.FieldExit;
+ Result:=TV16SpinEdit.Create(Owner);Result.Parent:=Frame;Result.AutoSize:=False;TSpinAccess(Result).BorderStyle:=bsNone;Result.SetBounds(8,5,W-16,21);Result.MinValue:=MinValue;Result.MaxValue:=MaxValue;Result.Value:=Value;Result.Color:=clWhite;Result.OnEnter:=@Frame.FieldEnter;Result.OnExit:=@Frame.FieldExit;
 end;
+procedure TV16SpinEdit.WndProc(var M:TLMessage);
+begin
+  if M.Msg=WM_MOUSEWHEEL then begin ForwardSettingsWheel(Self,M.WParam,M.LParam);M.Result:=1;Exit;end;
+  inherited;
+end;
+procedure TV16SpinEdit.CreateWnd;
+begin inherited;SetPropW(Handle,'OWC.V16.Style',THandle(Self));FOldProc:=Pointer(SetWindowLongPtrW(Handle,GWLP_WNDPROC,PtrInt(@StyledProc)));end;
+procedure TV16SpinEdit.DestroyWnd;
+begin if HandleAllocated then begin SetWindowLongPtrW(Handle,GWLP_WNDPROC,PtrInt(FOldProc));RemovePropW(Handle,'OWC.V16.Style');end;FOldProc:=nil;inherited;end;
 function V16Edit(Owner:TComponent;Parent:TWinControl;const Value:string;X,Y,W:Integer):TEdit;
 var Frame:TV16Card;
 begin
@@ -350,6 +404,7 @@ constructor TV16Slider.Create(AOwner:TComponent);begin inherited;FMin:=0;FMax:=1
 procedure TV16Slider.WndProc(var M:TLMessage);
 var Old:HDC;
 begin
+ if M.Msg=WM_MOUSEWHEEL then begin ForwardSettingsWheel(Self,M.WParam,M.LParam);M.Result:=1;Exit;end;
  if(M.Msg=WM_PRINTCLIENT)or((M.Msg=LM_PAINT)and(M.WParam<>0))then begin Old:=Canvas.Handle;try Canvas.Handle:=HDC(M.WParam);Paint;finally Canvas.Handle:=Old;end;M.Result:=1;Exit;end;inherited;
 end;
 procedure TV16Slider.SetPosition(Value:Integer);begin Value:=EnsureRange(Value,FMin,FMax);if Value=FPosition then Exit;FPosition:=Value;Invalidate;if Assigned(FOnChange)then FOnChange(Self);end;

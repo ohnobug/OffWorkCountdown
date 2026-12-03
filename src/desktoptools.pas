@@ -5,6 +5,8 @@ uses Classes, SysUtils, Types, Windows, Forms, Controls, Graphics, StdCtrls,
   ExtCtrls, Dialogs, Process, Clipbrd, FPImage, IntfGraphics, FPWritePNG, FPReadPNG,
   fpjson, jsonparser, ToolsConfig, ScreenSelector, ScreenRecorder, LiveClient, RegionPicker, RecordingLibrary, SettingsDialog;
 type
+  TGlobalAction=(gaCapture,gaRecordStart,gaLiveStart,gaRecordStop,gaRecordPause,gaLiveStop);
+  TGlobalActions=set of TGlobalAction;
   TToolsNotice = procedure(const AText:string) of object;
   TDesktopTools = class
   private
@@ -13,6 +15,9 @@ type
     FRecorder:TScreenRecorder;
     FSelecting:Boolean;
     FHotkeyInputActive:Boolean;
+    FCaptureRecordVisible,FCaptureLiveVisible:Boolean;
+    FPreviousSelectorShow:TNotifyEvent;
+    FHotkeyRoutes:array[0..5]of TGlobalActions;
     FRecordBar,FLiveBar,FOcrWindow:TForm;
     FRecordLabel,FLiveLabel:TLabel;
     FPause,FStop,FStopLive,FCopyURL:TButton;
@@ -22,12 +27,14 @@ type
     FRecordPicker,FLivePicker:TRegionPicker;
     FWorkspace:TClockSettingsForm;
     FOnSettingsChanged,FOnAdjustPosition:TNotifyEvent;
+    procedure ScreenshotShown(Sender:TObject);
     procedure EnsureWorkspace;
     procedure WorkspaceApplied(Sender:TObject);
     procedure WorkspaceCancelled(Sender:TObject);
     procedure WorkspaceClosed(Sender:TObject; var CloseAction:TCloseAction);
     procedure WorkspacePageChanged(Sender:TObject);
     procedure WorkspaceHotkeyEditingChanged(Sender:TObject);
+    procedure WorkspaceLiveCommand(Sender:TObject;Command:TLivePageCommand);
     procedure WorkspaceAdjust(Sender:TObject);
     procedure ConfigureClock(Sender:TObject);
   private
@@ -37,6 +44,7 @@ type
     FOcrResult,FOcrLog:string;
     FOcrStarted:QWord;
     FLiveReady,FClosing:Boolean;
+    FLivePageState:TLivePageState;FLiveStatusText:string;
     FPreviousState:TRecordingState;
     FNotice:TToolsNotice;
     procedure ScreenshotCommand(Action:TCaptureAction; Image:TBitmap);
@@ -58,7 +66,23 @@ type
     procedure Notify(const S:string);
     procedure PollOCR;
     procedure PollLive;
+    procedure SyncLiveUI(State:TLivePageState;const Status:string);
+    procedure LiveURLChanged(Sender:TObject);
+    procedure ReselectLiveRegion;
     function MakeBar(const Title:string; Height:Integer):TForm;
+  protected
+    procedure ExecuteGlobalAction(Action:TGlobalAction);virtual;
+    function RecordingActive:Boolean;virtual;
+    function LivePublisherActive:Boolean;virtual;
+    procedure StartLivePublisher(const Bounds:TRect);virtual;
+    procedure StopLivePublisher;virtual;
+    procedure WriteLiveClipboard(const Text:string);virtual;
+    function CreateLivePicker(const Bounds:TRect):TRegionPicker;virtual;
+    function CreateScreenshotSelector:TScreenSelector;virtual;
+    function CreateRegionSelector(Mode:TSelectMode):TScreenSelector;virtual;
+    function CreateRecordingPicker(const Bounds:TRect):TRegionPicker;virtual;
+    function InteractiveSessionWindows:Boolean;virtual;
+    procedure ApplyLiveStatus(State:Integer;Info:TJSONObject);
   public
     constructor Create(Owner:TForm; Notice:TToolsNotice);
     destructor Destroy; override;
@@ -80,8 +104,13 @@ type
     procedure PrepareQuit;
     function BusySaving:Boolean;
     procedure HandleHotkey(ID:PtrInt);
+    function CurrentLiveURL:string;
+    function CopyLiveURL:Boolean;
+    function SettingsWorkspace:TClockSettingsForm;
+    property LivePicker:TRegionPicker read FLivePicker;
+    property RecordPicker:TRegionPicker read FRecordPicker;
   end;
-const HK_CAPTURE=31001; HK_RECORD=31002; HK_LIVE=31003;
+const HK_CAPTURE=31001;HK_RECORD=31002;HK_LIVE=31003;HK_RECORD_STOP=31004;HK_RECORD_PAUSE=31005;HK_LIVE_STOP=31006;
 implementation
 uses DesktopHost, AppConfig, ShellAPI, DesktopServices,WinMediaFoundation;
 function NativeSetWindowDisplayAffinity(Wnd:HWND; Affinity:DWORD):BOOL;
@@ -124,6 +153,7 @@ begin
   FLiveLabel.OnMouseDown:=@MoveBar;
   FURL:=TComboBox.Create(FLiveBar); FURL.Parent:=FLiveBar; FURL.Style:=csDropDownList;
   FURL.SetBounds(12,40,356,28);
+  FURL.OnChange:=@LiveURLChanged;
   FCopyURL:=TButton.Create(FLiveBar); FCopyURL.Parent:=FLiveBar;
   FCopyURL.Caption:='复制观看地址'; FCopyURL.SetBounds(12,80,130,30); FCopyURL.OnClick:=@CopyURL;
   FStopLive:=TButton.Create(FLiveBar); FStopLive.Parent:=FLiveBar;
@@ -162,15 +192,21 @@ procedure TDesktopTools.Notify(const S:string);
 begin if not FClosing and Assigned(FNotice) then FNotice(S); end;
 procedure TDesktopTools.UnregisterKeys;
 var I:Integer;
-begin for I:=HK_CAPTURE to HK_LIVE do Windows.UnregisterHotKey(FOwner.Handle,I); end;
+begin for I:=HK_CAPTURE to HK_LIVE_STOP do Windows.UnregisterHotKey(FOwner.Handle,I);end;
 function TDesktopTools.RegisterKeys:string;
-var Keys:array[0..2]of string; I:Integer; M,K:UINT;
+var Keys:array[0..5]of string;I,J,Slot:Integer;M,K:UINT;Error:string;
 begin
   UnregisterKeys;Result:='';if FHotkeyInputActive then Exit;
-  Keys[0]:=FConfig.ScreenshotKey; Keys[1]:=FConfig.RecordKey; Keys[2]:=FConfig.LiveKey;
-  for I:=0 to 2 do
+  for I:=0 to 5 do FHotkeyRoutes[I]:=[];
+  if not ValidateToolsConfig(FConfig,Error)then Exit(Error);
+  Keys[0]:=FConfig.ScreenshotKey;Keys[1]:=FConfig.RecordKey;Keys[2]:=FConfig.LiveKey;
+  Keys[3]:=FConfig.RecordStopKey;Keys[4]:=FConfig.RecordPauseKey;Keys[5]:=FConfig.LiveStopKey;
+  for I:=0 to 5 do
   begin
     if Trim(Keys[I])=''then Continue;
+    Slot:=I;for J:=0 to I-1 do if(Keys[J]<>'')and HotkeysEqual(Keys[I],Keys[J])then begin Slot:=J;Break;end;
+    if Slot<>I then begin Include(FHotkeyRoutes[Slot],TGlobalAction(I));Continue;end;
+    Include(FHotkeyRoutes[I],TGlobalAction(I));
     if not ParseHotkey(Keys[I],M,K) or not Windows.RegisterHotKey(FOwner.Handle,HK_CAPTURE+I,M or $4000,K) then
       Result:=Result+Keys[I]+' 已被占用或无法注册；请在相应功能设置中更换。'+LineEnding;
   end;
@@ -181,28 +217,79 @@ procedure TDesktopTools.Reload;
 var S:string;
 begin FConfig:=LoadToolsConfig; S:=RegisterKeys; if S<>'' then Notify(S); end;
 procedure TDesktopTools.HandleHotkey(ID:PtrInt);
+var Actions:TGlobalActions;
 begin
-   if FSelecting or FClosing or FHotkeyInputActive then Exit;
-  case ID of HK_CAPTURE:Capture(nil); HK_RECORD:RecordVideo(nil); HK_LIVE:LiveVideo(nil); end;
+  if FSelecting or FClosing or FHotkeyInputActive or(ID<HK_CAPTURE)or(ID>HK_LIVE_STOP)then Exit;
+  Actions:=FHotkeyRoutes[ID-HK_CAPTURE];
+  if gaCapture in Actions then ExecuteGlobalAction(gaCapture)
+  else if(gaRecordStart in Actions)or(gaRecordStop in Actions)then begin
+    if RecordingActive then begin if gaRecordStop in Actions then ExecuteGlobalAction(gaRecordStop);end
+    else if gaRecordStart in Actions then ExecuteGlobalAction(gaRecordStart);
+  end else if gaRecordPause in Actions then begin if RecordingActive then ExecuteGlobalAction(gaRecordPause);end
+  else if(gaLiveStart in Actions)or(gaLiveStop in Actions)then begin
+    if LivePublisherActive then begin if gaLiveStop in Actions then ExecuteGlobalAction(gaLiveStop);end
+    else if gaLiveStart in Actions then ExecuteGlobalAction(gaLiveStart);
+  end;
+end;
+procedure TDesktopTools.ExecuteGlobalAction(Action:TGlobalAction);
+begin
+ case Action of gaCapture:Capture(nil);gaRecordStart:RecordVideo(nil);gaRecordStop:FRecorder.Stop;
+  gaRecordPause:FRecorder.TogglePause;gaLiveStart:LiveVideo(nil);gaLiveStop:StopLiveClicked(nil);end;
+end;
+function TDesktopTools.RecordingActive:Boolean;begin Result:=FRecorder.Active;end;
+function TDesktopTools.LivePublisherActive:Boolean;begin Result:=FLive.Active;end;
+procedure TDesktopTools.StartLivePublisher(const Bounds:TRect);begin FLive.Start(Bounds,FConfig);end;
+procedure TDesktopTools.StopLivePublisher;begin FLive.Stop;end;
+procedure TDesktopTools.WriteLiveClipboard(const Text:string);begin Clipboard.AsText:=Text;end;
+function TDesktopTools.CreateLivePicker(const Bounds:TRect):TRegionPicker;begin Result:=TRegionPicker.CreatePicker(Bounds,'开始推流');end;
+function TDesktopTools.CreateScreenshotSelector:TScreenSelector;begin Result:=TScreenSelector.CreateSelector(smScreenshot);end;
+function TDesktopTools.CreateRegionSelector(Mode:TSelectMode):TScreenSelector;begin Result:=TScreenSelector.CreateSelector(Mode);end;
+function TDesktopTools.CreateRecordingPicker(const Bounds:TRect):TRegionPicker;begin Result:=TRegionPicker.CreatePicker(Bounds,'开始录屏');end;
+function TDesktopTools.InteractiveSessionWindows:Boolean;begin Result:=True;end;
+procedure TDesktopTools.ScreenshotShown(Sender:TObject);
+begin
+ if Assigned(FPreviousSelectorShow)then FPreviousSelectorShow(Sender);
+ if FCaptureRecordVisible and(FRecordPicker<>nil)then FRecordPicker.RaiseForCapture;
+ if FCaptureLiveVisible and(FLivePicker<>nil)then FLivePicker.RaiseForCapture;
 end;
 procedure TDesktopTools.Capture(Sender:TObject);
-var Selector:TScreenSelector; Image:TBitmap; R:TRect; Action:TCaptureAction;
+var Selector:TScreenSelector;Image:TBitmap;R:TRect;Action:TCaptureAction;
+ RecordBefore,LiveBefore:TRegionPicker;RecordVisible,LiveVisible:Boolean;
 begin
-  if FSelecting or FClosing then Exit; FSelecting:=True;
+ if FSelecting or FClosing then Exit;FSelecting:=True;
+ RecordBefore:=FRecordPicker;LiveBefore:=FLivePicker;RecordVisible:=False;LiveVisible:=False;
+ if RecordBefore<>nil then begin RecordVisible:=IsWindowVisible(RecordBefore.Handle);RecordBefore.InputSuspended:=True;end;
+ if LiveBefore<>nil then begin LiveVisible:=IsWindowVisible(LiveBefore.Handle);LiveBefore.InputSuspended:=True;end;
+ FCaptureRecordVisible:=RecordVisible;FCaptureLiveVisible:=LiveVisible;
+ try
   try
-    Selector:=TScreenSelector.CreateSelector(smScreenshot);
+   Selector:=CreateScreenshotSelector;
+   FPreviousSelectorShow:=Selector.OnShow;Selector.OnShow:=@ScreenshotShown;
+   try
+    Action:=Selector.Execute(R,Image);
     try
-      Action:=Selector.Execute(R,Image);
-      try
-        if (Action<>caNone)and Assigned(Image)and FConfig.SaveScreenshotHistory then
-          try ArchiveScreenshot(Image,''); except on E:Exception do Notify('截图已保留，但自动保存失败：'+E.Message); end;
-        if Action=caEdit then EditScreenshotAt(Image,Types.Point(R.Left,R.Top),@ScreenshotCommand)
-        else if Action=caPin then ShowScreenshotAt(Image,Types.Point(R.Left,R.Top),@ScreenshotCommand)
-        else if Action<>caNone then ScreenshotCommand(Action,Image);
-      finally Image.Free; end;
-    finally Selector.Free; end;
-  except on E:Exception do Notify('截屏失败：'+E.Message); end;
+     if(Action<>caNone)and Assigned(Image)and FConfig.SaveScreenshotHistory then
+      try ArchiveScreenshot(Image,'');except on E:Exception do Notify('截图已保留，但自动保存失败：'+E.Message);end;
+     if Action=caEdit then EditScreenshotAt(Image,Types.Point(R.Left,R.Top),@ScreenshotCommand)
+     else if Action=caPin then ShowScreenshotAt(Image,Types.Point(R.Left,R.Top),@ScreenshotCommand)
+     else if Action<>caNone then ScreenshotCommand(Action,Image);
+    finally Image.Free;end;
+   finally Selector.Free;FPreviousSelectorShow:=nil;end;
+  except on E:Exception do Notify('截屏失败：'+E.Message);end;
+ finally
+  { A modal selector may hide an owned topmost popup. Restore visibility only,
+    never ShowPicker: that method resets Active/countdown/stream state. }
+  if(RecordBefore<>nil)and(FRecordPicker=RecordBefore)then begin
+   RecordBefore.InputSuspended:=False;
+   if RecordVisible and(RecordingActive or not RecordBefore.Active)then RecordBefore.RestoreVisibility;
+  end;
+  if(LiveBefore<>nil)and(FLivePicker=LiveBefore)then begin
+   LiveBefore.InputSuspended:=False;
+   if LiveVisible and(LivePublisherActive or not LiveBefore.Active)then LiveBefore.RestoreVisibility;
+  end;
   FSelecting:=False;
+  FCaptureRecordVisible:=False;FCaptureLiveVisible:=False;
+ end;
 end;
 procedure TDesktopTools.OpenScreenshot(Image:TBitmap);
 begin ShowScreenshot(Image,@ScreenshotCommand); end;
@@ -285,16 +372,16 @@ procedure TDesktopTools.RecordVideo(Sender:TObject);
 var Selector:TScreenSelector; Image:TBitmap; R:TRect;
 begin
   if FSelecting or FClosing then Exit;
-  if FRecorder.Active then begin FRecorder.TogglePause; Exit; end;
+  if FRecorder.Active then begin FRecorder.Stop;Exit;end;
   if Assigned(FRecordPicker) then
   begin if FRecordPicker.Visible then FRecordPicker.Start else FRecordPicker.ShowPicker; Exit; end;
   FSelecting:=True;
   try
-    Selector:=TScreenSelector.CreateSelector(smRecording);
+    Selector:=CreateRegionSelector(smRecording);
     try
       if Selector.Execute(R,Image)=caRegion then
       begin
-        Image.Free; FRecordPicker:=TRegionPicker.CreatePicker(R,'开始录屏');
+        Image.Free; FRecordPicker:=CreateRecordingPicker(R);
         FRecordPicker.OnStart:=@StartPickedRecord; FRecordPicker.OnCancel:=@CancelPicker; FRecordPicker.OnAction:=@RegionAction; FRecordPicker.ShowPicker;
       end;
     finally Selector.Free; end;
@@ -302,23 +389,25 @@ begin
   FSelecting:=False;
 end;
 procedure TDesktopTools.LiveVideo(Sender:TObject);
-var Selector:TScreenSelector; Image:TBitmap; R:TRect;
+var R:TRect;
 begin
-  if FSelecting or FClosing then Exit;
-  if FLive.Active then begin FLiveBar.Show; FLiveBar.BringToFront; Exit; end;
-  if Assigned(FLivePicker) then begin FLivePicker.ShowPicker; Exit; end;
-  FSelecting:=True;
-  try
-    Selector:=TScreenSelector.CreateSelector(smLive);
-    try
-      if Selector.Execute(R,Image)=caRegion then
-      begin
-        Image.Free; FLivePicker:=TRegionPicker.CreatePicker(R,'开始推流');
-        FLivePicker.OnStart:=@StartPickedLive; FLivePicker.OnCancel:=@CancelPicker; FLivePicker.OnAction:=@RegionAction; FLivePicker.ShowPicker;
-      end;
-    finally Selector.Free; end;
-  except on E:Exception do Notify('直播失败：'+E.Message); end;
-  FSelecting:=False;
+ if FSelecting or FClosing then Exit;
+ if LivePublisherActive then begin StopLiveClicked(nil);Exit;end;
+ if Assigned(FLivePicker)then begin FLivePicker.RestoreVisibility;SyncLiveUI(lpsPreparing,'');Exit;end;
+ try
+  R:=InitialLiveFrameRegion;FLivePicker:=CreateLivePicker(R);
+  FLivePicker.OnStart:=@StartPickedLive;FLivePicker.OnCancel:=@CancelPicker;FLivePicker.OnAction:=@RegionAction;
+  FLivePicker.ShowPicker;SyncLiveUI(lpsPreparing,'');
+ except on E:Exception do begin SyncLiveUI(lpsFailed,E.Message);Notify('直播失败：'+E.Message);end;end;
+end;
+procedure TDesktopTools.ReselectLiveRegion;
+var Selector:TScreenSelector;Image:TBitmap;R:TRect;
+begin
+ if FSelecting or LivePublisherActive or(FLivePicker=nil)then Exit;FSelecting:=True;FLivePicker.HidePicker;
+ try
+  Selector:=CreateRegionSelector(smLive);
+  try if Selector.Execute(R,Image)=caRegion then FLivePicker.SetRegion(R);Image.Free;finally Selector.Free;end;
+ finally FSelecting:=False;if FLivePicker<>nil then FLivePicker.ShowPicker;end;
 end;
 procedure TDesktopTools.StartPickedRecord(Sender:TObject; const Bounds:TRect);
 begin
@@ -334,15 +423,15 @@ begin
   if FLive.Active or FClosing then Exit;
   try
     if not MediaFoundationAvailable then raise Exception.Create('系统缺少 Media Foundation，请在 Windows 可选功能中安装媒体功能包。');
-    FLivePicker.HidePicker; StartLive(Bounds);
-  except on E:Exception do begin FLivePicker.ShowPicker; Notify('直播失败：'+E.Message); end; end;
+    StartLive(Bounds);
+  except on E:Exception do begin FLivePicker.ShowPicker;SyncLiveUI(lpsFailed,E.Message);Notify('直播失败：'+E.Message);end;end;
 end;
 procedure TDesktopTools.CancelPicker(Sender:TObject);
 var Picker:TRegionPicker;
 begin
   Picker:=TRegionPicker(Sender);
   if Picker=FRecordPicker then FRecordPicker:=nil;
-  if Picker=FLivePicker then FLivePicker:=nil;
+  if Picker=FLivePicker then begin FLivePicker:=nil;FLiveReady:=False;FURL.Clear;SyncLiveUI(lpsIdle,'');end;
   Picker.HidePicker; Picker.Release;
 end;
 procedure TDesktopTools.RegionAction(Sender:TObject; Command:TRegionCommand);
@@ -353,6 +442,7 @@ begin
     rcPause:FRecorder.TogglePause;
     rcStop:if IsLive then StopLiveClicked(nil) else FRecorder.Stop;
     rcReselect:begin
+      if IsLive then begin ReselectLiveRegion;Exit;end;
       Picker.HidePicker; if IsLive then FLivePicker:=nil else FRecordPicker:=nil;
       try if IsLive then LiveVideo(nil) else RecordVideo(nil); finally Picker.Release; end;
     end;
@@ -388,15 +478,17 @@ begin
 end;
 procedure TDesktopTools.ShowSettings(Sender:TObject);
 begin EnsureWorkspace; FWorkspace.SelectSettings; FWorkspace.Show; FWorkspace.BringToFront; WorkspacePageChanged(nil); end;
+function TDesktopTools.SettingsWorkspace:TClockSettingsForm;
+begin EnsureWorkspace;Result:=FWorkspace;end;
 procedure TDesktopTools.EnsureWorkspace;
 begin
   if FWorkspace<>nil then Exit;
   FWorkspace:=TClockSettingsForm.CreateSettings(nil,LoadConfig);
   FWorkspace.OnApply:=@WorkspaceApplied; FWorkspace.OnCancel:=@WorkspaceCancelled;
   FWorkspace.OnAdjust:=@WorkspaceAdjust; FWorkspace.OnPageChanged:=@WorkspacePageChanged;
-  FWorkspace.OnHotkeyEditingChanged:=@WorkspaceHotkeyEditingChanged;
+  FWorkspace.OnHotkeyEditingChanged:=@WorkspaceHotkeyEditingChanged;FWorkspace.OnLiveCommand:=@WorkspaceLiveCommand;
   FWorkspace.OnClose:=@WorkspaceClosed;
-  FWorkspace.OnHide:=@WorkspacePageChanged;
+  FWorkspace.OnHide:=@WorkspacePageChanged;SyncLiveUI(FLivePageState,FLiveStatusText);
 end;
 procedure TDesktopTools.WorkspaceApplied(Sender:TObject);
 begin
@@ -414,6 +506,8 @@ end;
 procedure TDesktopTools.WorkspacePageChanged(Sender:TObject);
 var Excluded:string;
 begin
+  if FLivePicker<>nil then FLivePicker.DismissMenus;
+  if FRecordPicker<>nil then FRecordPicker.DismissMenus;
   if FClosing then Exit;
   if(FWorkspace=nil)or not FWorkspace.Visible then begin SetHotkeyInputActive(False);Exit;end;
   if FWorkspace.IsFileView then
@@ -433,33 +527,54 @@ procedure TDesktopTools.ConfigureClock(Sender:TObject);
 begin EnsureWorkspace; FWorkspace.SelectClock(Services.Clocks.Selected); FWorkspace.Show; FWorkspace.BringToFront; WorkspacePageChanged(nil); end;
 procedure TDesktopTools.ShowClocks(Sender:TObject);
 begin ConfigureClock(Sender); end;
+procedure TDesktopTools.WorkspaceLiveCommand(Sender:TObject;Command:TLivePageCommand);
+begin
+ case Command of
+  lpcPrepare:begin Reload;if Assigned(FOnSettingsChanged)then FOnSettingsChanged(Self);LiveVideo(Sender);end;
+  lpcStop:StopLiveClicked(Sender);lpcCopy:CopyURL(Sender);
+ end;
+end;
+procedure TDesktopTools.SyncLiveUI(State:TLivePageState;const Status:string);
+begin
+ FLivePageState:=State;FLiveStatusText:=Status;
+ if FLivePicker<>nil then begin if State=lpsRunning then FLivePicker.SetLiveURL(CurrentLiveURL)else FLivePicker.SetLiveURL('');end;
+ if FWorkspace<>nil then FWorkspace.UpdateLiveState(State,CurrentLiveURL,Status);
+end;
+procedure TDesktopTools.LiveURLChanged(Sender:TObject);
+begin FCopyURL.Enabled:=CurrentLiveURL<>'';SyncLiveUI(FLivePageState,FLiveStatusText);end;
 procedure TDesktopTools.StartLive(const Bounds:TRect);
 begin
-  FLive.Start(Bounds,FConfig); FLiveReady:=False;
-  FLiveLabel.Caption:='正在启动直播…'; FURL.Clear; FCopyURL.Enabled:=False;
-  if Assigned(FLivePicker) then FLivePicker.UpdateSession('正在启动','复制地址',False,True);
-  FLiveBar.Show; FLiveBar.BringToFront;
+ FLiveReady:=False;FURL.Clear;FCopyURL.Enabled:=False;SyncLiveUI(lpsStarting,'');
+ try StartLivePublisher(Bounds);except on E:Exception do begin SyncLiveUI(lpsFailed,E.Message);raise;end;end;
+ FLiveLabel.Caption:='正在启动直播…';
+ if Assigned(FLivePicker)then FLivePicker.UpdateSession('正在启动','',False,True);
+ if InteractiveSessionWindows then begin FLiveBar.Show;FLiveBar.BringToFront;end;
 end;
 procedure TDesktopTools.PollLive;
-var State,I:Integer; O:TJSONObject; A:TJSONArray;
+var State:Integer;O:TJSONObject;
 begin
-  State:=FLive.Poll; if State=0 then Exit;
-  O:=FLive.Info;
-  try
-    if State<0 then begin Notify('直播失败：'+O.Get('error','未知错误')); StopLiveClicked(nil); Exit; end;
-    if State=2 then
-    begin
-      if not FLiveReady then
-      begin
-        A:=O.Arrays['urls']; FURL.Clear;
-        for I:=0 to A.Count-1 do FURL.Items.Add(A.Strings[I]);
-        if FURL.Items.Count>0 then FURL.ItemIndex:=0;
-        FCopyURL.Enabled:=FURL.Items.Count>0; FLiveReady:=True;
-      end;
-      FLiveLabel.Caption:=Format('直播中 · %d / %d 人观看',[O.Get('viewers',0),O.Get('maxViewers',10)]);
-      if Assigned(FLivePicker) then FLivePicker.UpdateSession(Format('%d 人观看',[O.Get('viewers',0)]),'复制地址',True,True);
-    end;
-  finally O.Free; end;
+ State:=FLive.Poll;
+ if State=0 then begin if FLivePageState in[lpsStarting,lpsRunning]then StopLiveClicked(nil);Exit;end;
+ O:=FLive.Info;try ApplyLiveStatus(State,O);finally O.Free;end;
+end;
+procedure TDesktopTools.ApplyLiveStatus(State:Integer;Info:TJSONObject);
+var A:TJSONData;I,Selected:Integer;Before,URL,Error:string;
+begin
+ if State<0 then begin Error:=Info.Get('error','未知错误');StopLiveClicked(nil);SyncLiveUI(lpsFailed,Error);Notify('直播失败：'+Error);Exit;end;
+ if State<>2 then Exit;
+ Before:=FURL.Text;A:=Info.Find('urls');FURL.Items.BeginUpdate;
+ try
+  FURL.Clear;
+  if A is TJSONArray then for I:=0 to TJSONArray(A).Count-1 do begin
+   URL:=Trim(TJSONArray(A).Strings[I]);
+   if((Pos('http://',LowerCase(URL))=1)or(Pos('https://',LowerCase(URL))=1))and(FURL.Items.IndexOf(URL)<0)then FURL.Items.Add(URL);
+  end;
+  Selected:=FURL.Items.IndexOf(Before);if(Selected<0)and(FURL.Items.Count>0)then Selected:=0;FURL.ItemIndex:=Selected;
+ finally FURL.Items.EndUpdate;end;
+ FLiveReady:=FURL.Items.Count>0;FCopyURL.Enabled:=FLiveReady;
+ FLiveLabel.Caption:=Format('直播中 · %d / %d 人观看',[Info.Get('viewers',0),Info.Get('maxViewers',10)]);
+ if Assigned(FLivePicker)then FLivePicker.UpdateSession(Format('%d 人观看',[Info.Get('viewers',0)]),'',FLiveReady,True);
+ if FLiveReady then SyncLiveUI(lpsRunning,FLiveLabel.Caption)else SyncLiveUI(lpsStarting,'正在生成观看地址…');
 end;
 procedure TDesktopTools.Poll;
 var S:string; Seconds:QWord;
@@ -503,11 +618,28 @@ procedure TDesktopTools.StopClicked(Sender:TObject);
 begin FRecorder.Stop; end;
 procedure TDesktopTools.StopLiveClicked(Sender:TObject);
 begin
-  FLive.Stop; FLiveReady:=False; FLiveBar.Hide; FreeAndNil(FLiveFrame);
-  if Assigned(FLivePicker)and not FClosing then FLivePicker.ShowPicker;
+ StopLivePublisher;FLiveReady:=False;FURL.Clear;FCopyURL.Enabled:=False;FLiveBar.Hide;FreeAndNil(FLiveFrame);
+ if Assigned(FLivePicker)and not FClosing then FLivePicker.ShowPicker;
+ SyncLiveUI(lpsIdle,'');
+end;
+function TDesktopTools.CurrentLiveURL:string;
+begin
+ Result:='';if not FLiveReady or not LivePublisherActive then Exit;
+ if(FURL.ItemIndex>=0)and(FURL.ItemIndex<FURL.Items.Count)then Result:=Trim(FURL.Items[FURL.ItemIndex]);
+ if(Result='')and(FURL.Items.Count>0)then Result:=Trim(FURL.Items[0]);
+ if(Pos('http://',LowerCase(Result))<>1)and(Pos('https://',LowerCase(Result))<>1)then Result:='';
+end;
+function TDesktopTools.CopyLiveURL:Boolean;
+var URL:string;I:Integer;
+begin
+ Result:=False;URL:=CurrentLiveURL;if URL=''then Exit;
+ for I:=1 to 4 do begin
+  try WriteLiveClipboard(URL);Exit(True);
+  except on E:Exception do if I=4 then begin Notify('复制失败：'+E.Message);Exit(False);end else Sleep(20);end;
+ end;
 end;
 procedure TDesktopTools.CopyURL(Sender:TObject);
-begin if FURL.Text<>'' then Clipboard.AsText:=FURL.Text; end;
+begin CopyLiveURL;end;
 procedure TDesktopTools.CopyText(Sender:TObject);
 begin Clipboard.AsText:=FOcrMemo.Text; end;
 procedure TDesktopTools.MoveBar(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);

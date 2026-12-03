@@ -2,8 +2,11 @@ program RecordingFrameV5Tests;
 {$mode objfpc}{$H+}{$codepage utf8}
 {$R ../app.res}
 uses Interfaces,Forms,Classes,SysUtils,Math,Types,Windows,Graphics,Controls,StdCtrls,Menus,LMessages,
-  RegionPicker,RecordOverlay,CaptureIcons,V16Storage;
+  RegionPicker,RecordOverlay,CaptureIcons,V16Storage,ActionShortcuts;
 type
+  TPickerAccess=class(TRegionPicker)
+  public function RefreshAccelerators:Boolean;
+  end;
   TDriver=class
     Starts:Integer;Last:TRegionCommand;Bounds:TRect;
     procedure Start(Sender:TObject;const R:TRect);
@@ -11,6 +14,11 @@ type
   end;
 var Count,I,J,K:Integer;Picker,Live:TRegionPicker;Driver:TDriver;OldBase,Base:string;M:TMenuItem;R,Original:TRect;Key:Word;
     B,Composite:TBitmap;PNG:TPortableNetworkGraphic;Overlay:TRecordOverlay;CommandButton:TCaptureIconButton;
+    Registry:TActionShortcuts;Message:TLMKey;NativeBounds,Expected:TRect;
+    HeaderHandle,MenuHandle,GripHandle:HWND;
+function TPickerAccess.RefreshAccelerators:Boolean;
+var Msg:TLMKey;
+begin FillChar(Msg,SizeOf(Msg),0);Msg.CharCode:=VK_F24;Result:=IsShortCut(Msg);end;
 procedure Check(OK:Boolean;const S:string);
 begin Inc(Count);if not OK then raise Exception.Create('FAIL '+S);WriteLn('PASS ',S);end;
 procedure TDriver.Start(Sender:TObject;const R:TRect);begin Inc(Starts);Bounds:=R;end;
@@ -29,7 +37,8 @@ begin
   PNG.Assign(B);PNG.SaveToFile(Path);
 end;
 begin
-  Application.Initialize;OldBase:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');Base:=ExpandFileName('lib\tests\frame-v5-'+IntToStr(GetCurrentProcessId));ForceDirectories(Base);SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));
+ try
+  Application.Initialize;OldBase:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');Base:=ExpandFileName('lib\live-frame-fix\frame-v5-'+IntToStr(GetCurrentProcessId));ForceDirectories(Base);SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));
   Driver:=TDriver.Create;Picker:=nil;Live:=nil;B:=TBitmap.Create;Composite:=TBitmap.Create;PNG:=TPortableNetworkGraphic.Create;
   try
     Picker:=TRegionPicker.CreatePicker(Types.Rect(100,100,510,560),'开始录屏',True);Picker.OnStart:=@Driver.Start;Picker.OnAction:=@Driver.Action;
@@ -64,15 +73,37 @@ begin
     RunMenu(Picker,1);Check(Driver.Last=rcStop,'stop command reaches recorder');
     Picker.ShowPicker;Picker.HidePicker;RunMenu(Picker,201);Picker.Start;Check(Driver.Starts=1,'delay does not invoke recorder immediately');
     Sleep(1100);Application.ProcessMessages;Picker.HidePicker;Check(Driver.Starts=2,'delay invokes recorder after its deadline');
-    Live:=TRegionPicker.CreatePicker(Types.Rect(100,100,510,560),'开始推流',True);Live.OnStart:=@Driver.Start;Live.OnAction:=@Driver.Action;Live.Start;Live.UpdateSession('2 人观看','复制地址',True,True);Live.HidePicker;Live.Start;Check(Driver.Last=rcCopyURL,'active live primary command copies URL');
+    Live:=TRegionPicker.CreatePicker(Types.Rect(100,100,510,560),'开始推流',True);Live.OnStart:=@Driver.Start;Live.OnAction:=@Driver.Action;Live.Start;Live.UpdateSession('2 人观看','复制地址',True,True);Live.HidePicker;Live.Start;Check(Driver.Last=rcStop,'active live primary command stops live; copy has a separate button');Live.SetLiveURL('http://127.0.0.1:8765/watch');for I:=0 to Live.Toolbar.ComponentCount-1 do if(Live.Toolbar.Components[I]is TCaptureIconButton)and(TCaptureIconButton(Live.Toolbar.Components[I]).Tag=20)then TCaptureIconButton(Live.Toolbar.Components[I]).Click;Check(Driver.Last=rcCopyURL,'separate live button dispatches copy URL');
     Picker.Free;Picker:=TRegionPicker.CreatePicker(Types.Rect(100,100,510,560),'开始录屏',True);Check(FindMenu(Picker.PopupMenu.Items,201)<>nil,'preferences reopen without losing menu');RunMenu(Picker,200);
-    ExportToolbar(Picker,Base+'\ready-toolbar.png');
-    Composite.SetSize(520,560);Composite.Canvas.Brush.Color:=$fcfaf7;Composite.Canvas.FillRect(0,0,520,560);Composite.Canvas.Pen.Color:=$e5dfd8;for I:=0 to 12 do Composite.Canvas.Line(20+I*40,0,20+I*40,560);for I:=0 to 13 do Composite.Canvas.Line(0,20+I*40,520,20+I*40);Composite.Canvas.Pen.Color:=$9e7447;Composite.Canvas.Pen.Width:=2;Composite.Canvas.Brush.Style:=bsClear;Composite.Canvas.Rectangle(45,54,455,514);Composite.Canvas.Brush.Style:=bsSolid;Composite.Canvas.Draw(45,24,B);Composite.Canvas.Font.Name:='Microsoft YaHei UI';Composite.Canvas.Font.Size:=12;Composite.Canvas.Font.Color:=$6f5b48;Composite.Canvas.TextOut(65,90,'原生录屏框 · 区域可拖动和缩放');PNG.Assign(Composite);ForceDirectories('docs\screenshots');PNG.SaveToFile('docs\screenshots\recording-frame-v5.png');
+    for I:=0 to Screen.MonitorCount-1 do begin
+      R:=Screen.Monitors[I].WorkareaRect;Expected:=FitFrameToArea(Types.Rect(R.Left+60,R.Top+80,R.Left+470,R.Top+540),R,410,460);
+      Picker.SetRegion(Expected);GetWindowRect(Picker.Toolbar.Handle,NativeBounds);
+      Check(EqualRect(NativeBounds,Picker.Toolbar.BoundsRect),'toolbar HWND and LCL coordinates agree on monitor '+IntToStr(I));
+      Original:=Picker.Region;Expected:=Picker.Toolbar.BoundsRect;Picker.Toolbar.Perform($02E0,192 or(192 shl 16),0);GetWindowRect(Picker.Toolbar.Handle,NativeBounds);
+      Check(EqualRect(NativeBounds,Expected)and EqualRect(Picker.Region,Original),'popup suggested DPI bounds cannot move toolbar away from capture ROI');
+    end;
+    Picker.OnAction:=@Driver.Action;Registry:=TActionShortcuts.Create;
+    try
+      Registry.SetBinding(eaCopy,'None');Registry.SetBinding(eaFrameMove,'None');Registry.Save;
+      TPickerAccess(Picker).RefreshAccelerators;Check(FindMenu(Picker.PopupMenu.Items,32).ShortCut=0,'disabled copy removes existing menu accelerator before shortcut dispatch');
+      Driver.Last:=rcSettings;Key:=Ord('C');Picker.OnKeyDown(Picker,Key,[ssCtrl]);Check((Key=Ord('C'))and(Driver.Last=rcSettings),'disabled copy does not retain hardcoded Ctrl+C fallback');
+      Original:=Picker.Region;Key:=VK_RIGHT;Picker.OnKeyDown(Picker,Key,[]);Check(EqualRect(Picker.Region,Original),'disabled movement removes old arrow shortcut');
+      Registry.SetBinding(eaCopy,'Ctrl+Shift+C');Registry.Save;TPickerAccess(Picker).RefreshAccelerators;
+      Check(FindMenu(Picker.PopupMenu.Items,32).ShortCut=ShortCut(Ord('C'),[ssCtrl,ssShift]),'menu accelerator refreshes after changing settings without rebuilding frame');
+      Check(EditorShortcutMatches(eaCopy,Ord('C'),[ssCtrl,ssShift]),'replacement key exists in active registry');
+      Key:=Ord('C');Picker.OnKeyDown(Picker,Key,[ssCtrl,ssShift]);Check((Key=0)and(Driver.Last=rcCopyRegion),'replacement copy shortcut reaches actual region action');
+      Registry.ResetDefaults;Registry.Save;
+    finally Registry.Free;end;
+    Picker.SetRegion(Types.Rect(100,100,510,560));ExportToolbar(Picker,Base+'\ready-toolbar.png');
+    ExportToolbar(Live,Base+'\live-toolbar.png');ExportToolbar(Picker,Base+'\ready-toolbar.png');
+    Composite.SetSize(520,560);Composite.Canvas.Brush.Color:=$fcfaf7;Composite.Canvas.FillRect(0,0,520,560);Composite.Canvas.Pen.Color:=$e5dfd8;for I:=0 to 12 do Composite.Canvas.Line(20+I*40,0,20+I*40,560);for I:=0 to 13 do Composite.Canvas.Line(0,20+I*40,520,20+I*40);Composite.Canvas.Pen.Color:=$9e7447;Composite.Canvas.Pen.Width:=2;Composite.Canvas.Brush.Style:=bsClear;Composite.Canvas.Rectangle(45,54,455,514);Composite.Canvas.Brush.Style:=bsSolid;Composite.Canvas.Draw(45,24,B);Composite.Canvas.Font.Name:='Microsoft YaHei UI';Composite.Canvas.Font.Size:=12;Composite.Canvas.Font.Color:=$6f5b48;Composite.Canvas.TextOut(65,90,'原生录屏框 · 区域可拖动和缩放');PNG.Assign(Composite);ForceDirectories('docs\screenshots');PNG.SaveToFile(Base+'\recording-frame-v5.png');
     Overlay:=TRecordOverlay.CreateOverlay;
     try
       Overlay.Place(Types.Rect(10000,10000,10320,10240),10000); // hidden, synthetic surface only
       Overlay.OnMouseDown(Overlay,mbLeft,[],20,20);Overlay.OnMouseMove(Overlay,[ssLeft],80,20);Overlay.OnMouseUp(Overlay,mbLeft,[],80,20);
       Check((Overlay.PixelAt(40,20)shr 24)>0,'pen writes actual premultiplied alpha pixels');Check(Overlay.PixelAt(250,200)=0,'unused overlay pixels remain transparent');
+      Key:=Ord('Z');Overlay.OnKeyDown(Overlay,Key,[ssCtrl]);Check((Key=0)and(Overlay.PixelAt(40,20)=0),'configured undo key edits actual drawing command history');
+      Key:=Ord('Y');Overlay.Tools.OnKeyDown(Overlay.Tools,Key,[ssCtrl]);Check((Key=0)and((Overlay.PixelAt(40,20)shr 24)>0),'configured redo works while drawing tool window has focus');
       CommandButton:=nil;for I:=0 to Overlay.Tools.ComponentCount-1 do if(Overlay.Tools.Components[I]is TCaptureIconButton)and(TCaptureIconButton(Overlay.Tools.Components[I]).Tag=2)then CommandButton:=TCaptureIconButton(Overlay.Tools.Components[I]);CommandButton.Click;
       Overlay.OnMouseDown(Overlay,mbLeft,[],20,60);Overlay.OnMouseMove(Overlay,[ssLeft],80,60);Overlay.OnMouseUp(Overlay,mbLeft,[],80,60);Check((Overlay.PixelAt(40,60)shr 24)=89,'highlighter has real translucent alpha');
       for I:=0 to Overlay.Tools.ComponentCount-1 do if(Overlay.Tools.Components[I]is TCaptureIconButton)and(TCaptureIconButton(Overlay.Tools.Components[I]).Tag=11)then TCaptureIconButton(Overlay.Tools.Components[I]).Click;
@@ -84,6 +115,10 @@ begin
       for I:=0 to Overlay.Tools.ComponentCount-1 do if(Overlay.Tools.Components[I]is TCaptureIconButton)and(TCaptureIconButton(Overlay.Tools.Components[I]).Tag=9)then TCaptureIconButton(Overlay.Tools.Components[I]).Click;
       Overlay.OnMouseDown(Overlay,mbLeft,[],30,20);Overlay.OnMouseMove(Overlay,[ssLeft],60,20);Overlay.OnMouseUp(Overlay,mbLeft,[],60,20);Check(Overlay.PixelAt(40,20)=0,'eraser removes annotation pixels');
     finally Overlay.Free;end;
+    HeaderHandle:=Live.Toolbar.Handle;MenuHandle:=Live.MenuCanvas.Handle;GripHandle:=Live.ResizeGrip.Handle;Live.Free;Live:=nil;
+    Check(not IsWindow(HeaderHandle)and not IsWindow(MenuHandle)and not IsWindow(GripHandle),'closing live frame releases toolbar, menu and grip HWNDs');
+    Application.NotifyUserInputHandler(Picker,LM_LBUTTONDOWN);Check(True,'closed menu leaves no stale application input listener');
   finally Picker.Free;Live.Free;Driver.Free;B.Free;Composite.Free;PNG.Free;SetEnvironmentVariable('LOCALAPPDATA',PChar(OldBase));end;
   WriteLn('PASS ',Count,' V5 native frame checks');
+ except on E:Exception do begin WriteLn(E.ClassName+': '+E.Message);Halt(1);end;end;
 end.

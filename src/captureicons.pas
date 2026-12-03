@@ -375,11 +375,12 @@ End;
 Procedure TCaptureIconButton.Paint;
 
 Var Background,Ink: TColor;
-  S: Integer;
+  S,I: Integer;
 Begin
   if FRecordingStyle then
   begin
     Background:=$362c23;Ink:=$f4ede7;
+    if not Enabled then Ink:=$92867B;
     if Down or MouseInControl then begin Background:=$ba7c47;if(FKind=24)and(MouseInControl)then Background:=$453cc4;end;
     Canvas.Brush.Color:=$362c23;Canvas.FillRect(ClientRect);Canvas.Pen.Style:=psClear;Canvas.Brush.Color:=Background;
     Canvas.RoundRect(0,0,Width,Height,Max(2,Round(Height*6/26)),Max(2,Round(Height*6/26)));Canvas.Pen.Style:=psSolid;
@@ -387,6 +388,7 @@ Begin
     if Tag>=100 then begin FillRecordingCircle(Canvas,ClientRect,Font.Color);Exit;end;
     if FTextButton then
     begin
+      for I:=1 to Length(Caption)do if Ord(Caption[I])>127 then begin Canvas.Font.Name:='Microsoft YaHei UI';Break;end;
       if FKind=-1 then begin Canvas.Font.Name:='Microsoft YaHei UI';Canvas.TextOut((Width-Canvas.TextWidth(Caption))div 2,(Height-Canvas.TextHeight(Caption))div 2,Caption);end
       else begin
         if FKind in[11,23]then begin S:=Round(Height*9/26);Canvas.Brush.Style:=bsSolid;Canvas.Brush.Color:=$504cf0;Canvas.Pen.Style:=psClear;

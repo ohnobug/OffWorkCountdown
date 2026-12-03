@@ -4,11 +4,14 @@ Unit WidgetManager;
 
 Interface
 
-Uses Classes,SysUtils,Math,Types,Windows,Forms,Graphics,ExtCtrls,Contnrs,Menus,WidgetModel,WidgetRenderer,
+Uses Classes,SysUtils,Math,Types,Windows,Forms,Graphics,ExtCtrls,Contnrs,Menus,MultiMon,WidgetModel,WidgetRenderer,
 DesktopHost,CompositionRenderer,AlphaWidgetRaster;
 
 Type
   TWidgetManager = Class;
+  TWidgetPositionSnapshot=record
+    ID:string;X,Y,Monitor:Integer;Enabled,Locked,ClickThrough:Boolean;
+  end;
     TDesktopWidget = Class
       Private
         FManager: TWidgetManager;
@@ -17,9 +20,11 @@ Type
         FBitmap: TBitmap;
         FAlphaRaster:TAlphaWidgetRaster;
         FWidth,FHeight: Integer;
-        FDragging,FAdjusting: Boolean;
+        FDragging,FAdjusting,FPhysicalDrag:Boolean;
         FDragStart,FOrigin: TPoint;
         FNextFrame: QWord;
+        procedure MoveDragTo(const ScreenPoint:TPoint);
+        procedure FinishDrag;
         Procedure Attach;
         Procedure CreateNativeWindow;
       Public
@@ -40,11 +45,19 @@ Type
         FSelected: TClockInstance;
         FMenu: TPopupMenu;
         FError: string;
+        FHostOverride:HWND;
+        FPositionForm:TForm;
+        FPositionSnapshot:TWidgetPositionSnapshot;
+        function PositionModel:TClockInstance;
+        procedure EndPositionAdjustment(Commit:Boolean);
+        procedure UpdatePositionInfo;
+        procedure ShowPositionTools;
+
         Procedure Tick(Sender:TObject);
         Procedure MenuClick(Sender:TObject);
         Procedure Popup(W:TDesktopWidget);
       Public
-        constructor Create;
+        constructor Create(HostOverride:HWND=0);
         destructor Destroy;
         override;
         Procedure Refresh(Force:Boolean=True);
@@ -57,9 +70,48 @@ Type
         property Selected: TClockInstance read FSelected;
         property OnConfigure: TNotifyEvent read FOnConfigure write FOnConfigure;
         property ErrorText: string read FError;
+        property PositionDialog:TForm read FPositionForm;
     End;
 
     Implementation
+    uses Controls,StdCtrls,ActionShortcuts,V16Style,fpjson,V16Storage;
+    type
+      TWidgetPositionForm=class(TForm)
+      private
+        FManager:TWidgetManager;FInfo:TLabel;
+        procedure Confirm(Sender:TObject);procedure Cancel(Sender:TObject);
+        procedure PositionKeyDown(Sender:TObject;var Key:Word;Shift:TShiftState);
+        procedure Closing(Sender:TObject;var CloseAction:TCloseAction);
+      public
+        constructor CreatePosition(Manager:TWidgetManager);
+        procedure UpdateInfo;
+      end;
+    constructor TWidgetPositionForm.CreatePosition(Manager:TWidgetManager);
+    var B:TV16Button;
+    begin
+      inherited CreateNew(nil);FManager:=Manager;Name:='WidgetPositionForm';Caption:='调整时钟位置';
+      BorderStyle:=bsToolWindow;ShowInTaskbar:=stNever;Position:=poDesigned;ClientWidth:=280;ClientHeight:=110;
+      Font.Name:='Microsoft YaHei UI';Font.Height:=-13;Color:=V16Background;KeyPreview:=True;OnKeyDown:=@PositionKeyDown;OnClose:=@Closing;
+      FInfo:=TLabel.Create(Self);FInfo.Parent:=Self;FInfo.SetBounds(16,14,248,24);FInfo.Font.Color:=V16Text;
+      B:=TV16Button.Create(Self);B.Parent:=Self;B.Caption:='取消';B.SetBounds(110,62,70,31);B.Cancel:=False;B.Default:=False;B.OnClick:=@Cancel;
+      B:=TV16Button.Create(Self);B.Parent:=Self;B.Caption:='保存';B.SetBounds(188,62,76,31);B.Cancel:=False;B.Default:=False;B.Primary:=True;B.OnClick:=@Confirm;
+      AutoAdjustLayout(lapAutoAdjustForDPI,96,Screen.PixelsPerInch,1,1);
+    end;
+    procedure TWidgetPositionForm.UpdateInfo;
+    var C:TClockInstance;
+    begin C:=FManager.PositionModel;if C<>nil then FInfo.Caption:='位置  '+IntToStr(C.X)+' , '+IntToStr(C.Y);end;
+    procedure TWidgetPositionForm.Confirm(Sender:TObject);begin FManager.EndPositionAdjustment(True);end;
+    procedure TWidgetPositionForm.Cancel(Sender:TObject);begin FManager.EndPositionAdjustment(False);end;
+    procedure TWidgetPositionForm.Closing(Sender:TObject;var CloseAction:TCloseAction);begin FManager.EndPositionAdjustment(False);CloseAction:=caHide;end;
+    procedure TWidgetPositionForm.PositionKeyDown(Sender:TObject;var Key:Word;Shift:TShiftState);
+    begin
+      if not Visible or(FManager.FPositionSnapshot.ID='')then Exit;
+      if EditorShortcutMatches(eaConfirm,Key,Shift)then begin Confirm(nil);Key:=0;end
+      else if EditorShortcutMatches(eaCancel,Key,Shift)then begin Cancel(nil);Key:=0;end
+      // Prevent native default-button/dialog handling from reintroducing old
+      // Enter/Esc actions after a binding is changed or explicitly disabled.
+      else if Key in[VK_RETURN,VK_ESCAPE]then Key:=0;
+    end;
     Function MonitorDPI(M:HMONITOR;Kind:Integer;out X,Y:UINT): HRESULT;
     stdcall;
     external 'shcore.dll' name 'GetDpiForMonitor';
@@ -68,9 +120,7 @@ Type
 
     Var W: TDesktopWidget;
       P: TPoint;
-      X,Y,I: Integer;
       R: TRect;
-      Mon: TMonitor;
     Begin
       W := TDesktopWidget(GetWindowLongPtr(Wnd,GWLP_USERDATA));
       If W<>Nil Then Case Msg Of
@@ -80,43 +130,19 @@ Type
                                    Exit(0);
                                  End;
                        WM_ERASEBKGND: Exit(1);
-                       WM_NCHITTEST: If W.Model.ClickThrough And Not W.FAdjusting Then Exit(HTTRANSPARENT)
-                                     Else Exit(HTCLIENT);
-                       WM_LBUTTONDOWN: If W.FAdjusting Or(Not W.Model.Locked And Not W.Model.ClickThrough)Then
-                                         Begin
-                                           GetCursorPos(W.FDragStart);
-                                           GetWindowRect(Wnd,R);
-                                           W.FOrigin := Types.Point(R.Left,R.Top);
-                                           W.FDragging := True;
-                                           SetCapture(Wnd);
-                                           Exit(0);
-                                         End;
-                       WM_MOUSEMOVE: If W.FDragging Then
-                                       Begin
-                                         GetCursorPos(P);
-                                         X := W.FOrigin.X+P.X-W.FDragStart.X;
-                                         Y := W.FOrigin.Y+P.Y-W.FDragStart.Y;
-                                         W.Model.X := X;
-                                         W.Model.Y := Y;
-                                         P := Types.Point(X,Y);
-                                         If W.FHost<>0 Then Windows.ScreenToClient(W.FHost,P);
-                                         SetWindowPos(Wnd,0,P.X,P.Y,0,0,SWP_NOSIZE Or SWP_NOZORDER Or
-                                                      SWP_NOACTIVATE);
-                                         Exit(0);
-                                       End;
-                       WM_LBUTTONUP: If W.FDragging Then
-                                       Begin
-                                         W.FDragging := False;
-                                         W.FAdjusting := False;
-                                         ReleaseCapture;
-                                         Mon := Screen.MonitorFromPoint(Types.Point(W.Model.X,W.Model.Y));
-                                         For I:=0 To Screen.MonitorCount-1 Do
-                                           If Screen.Monitors[I]=Mon Then W.Model.Monitor := I;
-                                         W.Update(True);
-                                         W.FManager.Save;
-                                         Exit(0);
-                                       End;
-                       WM_CAPTURECHANGED: W.FDragging := False;
+                       WM_MOUSEACTIVATE:Exit(MA_NOACTIVATE);
+                       WM_NCHITTEST:If W.Model.ClickThrough And Not W.FAdjusting Then Exit(HTTRANSPARENT)Else Exit(HTCLIENT);
+                       WM_LBUTTONDOWN:If W.FAdjusting Or(Not W.Model.Locked And Not W.Model.ClickThrough)Then
+                         begin
+                           P:=Types.Point(SmallInt(Word(PtrUInt(LP)and $FFFF)),SmallInt(Word((PtrUInt(LP)shr 16)and $FFFF)));Windows.ClientToScreen(Wnd,P);W.FDragStart:=P;
+                           GetWindowRect(Wnd,R);W.FOrigin:=Types.Point(R.Left,R.Top);W.FDragging:=True;
+                           W.FPhysicalDrag:=(GetAsyncKeyState(VK_LBUTTON)and $8000)<>0;SetCapture(Wnd);Exit(0);
+                         end;
+                       WM_MOUSEMOVE:If W.FDragging Then
+                         begin P:=Types.Point(SmallInt(Word(PtrUInt(LP)and $FFFF)),SmallInt(Word((PtrUInt(LP)shr 16)and $FFFF)));Windows.ClientToScreen(Wnd,P);W.MoveDragTo(P);Exit(0);end;
+                       WM_LBUTTONUP:If W.FDragging Then
+                         begin P:=Types.Point(SmallInt(Word(PtrUInt(LP)and $FFFF)),SmallInt(Word((PtrUInt(LP)shr 16)and $FFFF)));Windows.ClientToScreen(Wnd,P);W.MoveDragTo(P);W.FinishDrag;Exit(0);end;
+                       WM_CAPTURECHANGED,WM_CANCELMODE:If W.FDragging Then W.FinishDrag;
                        WM_LBUTTONDBLCLK: If W.Model.TemplateIndex In[14..19]Then
                                            Begin
                                              W.Model.ToggleTimer;
@@ -135,6 +161,7 @@ Type
                                      End;
                        WM_DISPLAYCHANGE,$02E0:
                                                Begin
+                                                 if W.FDragging then Exit(0);
                                                  W.FManager.MoveToMonitor(W.Model,W.Model.Monitor,-1);
                                                  W.Update(True);
                                                  Exit(0);
@@ -142,6 +169,22 @@ Type
         End;
       Result := DefWindowProcW(Wnd,Msg,WP,LP);
     End;
+    procedure TDesktopWidget.MoveDragTo(const ScreenPoint:TPoint);
+    var P:TPoint;
+    begin
+      if not FDragging then Exit;Model.X:=FOrigin.X+ScreenPoint.X-FDragStart.X;Model.Y:=FOrigin.Y+ScreenPoint.Y-FDragStart.Y;
+      P:=Types.Point(Model.X,Model.Y);if FHost<>0 then Windows.ScreenToClient(FHost,P);
+      SetWindowPos(FWindow,0,P.X,P.Y,0,0,SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
+    end;
+    procedure TDesktopWidget.FinishDrag;
+    var Mon:HMONITOR;R:TRect;I:Integer;
+    begin
+      if not FDragging then Exit;FDragging:=False;FPhysicalDrag:=False;
+      if GetCapture=FWindow then Windows.ReleaseCapture;
+      R:=Types.Rect(Model.X,Model.Y,Model.X+FWidth,Model.Y+FHeight);Mon:=MultiMon.MonitorFromRect(@R,MONITOR_DEFAULTTONEAREST);
+      for I:=0 to Screen.MonitorCount-1 do if Screen.Monitors[I].Handle=Mon then Model.Monitor:=I;
+      try Update(True);if FAdjusting and(FManager.FPositionSnapshot.ID=Model.ID)then FManager.UpdatePositionInfo else begin FAdjusting:=False;FManager.Save;end;except on E:Exception do FManager.FError:=E.Message;end;
+    end;
     constructor TDesktopWidget.Create(Manager:TWidgetManager;C:TClockInstance);
     Begin
       inherited Create;
@@ -184,8 +227,8 @@ Type
     Var E: PtrInt;
       R: HRGN;
     Begin
-      FHost := FindWallpaperHost;
-      If Not EmbedWindow(FWindow,FHost,Model.X,Model.Y,FWidth,FHeight,Model.Opacity)Then
+      if FManager.FHostOverride<>0 then FHost:=FManager.FHostOverride else FHost:=FindWidgetHost(not Model.ClickThrough or FAdjusting);
+      If Not EmbedWindow(FWindow,FHost,Model.X,Model.Y,FWidth,FHeight,Model.Opacity,not Model.ClickThrough or FAdjusting)Then
         raise Exception.Create('桌面层暂不可用，请等待 Explorer 恢复');
       E := GetWindowLongPtr(FWindow,GWL_EXSTYLE);
       If Model.ClickThrough And Not FAdjusting Then E := E Or WS_EX_TRANSPARENT
@@ -224,7 +267,7 @@ Type
       FHeight := H;
       If ResizeNeeded Or Force Or(FRenderer=Nil)Or Not IsWindow(FHost)Or(GetParent(FWindow)<>FHost)Then
         Begin
-          KeepOnScreen(Model.X,Model.Y,FWidth,FHeight);
+          if FManager.FHostOverride=0 then KeepOnScreen(Model.X,Model.Y,FWidth,FHeight);
           FreeAndNil(FRenderer);
           Attach;
           FBitmap.SetSize(FWidth,FHeight);
@@ -233,7 +276,7 @@ Type
           FRenderer := TCompositionRenderer.Create(FWindow,FWidth,FHeight,True);
         End;
       Draw;
-      MaintainDesktopOrder(FWindow,FHost);
+      MaintainDesktopOrder(FWindow,FHost,not Model.ClickThrough or FAdjusting);
     End;
     Procedure TDesktopWidget.Draw;
     Begin
@@ -259,7 +302,7 @@ Type
       FRenderer.Present(FBitmap.Canvas.Handle);
       Windows.SetProp(FWindow,'OffWorkCountdown.CommittedFrames',THandle(FRenderer.Frames));
     End;
-    constructor TWidgetManager.Create;
+    constructor TWidgetManager.Create(HostOverride:HWND);
 
     Const Names: array[0..5] Of string = ('配置此时钟','锁定位置','鼠标穿透','开始 / 暂停',
                                           '复位','隐藏');
@@ -267,7 +310,8 @@ Type
     Var I: Integer;
       MI: TMenuItem;
     Begin
-      inherited;
+      inherited Create;
+      FHostOverride:=HostOverride;
       FCollection := TClockCollection.Create;
       FWindows := TObjectList.Create(True);
       FMenu := TPopupMenu.Create(Nil);
@@ -287,6 +331,8 @@ Type
     destructor TWidgetManager.Destroy;
     Begin
       FTimer.Free;
+      EndPositionAdjustment(False);
+      FreeAndNil(FPositionForm);
       Save;
       FWindows.Free;
       FCollection.Free;
@@ -349,6 +395,7 @@ Var I: Integer;
   W: TDesktopWidget;
   Health: Boolean;
   Interval: QWord;
+  PointerPosition:TPoint;
 Begin
   // Rendering must not keep a WM_TIMER continuously pending. In particular,
   // high-DPI supersampling can take longer than one nominal 33ms frame.
@@ -363,6 +410,10 @@ Begin
   For I:=0 To FWindows.Count-1 Do
     Begin
       W := TDesktopWidget(FWindows[I]);
+      // A nonactivating desktop child may lose normal capture outside its
+      // visible region. Poll only during a real physical drag so movement and
+      // mouse-up still finish correctly across monitor/Explorer boundaries.
+      if W.FDragging and W.FPhysicalDrag then begin GetCursorPos(PointerPosition);W.MoveDragTo(PointerPosition);if(GetAsyncKeyState(VK_LBUTTON)and $8000)=0 then W.FinishDrag;end;
       If W.Model.Running And(W.Model.TemplateIndex>=17)And(W.Model.Remaining=0)Then
         Begin
           W.Model.ToggleTimer;
@@ -390,9 +441,47 @@ End;
   end;
 End;
 Procedure TWidgetManager.Save;
-Begin
-  FCollection.Save;
-End;
+var Root,O:TJSONObject;A:TJSONArray;I:Integer;C:TClockInstance;
+begin
+  if FPositionSnapshot.ID=''then begin FCollection.Save;Exit;end;
+  // Other timer/menu saves during an explicit adjustment must not commit its
+  // provisional coordinates. Runtime fields still come from the live model.
+  Root:=TJSONObject.Create;A:=TJSONArray.Create;Root.Add('instances',A);
+  try
+    for I:=0 to FCollection.Count-1 do begin C:=FCollection.Item(I);O:=C.JSON;
+      if C.ID=FPositionSnapshot.ID then begin O.Integers['x']:=FPositionSnapshot.X;O.Integers['y']:=FPositionSnapshot.Y;O.Integers['monitor']:=FPositionSnapshot.Monitor;O.Booleans['enabled']:=FPositionSnapshot.Enabled;end;
+      A.Add(O);
+    end;SaveState('widgets',Root);
+  finally Root.Free;end;
+end;
+function TWidgetManager.PositionModel:TClockInstance;
+var I:Integer;
+begin Result:=nil;if FPositionSnapshot.ID=''then Exit;for I:=0 to FCollection.Count-1 do if FCollection.Item(I).ID=FPositionSnapshot.ID then Exit(FCollection.Item(I));end;
+procedure TWidgetManager.UpdatePositionInfo;
+begin if FPositionForm<>nil then TWidgetPositionForm(FPositionForm).UpdateInfo;end;
+procedure TWidgetManager.ShowPositionTools;
+var C:TClockInstance;R:TRect;X,Y:Integer;
+begin
+  C:=PositionModel;if C=nil then Exit;if FPositionForm=nil then FPositionForm:=TWidgetPositionForm.CreatePosition(Self);UpdatePositionInfo;
+  R:=WorkAreaAt(Types.Point(C.X,C.Y));X:=C.X;Y:=C.Y+140;
+  if FHostOverride<>0 then begin GetWindowRect(FHostOverride,R);X:=R.Left+20;Y:=R.Top+480;end
+  else begin if Y+FPositionForm.Height>R.Bottom then Y:=C.Y-FPositionForm.Height-12;X:=EnsureRange(X,R.Left,Max(R.Left,R.Right-FPositionForm.Width));Y:=EnsureRange(Y,R.Top,Max(R.Top,R.Bottom-FPositionForm.Height));end;
+  FPositionForm.SetBounds(X,Y,FPositionForm.Width,FPositionForm.Height);
+  if FHostOverride<>0 then begin FPositionForm.ShowInTaskbar:=stNever;SetWindowLongPtrW(FPositionForm.Handle,GWL_EXSTYLE,GetWindowLongPtrW(FPositionForm.Handle,GWL_EXSTYLE)or WS_EX_NOACTIVATE);FPositionForm.Show;end
+  else begin FPositionForm.Show;FPositionForm.BringToFront;FPositionForm.SetFocus;end;
+end;
+procedure TWidgetManager.EndPositionAdjustment(Commit:Boolean);
+var C:TClockInstance;I:Integer;W:TDesktopWidget;
+begin
+  if FPositionSnapshot.ID=''then Exit;C:=PositionModel;
+  if C<>nil then begin
+    for I:=0 to FWindows.Count-1 do begin W:=TDesktopWidget(FWindows[I]);if W.Model=C then begin W.FDragging:=False;W.FPhysicalDrag:=False;W.FAdjusting:=False;if GetCapture=W.FWindow then Windows.ReleaseCapture;end;end;
+    if not Commit then begin C.X:=FPositionSnapshot.X;C.Y:=FPositionSnapshot.Y;C.Monitor:=FPositionSnapshot.Monitor;C.Enabled:=FPositionSnapshot.Enabled;end;
+    C.Locked:=FPositionSnapshot.Locked;C.ClickThrough:=FPositionSnapshot.ClickThrough;
+  end;
+  FPositionSnapshot.ID:='';if FPositionForm<>nil then FPositionForm.Hide;
+  try Refresh;Save;except on E:Exception do FError:=E.Message;end;
+end;
 Function TWidgetManager.WindowFor(C:TClockInstance): HWND;
 
 Var I: Integer;
@@ -402,20 +491,17 @@ Begin
     If TDesktopWidget(FWindows[I]).Model=C Then Exit(TDesktopWidget(FWindows[I]).FWindow);
 End;
 Procedure TWidgetManager.Adjust(C:TClockInstance);
-
-Var I: Integer;
-Begin
-  If C=Nil Then Exit;
-  C.Enabled := True;
-  Refresh;
-  For I:=0 To FWindows.Count-1 Do
-    If TDesktopWidget(FWindows[I]).Model=C Then
-      Begin
-        TDesktopWidget(FWindows[I]).FAdjusting := True;
-        TDesktopWidget(FWindows[I]).Update(True);
-        Break;
-      End;
-End;
+var I:Integer;W:TDesktopWidget;
+begin
+  if C=nil then Exit;
+  if FPositionSnapshot.ID=C.ID then begin ShowPositionTools;Exit;end;
+  EndPositionAdjustment(False);
+  FPositionSnapshot.ID:=C.ID;FPositionSnapshot.X:=C.X;FPositionSnapshot.Y:=C.Y;FPositionSnapshot.Monitor:=C.Monitor;
+  FPositionSnapshot.Enabled:=C.Enabled;FPositionSnapshot.Locked:=C.Locked;FPositionSnapshot.ClickThrough:=C.ClickThrough;
+  C.Enabled:=True;Refresh;
+  for I:=0 to FWindows.Count-1 do begin W:=TDesktopWidget(FWindows[I]);if W.Model=C then begin W.FAdjusting:=True;W.Update(True);ShowPositionTools;Exit;end;end;
+  EndPositionAdjustment(False);
+end;
 Procedure TWidgetManager.MoveToMonitor(C:TClockInstance;Index,Corner:Integer);
 
 Var R: TRect;

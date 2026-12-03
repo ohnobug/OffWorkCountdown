@@ -19,6 +19,7 @@ begin
   Check((C.StartMinute=570)and(C.EndMinute=1140)and(C.MorningMinutes=180)and(C.AfternoonMinutes=270),'legacy paid schedule migrates through typed adapter');
   Check((C.DailyPayCents=34567)and(C.StartLabel='准备')and(C.EndLabel='')and(C.IncomeLabel='所得')and(C.CurrencyText=''),'legacy Chinese and empty labels remain exact');
   Check((T.ScreenshotKey='F8')and(T.RecordKey='F9')and(T.LiveKey='F10')and(T.RecordFPS=24)and(T.LiveMaxViewers=7)and not T.SaveScreenshotHistory,'legacy hotkeys, numbers and bools migrate');
+  Check((T.RecordStopKey='F9')and(T.LiveStopKey='F10')and(T.RecordPauseKey='Ctrl+F2'),'legacy start keys also initialize their stop action without losing custom keys');
   Check(T.ScreenshotDir=ExpectedShot,'legacy Chinese path remains UTF-8');
   Check((ConfigFileName=Folder+'\config.json')and(StatePath('widgets')=ConfigFileName)and(StatePath('share')=ConfigFileName),'all typed and generic adapters share one path');
   O:=LoadState('widgets');try Check((O.Arrays['instances'].Count=1)and(O.Arrays['instances'].Objects[0].Get('name','')='独立圆盘'),'legacy widget array is preserved');finally O.Free;end;

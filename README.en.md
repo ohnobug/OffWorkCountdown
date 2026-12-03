@@ -6,9 +6,9 @@ By **ohnobug** · [https://github.com/ohnobug/OffWorkCountdown](https://github.c
 
 V16 is a **local Windows test build, not a published release**. It uses Lazarus / Free Pascal, native LCL controls and Canvas in a compact 720 × 540 logical-pixel window. No WebView2 or Electron is required. The UI and the current [illustrated V16 guide](docs/V16使用说明.md) are Chinese; the guide also has an offline HTML version in the ZIP.
 
-Double-click the tray icon to open the recording library. The ten sidebar pages cover recordings, screenshots, capture settings, recording settings, desktop streaming, file sharing, cursor themes, desktop clocks, hotkeys and help.
+Single-click the tray icon to open the workspace. The ten sidebar pages cover recordings, screenshots, capture settings, recording settings, desktop streaming, file sharing, cursor themes, desktop clocks, hotkeys and help.
 
-- **F1:** select a screenshot region; the image stays in place, can be dragged and double-clicked to copy. OCR runs only when explicitly requested.
+- **F1:** select a screenshot region and edit it in place. Double-click to copy and close; choose Pin to screen to keep a floating image. OCR runs only when explicitly requested.
 - **F2:** select a region, start recording, pause/resume and stop to save MP4. The attached toolbar provides drawing, sizes, countdown and opacity controls.
 - **F3:** select a region and start a LAN stream; viewers open the complete URL in a browser. Multiple viewers and a configurable limit are supported.
 - Native Free Pascal HTTP sharing provides directory browsing, downloads and optional browser drag-and-drop uploads (100 MB per file, no overwrite). It listens on `0.0.0.0` by default and provides a separate address row with a Copy button.

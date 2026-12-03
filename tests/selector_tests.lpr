@@ -48,7 +48,7 @@ end;
 function TSyntheticSelector.ShowModal:Integer;
 begin Driver.Tick(nil);Result:=ModalResult;end;
 begin
-  Application.Initialize; Driver:=TDriver.Create;
+  Application.Initialize;SetEnvironmentVariableW('LOCALAPPDATA',PWideChar(UTF8Decode(ExpandFileName('lib\tests\selector-'+IntToStr(GetCurrentProcessId)))));Driver:=TDriver.Create;
   B:=Graphics.TBitmap.Create;
   try
     B.SetSize(20,20); B.Canvas.Brush.Color:=clWhite; B.Canvas.FillRect(0,0,20,20);

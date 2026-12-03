@@ -20,6 +20,7 @@ Type
   TRecordOverlay = Class(TForm)
     Private
       FCommands: TObjectList;
+      FRedo:TObjectList;
       FCurrent: TDrawCommand;
       FMode,FWidth,FNumber: Integer;
       FColor: TColor;
@@ -34,6 +35,7 @@ Type
       Procedure UpAt(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
       Procedure Render;
       procedure DragTools(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
+      procedure KeyPressed(Sender:TObject;var Key:Word;Shift:TShiftState);
     Public
       constructor CreateOverlay;
       destructor Destroy;
@@ -47,7 +49,7 @@ Type
 
 Implementation
 
-Uses V16Storage,fpjson,MultiMon;
+Uses V16Storage,fpjson,MultiMon,ActionShortcuts;
 procedure TV5Range.SetPosition(V:Integer);begin V:=EnsureRange(V,1,15);if FPosition=V then Exit;FPosition:=V;Invalidate;if Assigned(FOnChange)then FOnChange(Self);end;
 procedure TV5Range.UpdateAt(X:Integer);begin Position:=Round(1+EnsureRange((X-Width*7/58)/(Width*44/58),0.0,1.0)*14);end;
 procedure TV5Range.Paint;
@@ -90,6 +92,7 @@ Begin
   Scaled := False;
   FormStyle := fsStayOnTop;
   FCommands := TObjectList.Create(True);
+  FRedo:=TObjectList.Create(True);KeyPreview:=True;OnKeyDown:=@KeyPressed;
   FWidth := 3;
   FMode := 1;
   FNumber := 1;
@@ -108,6 +111,7 @@ OnMouseDown := @DownAt;
 OnMouseMove := @MoveAt;
 OnMouseUp := @UpAt;
 FTools := TForm.CreateNew(Nil);
+FTools.KeyPreview:=True;FTools.OnKeyDown:=@KeyPressed;
 FTools.BorderStyle := bsNone;
 FTools.ShowInTaskbar := stNever;
 FTools.Position := poDesigned;
@@ -135,7 +139,7 @@ Begin
   Finally
     O.Free;
 End;
-FTools.Free;
+FTools.Free;FRedo.Free;
 FCommands.Free;
 inherited;
 End;
@@ -146,7 +150,7 @@ Procedure TRecordOverlay.Place(Const Region:TRect;BarY:Integer);
   DX,DY: UINT;
   M: HMONITOR;
 Begin
-  If (Width<>Region.Right-Region.Left)Or(Height<>Region.Bottom-Region.Top)Then FCommands.Clear;
+  If (Width<>Region.Right-Region.Left)Or(Height<>Region.Bottom-Region.Top)Then begin FCommands.Clear;FRedo.Clear;end;
   SetBounds(Region.Left,Region.Top,Region.Right-Region.Left,Region.Bottom-Region.Top);
   R := Screen.MonitorFromRect(Region).WorkareaRect;
   M := MonitorFromRect(@Region,MONITOR_DEFAULTTONEAREST);
@@ -185,6 +189,16 @@ Begin
   SetWindowLongPtr(Handle,GWL_EXSTYLE,GetWindowLongPtr(Handle,GWL_EXSTYLE)or WS_EX_TRANSPARENT);
   Render;
 End;
+procedure TRecordOverlay.KeyPressed(Sender:TObject;var Key:Word;Shift:TShiftState);
+begin
+ if EditorShortcutMatches(eaCancel,Key,Shift)then begin HideTools;Key:=0;Exit;end;
+ if EditorShortcutMatches(eaUndo,Key,Shift)then begin
+  if FCommands.Count>0 then FRedo.Add(FCommands.Extract(FCommands[FCommands.Count-1]));FCurrent:=nil;Render;Key:=0;Exit;
+ end;
+ if EditorShortcutMatches(eaRedo,Key,Shift)then begin
+  if FRedo.Count>0 then FCommands.Add(FRedo.Extract(FRedo[FRedo.Count-1]));FCurrent:=nil;Render;Key:=0;
+ end;
+end;
 Procedure TRecordOverlay.WidthChanged(Sender:TObject);
 Begin
   FWidth := FRange.Position;
@@ -217,6 +231,7 @@ Begin
           End;
     10:
         Begin
+          FRedo.Clear;
           C := TDrawCommand.Create;
           C.Mode := 10;
           FCommands.Add(C);
@@ -224,7 +239,7 @@ Begin
         End;
     11:
         Begin
-          If FCommands.Count>0 Then FCommands.Delete(FCommands.Count-1);
+          If FCommands.Count>0 Then FRedo.Add(FCommands.Extract(FCommands[FCommands.Count-1]));
           FCurrent := Nil;
           Render;
         End;
@@ -236,6 +251,7 @@ Procedure TRecordOverlay.DownAt(Sender:TObject;Button:TMouseButton;Shift:TShiftS
 Var S: string;
 Begin
   If (Button<>mbLeft)Or(FMode=0)Then Exit;
+  FRedo.Clear;
   S := '';
   If FMode=8 Then If Not InputQuery('文字标注','文字',S)Or(S='')Then Exit;
   FCurrent := TDrawCommand.Create;

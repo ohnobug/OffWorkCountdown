@@ -12,8 +12,8 @@ type
   procedure Editing(Sender:TObject);procedure Page(Sender:TObject);
  end;
 var Owner,Probe:TForm;Tools:TDesktopTools;Settings:TSettingsFixture;Driver:TDriver;
- Config:TDesktopToolsConfig;Keys:array[0..2]of UINT;KeyNames:array[0..2]of string;
- Fields:array[0..5]of TEdit;I,J,N,Found,Count:Integer;Base,Previous:string;CanClose:Boolean;
+ Config:TDesktopToolsConfig;Keys:array[0..5]of UINT;KeyNames:array[0..5]of string;
+ Fields:array[0..11]of TEdit;I,J,N,Found,Count:Integer;Base,Previous:string;CanClose:Boolean;
 
 procedure Check(OK:Boolean;const S:string);
 begin Inc(Count);if not OK then raise Exception.Create('FAIL '+S);WriteLn('PASS ',S);end;
@@ -28,27 +28,27 @@ begin
 end;
 procedure CheckAll(Free:Boolean;const S:string);
 var K:Integer;
-begin for K:=0 to 2 do Check(Available(Keys[K])=Free,S+' action '+IntToStr(K+1));end;
+begin for K:=0 to 5 do Check(Available(Keys[K])=Free,S+' action '+IntToStr(K+1));end;
 
 begin
  try
   Application.Initialize;Previous:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');
-  Base:=ExpandFileName('lib\capture-pin-flow\profile-'+IntToStr(GetCurrentProcessId)+'-'+IntToStr(GetTickCount64));ForceDirectories(Base);SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));
+  Base:=ExpandFileName('lib\live-frame-fix\profile-'+IntToStr(GetCurrentProcessId)+'-'+IntToStr(GetTickCount64));ForceDirectories(Base);SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));
   Owner:=TForm.CreateNew(nil);Probe:=TForm.CreateNew(nil);Tools:=nil;Settings:=nil;Driver:=TDriver.Create;
   try
    Owner.ShowInTaskbar:=stNever;Probe.ShowInTaskbar:=stNever;Owner.HandleNeeded;Probe.HandleNeeded;
-   N:=0;for I:=VK_F13 to VK_F24 do if Available(I)then begin Keys[N]:=I;KeyNames[N]:='Ctrl+Alt+Shift+F'+IntToStr(I-VK_F1+1);Inc(N);if N=3 then Break;end;
-   Check(N=3,'three unused test chords are available without touching configured F1/F2/F3');
-   Config:=LoadToolsConfig;Config.ScreenshotKey:=KeyNames[0];Config.RecordKey:=KeyNames[1];Config.LiveKey:=KeyNames[2];Config.ScreenshotDir:=Base+'\shots';Config.RecordDir:=Base+'\recordings';SaveToolsConfig(Config);
+   N:=0;for I:=VK_F13 to VK_F24 do if Available(I)then begin Keys[N]:=I;KeyNames[N]:='Ctrl+Alt+Shift+F'+IntToStr(I-VK_F1+1);Inc(N);if N=6 then Break;end;
+   Check(N=6,'six unused test chords are available without touching configured F1/F2/F3');
+   Config:=LoadToolsConfig;Config.ScreenshotKey:=KeyNames[0];Config.RecordKey:=KeyNames[1];Config.LiveKey:=KeyNames[2];Config.RecordStopKey:=KeyNames[3];Config.RecordPauseKey:=KeyNames[4];Config.LiveStopKey:=KeyNames[5];Config.ScreenshotDir:=Base+'\shots';Config.RecordDir:=Base+'\recordings';SaveToolsConfig(Config);
    Tools:=TDesktopTools.Create(Owner,nil);Check(Tools.RegisterKeys='','the configured test hotkeys register successfully');CheckAll(False,'initial registration owns the real OS hotkey');
    Settings:=TSettingsFixture.CreateSettings(nil,LoadConfig);Driver.Tools:=Tools;Driver.Settings:=Settings;
    Settings.OnHotkeyEditingChanged:=@Driver.Editing;Settings.OnPageChanged:=@Driver.Page;
    for I:=0 to 9 do begin Settings.SelectToolPage(I);CheckAll(False,'ordinary workspace page '+IntToStr(I)+' keeps hotkeys registered');end;
    Found:=0;
    for I:=0 to Settings.ComponentCount-1 do if Settings.Components[I]is TEdit then
-    for J:=0 to 2 do if TEdit(Settings.Components[I]).Text=KeyNames[J]then begin Fields[Found]:=TEdit(Settings.Components[I]);Inc(Found);Break;end;
-   Check(Found=6,'local and central hotkey pages share six editable chord fields');
-   for I:=0 to 5 do begin
+    for J:=0 to 5 do if TEdit(Settings.Components[I]).Text=KeyNames[J]then begin Fields[Found]:=TEdit(Settings.Components[I]);Inc(Found);Break;end;
+   Check(Found=12,'local and central hotkey pages share twelve editable chord fields');
+   for I:=0 to 11 do begin
     Check(Assigned(Fields[I].OnEnter)and Assigned(Fields[I].OnExit),'hotkey field has focused-input lifecycle '+IntToStr(I));
     Fields[I].OnEnter(Fields[I]);Check(Settings.EditingHotkey,'entering the hotkey field suspends its host');CheckAll(True,'typing a chord temporarily frees hotkeys');
     Check((Fields[I].Parent is TV16Card)and TV16Card(Fields[I].Parent).Selected,'the existing native input focus border remains intact');

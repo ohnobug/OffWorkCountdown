@@ -51,7 +51,7 @@ procedure ShowScreenshot(Image:TBitmap; Handler:TScreenshotCommand);
 procedure ShowScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean=True);
 procedure EditScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean=True);
 implementation
-uses LMessages, Buttons, Dialogs, Menus, ImageEditor, ImageShadow, PixelInspector, CaptureIcons;
+uses LMessages, Buttons, Dialogs, Menus, ImageEditor, ImageShadow, PixelInspector, CaptureIcons,ActionShortcuts,ImageToolbarPlacement;
 type
   TPinForm = class(TForm)
   private
@@ -78,6 +78,7 @@ type
     procedure SelectTool(Sender:TObject);
     procedure WidthChanged(Sender:TObject);
     procedure BuildMenu;
+    procedure SyncShortcuts;
     procedure PrepareMenu(Sender:TObject);
     procedure RefreshImage;
     procedure ClosePin(Sender:TObject; var Key:Word; Shift:TShiftState);
@@ -85,12 +86,16 @@ type
     procedure Command(Sender:TObject);
     procedure PositionToolbar(Sender:TObject);
     procedure CloseToolbar(Sender:TObject; var AAction:TCloseAction);
+  protected
+    function IsShortCut(var Message:TLMKey):Boolean;override;
   public
     constructor CreatePin(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;Editing:Boolean=False;ShowNow:Boolean=True);
     destructor Destroy; override;
   end;
 function NativeAlphaBlend(DC:HDC; X,Y,W,H:Integer; SrcDC:HDC; SX,SY,SW,SH:Integer;
   Blend:BLENDFUNCTION):BOOL; stdcall; external 'msimg32.dll' name 'AlphaBlend';
+function InspectorKeyDown(Key:Word):Boolean;
+begin Result:=GetAsyncKeyState(Key)<0;end;
 function DesktopBounds: TRect;
 begin
   Result.Left := GetSystemMetrics(SM_XVIRTUALSCREEN);
@@ -128,6 +133,7 @@ var B:TButton; I:Integer;
 const Captions:array[0..4] of string=('复制','保存','识别文字','贴到屏幕','取消');
 begin
   inherited CreateNew(nil);
+  PopupMode:=pmExplicit;PopupParent:=nil;
   FMode := Mode; FAction := caNone;
   if Source=nil then begin FBounds:=DesktopBounds;FDesktop:=CaptureRectangle(FBounds);end
   else begin FBounds:=Types.Rect(0,0,Source.Width,Source.Height);FDesktop:=TBitmap.Create;FDesktop.Assign(Source);end;
@@ -259,9 +265,9 @@ begin
   GetCursorPos(P); HintRect:=WorkAreaAt(P);
   OffsetRect(HintRect,-FBounds.Left,-FBounds.Top);
   case FMode of
-    smScreenshot:S:='拖动框选 · 松开后编辑 · 双击复制 · Ctrl+T 贴到屏幕 · Esc 取消';
-    smRecording:S:='拖动框选录屏区域，松开后调整区域框 · Esc 取消';
-    smLive:S:='拖动框选直播区域，松开后调整区域框 · Esc 取消';
+    smScreenshot:S:='拖动框选 · 松开后编辑 · 双击复制 · '+EditorShortcutCaption(eaPin)+' 贴到屏幕 · '+EditorShortcutCaption(eaCancel)+' 取消';
+    smRecording:S:='拖动框选录屏区域，松开后调整区域框 · '+EditorShortcutCaption(eaCancel)+' 取消';
+    smLive:S:='拖动框选直播区域，松开后调整区域框 · '+EditorShortcutCaption(eaCancel)+' 取消';
   end;
   if (FMode=smLive) and FSelected and not FStartLive.Visible then S:='请框选至少 100 × 44 的区域，再点击选框内的“开始推流”';
   Canvas.Brush.Color:=$00251B11; Canvas.Font.Color:=clWhite;
@@ -272,8 +278,8 @@ procedure TScreenSelector.PollInspector(Sender:TObject);
 var InspectNow,ShiftNow,CopyNow,NeedsPaint:Boolean; P:TPoint;
 begin
   if FMode<>smScreenshot then Exit;
-  InspectNow:=GetAsyncKeyState(VK_MENU)<0; ShiftNow:=GetAsyncKeyState(VK_SHIFT)<0;
-  CopyNow:=GetAsyncKeyState(Ord('C'))<0; GetCursorPos(P);
+  InspectNow:=EditorInspectorHeld(@InspectorKeyDown);ShiftNow:=EditorInspectorSubkeyDown(eaColorFormat,@InspectorKeyDown);
+  CopyNow:=EditorInspectorSubkeyDown(eaColorCopy,@InspectorKeyDown);GetCursorPos(P);
   Dec(P.X,FBounds.Left); Dec(P.Y,FBounds.Top);
   P.X:=EnsureRange(P.X,0,FDesktop.Width-1); P.Y:=EnsureRange(P.Y,0,FDesktop.Height-1);
   NeedsPaint:=(InspectNow<>FInspect)or(P.X<>FPointer.X)or(P.Y<>FPointer.Y);
@@ -284,7 +290,7 @@ begin
   if NeedsPaint then Invalidate;
 end;
 procedure TScreenSelector.PaintInspector;
-var R,Area,Source,Target:TRect; P:TPoint; Sample:TBitmap; C:TColor; X,Y:Integer;
+var R,Area,Source,Target:TRect; P:TPoint; Sample:TBitmap; C:TColor; X,Y:Integer;KeyHint:string;Style:TTextStyle;
 begin
   Canvas.Pen.Width:=1; Canvas.Pen.Color:=$00E9D9B9;
   Canvas.Line(0,FPointer.Y,ClientWidth,FPointer.Y); Canvas.Line(FPointer.X,0,FPointer.X,ClientHeight);
@@ -308,17 +314,19 @@ begin
   Canvas.FillRect(R.Left+12,R.Top+207,R.Left+25,R.Top+220); Canvas.Brush.Color:=$00251B11;
   Canvas.TextOut(R.Left+32,R.Top+203,PixelColorText(C,FHex));
   Canvas.Font.Size:=8; Canvas.Font.Color:=$00B9ACA0;
-  Canvas.TextOut(R.Left+12,R.Top+229,'C 复制颜色 · Shift 切换 RGB/HEX'); Canvas.Font.Size:=10;
+  KeyHint:=EditorShortcutCaption(eaColorCopy)+' 复制 · '+EditorShortcutCaption(eaColorFormat)+' 切换';
+  Source:=Types.Rect(R.Left+12,R.Top+228,R.Right-8,R.Bottom-3);Style:=Canvas.TextStyle;Style.SingleLine:=True;Style.EndEllipsis:=True;Style.Clipping:=True;
+  Canvas.TextRect(Source,Source.Left,Source.Top,KeyHint,Style);Canvas.Font.Size:=10;
 end;
 procedure TScreenSelector.KeyPressed(Sender:TObject; var Key:Word; Shift:TShiftState);
 begin
-  if Key=VK_ESCAPE then begin ModalResult:=mrCancel; Exit; end;
+  if EditorShortcutMatches(eaCancel,Key,Shift)then begin ModalResult:=mrCancel;Key:=0;Exit;end;
   if not FSelected then Exit;
   if FMode=smLive then Exit;
-  if (Key=VK_RETURN) or ((Key=Ord('C')) and (ssCtrl in Shift)) then FAction:=caCopy
-  else if (Key=Ord('S')) and (ssCtrl in Shift) then FAction:=caSave
-  else if Key=Ord('O') then FAction:=caOcr
-  else if(Key=Ord('T'))and(ssCtrl in Shift)then FAction:=caPin
+  if EditorShortcutMatches(eaConfirm,Key,Shift)or EditorShortcutMatches(eaCopy,Key,Shift)then FAction:=caCopy
+  else if EditorShortcutMatches(eaSave,Key,Shift)then FAction:=caSave
+  else if EditorShortcutMatches(eaOCR,Key,Shift)then FAction:=caOcr
+  else if EditorShortcutMatches(eaPin,Key,Shift)then FAction:=caPin
   else Exit;
   ModalResult:=mrOK; Key:=0;
 end;
