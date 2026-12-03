@@ -1,0 +1,451 @@
+Unit RecordOverlay;
+{$mode objfpc}{$H+}{$codepage utf8}
+
+Interface
+
+Uses Classes,SysUtils,Math,Types,Windows,Forms,Controls,Graphics,Buttons,StdCtrls,ComCtrls,Contnrs,Dialogs,CaptureIcons;
+
+Type
+  TDrawCommand = Class
+    Mode,Width: Integer;
+    Color: TColor;
+    Text: string;
+    Points: array Of TPoint;
+  End;
+  TRecordOverlay = Class(TForm)
+    Private
+      FCommands: TObjectList;
+      FCurrent: TDrawCommand;
+      FMode,FWidth,FNumber: Integer;
+      FColor: TColor;
+      FTools: TForm;
+      FRange: TTrackBar;
+      FToolDPI: Integer;
+      FLastPixels: array Of DWORD;
+      Procedure Command(Sender:TObject);
+      Procedure WidthChanged(Sender:TObject);
+      Procedure DownAt(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
+      Procedure MoveAt(Sender:TObject;Shift:TShiftState;X,Y:Integer);
+      Procedure UpAt(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
+      Procedure Render;
+    Public
+      constructor CreateOverlay;
+      destructor Destroy;
+      override;
+      Procedure Place(Const Region:TRect;BarY:Integer);
+      Procedure Toggle;
+      Procedure HideTools;
+      Function PixelAt(X,Y:Integer): DWORD;
+      property Tools: TForm read FTools;
+  End;
+
+Implementation
+
+Uses V16Storage,fpjson,MultiMon;
+
+Type TPixel = packed Record
+  B,G,R,A: Byte;
+End;
+PPixels = ^TPixels;
+TPixels = array[0..$7FFFFFF] Of TPixel;
+Function UpdateLayer(W:HWND;Dst:HDC;P:PPoint;Size:PSize;Src:HDC;SP:PPoint;Key:COLORREF;Blend:PBlendFunction;Flags:DWORD)
+: BOOL;
+stdcall;
+external 'user32.dll' name 'UpdateLayeredWindow';
+Function GetMonitorDPI(M:HMONITOR;Kind:Integer;out X,Y:UINT): HRESULT;
+stdcall;
+external 'shcore.dll' name 'GetDpiForMonitor';
+constructor TRecordOverlay.CreateOverlay;
+
+Const Icons: array[0..12] Of Integer = (29,4,5,26,3,1,2,27,7,8,28,9,24);
+  Hints: array[0..12] Of string = ('选择 / 操作桌面','画笔','荧光笔','直线','箭头','矩形','椭圆',
+                                   '编号','文字','橡皮','清空','撤销','关闭绘图');
+  Colors: array[0..8] Of TColor = ($4444ef,$0b9ef5,$15ccfa,$5ec522,$eed322,$f6823b,$d84e1d,$ea3393,$f979e8);
+
+Var I: Integer;
+  B: TCaptureIconButton;
+  O: TJSONObject;
+Begin
+  inherited CreateNew(Nil);
+  BorderStyle := bsNone;
+  ShowInTaskbar := stNever;
+  Position := poDesigned;
+  Scaled := False;
+  FormStyle := fsStayOnTop;
+  FCommands := TObjectList.Create(True);
+  FWidth := 3;
+  FMode := 1;
+  FNumber := 1;
+  FColor := Colors[0];
+  FToolDPI := 96;
+  O := LoadState('draw-tools');
+  Try
+    FWidth := EnsureRange(O.Get('width',3),1,15);
+    FColor := O.Get('color',Colors[0]);
+    FMode := EnsureRange(O.Get('mode',1),0,9);
+  Finally
+    O.Free;
+End;
+SetWindowLongPtr(Handle,GWL_EXSTYLE,GetWindowLongPtr(Handle,GWL_EXSTYLE)or WS_EX_LAYERED or WS_EX_TOOLWINDOW);
+OnMouseDown := @DownAt;
+OnMouseMove := @MoveAt;
+OnMouseUp := @UpAt;
+FTools := TForm.CreateNew(Nil);
+FTools.BorderStyle := bsNone;
+FTools.ShowInTaskbar := stNever;
+FTools.Position := poDesigned;
+FTools.Scaled := False;
+FTools.FormStyle := fsStayOnTop;
+FTools.Color := $362c23;
+FTools.ClientWidth := 66;
+FTools.ClientHeight := 302;
+For I:=0 To High(Icons) Do
+  Begin
+    B := TCaptureIconButton.Create(FTools);
+    B.Parent := FTools;
+    B.SetBounds(4+(I Mod 2)*29,4+(I Div 2)*29,27,27);
+    B.Kind := Icons[I];
+    B.BaseColor := $362c23;
+    B.Tag := I;
+    B.Hint := Hints[I];
+    B.ShowHint := True;
+    B.OnClick := @Command;
+    if I<=9 then begin B.GroupIndex:=1;B.Down:=I=FMode;end;
+  End;
+For I:=0 To 8 Do
+  Begin
+    B := TCaptureIconButton.Create(FTools);
+    B.Parent := FTools;
+    B.SetBounds(5+(I Mod 3)*19,211+(I Div 3)*19,16,16);
+    B.Kind := 11;
+    B.BaseColor := $362c23;
+    B.Font.Color := Colors[I];
+    B.Tag := 100+I;
+    B.Hint := IntToHex(Colors[I],6);
+    B.OnClick := @Command;
+    B.GroupIndex:=2;B.Down:=Colors[I]=FColor;
+  End;
+FRange := TTrackBar.Create(FTools);
+FRange.Parent := FTools;
+FRange.SetBounds(2,270,62,28);
+FRange.Min := 1;
+FRange.Max := 15;
+FRange.Position := FWidth;
+FRange.ShowSelRange := False;
+FRange.OnChange := @WidthChanged;
+End;
+destructor TRecordOverlay.Destroy;
+
+Var O: TJSONObject;
+Begin
+  O := TJSONObject.Create;
+  Try
+    O.Add('width',FWidth);
+    O.Add('color',FColor);
+    O.Add('mode',FMode);
+    try SaveState('draw-tools',O);except on Exception do ;end;
+  Finally
+    O.Free;
+End;
+FTools.Free;
+FCommands.Free;
+inherited;
+End;
+Procedure TRecordOverlay.Place(Const Region:TRect;BarY:Integer);
+
+Var R: TRect;
+  X,ToolW,ToolH: Integer;
+  DX,DY: UINT;
+  M: HMONITOR;
+Begin
+  If (Width<>Region.Right-Region.Left)Or(Height<>Region.Bottom-Region.Top)Then FCommands.Clear;
+  SetBounds(Region.Left,Region.Top,Region.Right-Region.Left,Region.Bottom-Region.Top);
+  R := Screen.MonitorFromRect(Region).WorkareaRect;
+  M := MonitorFromRect(@Region,MONITOR_DEFAULTTONEAREST);
+  DX := 96;
+  DY := 96;
+  GetMonitorDPI(M,0,DX,DY);
+  If FToolDPI<>Integer(DX)Then
+    Begin
+      FTools.AutoAdjustLayout(lapAutoAdjustForDPI,FToolDPI,DX,1,1);
+      FToolDPI := DX;
+    End;
+  ToolW := MulDiv(66,FToolDPI,96);
+  ToolH := MulDiv(302,FToolDPI,96);
+  X := Region.Right+MulDiv(5,FToolDPI,96);
+  If X+ToolW>R.Right Then X := Max(R.Left,Region.Left-ToolW-MulDiv(5,FToolDPI,96));
+  FTools.SetBounds(X,EnsureRange(BarY,R.Top,Max(R.Top,R.Bottom-ToolH)),ToolW,ToolH);
+  Render;
+End;
+Procedure TRecordOverlay.Toggle;
+Begin
+  If FTools.Visible Then HideTools
+  Else
+    Begin
+      If FMode>0 Then SetWindowLongPtr(Handle,GWL_EXSTYLE,GetWindowLongPtr(Handle,GWL_EXSTYLE)and not WS_EX_TRANSPARENT)
+      ;
+      FTools.Show;
+      Show;
+      Render;
+      FTools.BringToFront;
+    End;
+End;
+Procedure TRecordOverlay.HideTools;
+Begin
+  FTools.Hide;
+  SetWindowLongPtr(Handle,GWL_EXSTYLE,GetWindowLongPtr(Handle,GWL_EXSTYLE)or WS_EX_TRANSPARENT);
+  Render;
+End;
+Procedure TRecordOverlay.WidthChanged(Sender:TObject);
+Begin
+  FWidth := FRange.Position;
+End;
+Function TRecordOverlay.PixelAt(X,Y:Integer): DWORD;
+Begin
+  If (X<0)Or(Y<0)Or(X>=Width)Or(Y>=Height)Or(Length(FLastPixels)<>Width*Height)Then Exit(0);
+  Result := FLastPixels[Y*Width+X];
+End;
+Procedure TRecordOverlay.Command(Sender:TObject);
+
+Const Colors: array[0..8] Of TColor = ($4444ef,$0b9ef5,$15ccfa,$5ec522,$eed322,$f6823b,$d84e1d,$ea3393,$f979e8);
+
+Var I: Integer;
+  C: TDrawCommand;
+Begin
+  I := TComponent(Sender).Tag;
+  If I>=100 Then
+    Begin
+      FColor := Colors[I-100];
+      Exit;
+    End;
+  Case I Of
+    0..9:
+          Begin
+            FMode := I;
+            If I=0 Then SetWindowLongPtr(Handle,GWL_EXSTYLE,GetWindowLongPtr(Handle,GWL_EXSTYLE)or WS_EX_TRANSPARENT)
+            Else SetWindowLongPtr(Handle,GWL_EXSTYLE,GetWindowLongPtr(Handle,GWL_EXSTYLE)and not WS_EX_TRANSPARENT);
+            Render;
+          End;
+    10:
+        Begin
+          C := TDrawCommand.Create;
+          C.Mode := 10;
+          FCommands.Add(C);
+          Render;
+        End;
+    11:
+        Begin
+          If FCommands.Count>0 Then FCommands.Delete(FCommands.Count-1);
+          FCurrent := Nil;
+          Render;
+        End;
+    12: HideTools;
+  End;
+End;
+Procedure TRecordOverlay.DownAt(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
+
+Var S: string;
+Begin
+  If (Button<>mbLeft)Or(FMode=0)Then Exit;
+  S := '';
+  If FMode=8 Then If Not InputQuery('文字标注','文字',S)Or(S='')Then Exit;
+  FCurrent := TDrawCommand.Create;
+  FCurrent.Mode := FMode;
+  FCurrent.Width := FWidth;
+  FCurrent.Color := FColor;
+  SetLength(FCurrent.Points,2);
+  FCurrent.Points[0] := Types.Point(X,Y);
+  FCurrent.Points[1] := FCurrent.Points[0];
+  FCurrent.Text := S;
+  If FMode=7 Then
+    Begin
+      FCurrent.Text := IntToStr(FNumber);
+      Inc(FNumber);
+    End;
+  If FCommands.Count>=200 Then FCommands.Delete(0);
+  FCommands.Add(FCurrent);
+  MouseCapture := True;
+  Render;
+End;
+Procedure TRecordOverlay.MoveAt(Sender:TObject;Shift:TShiftState;X,Y:Integer);
+
+Var N: Integer;
+Begin
+  If FCurrent=Nil Then Exit;
+  If FMode In[1,2,9]Then
+    Begin
+      N := Length(FCurrent.Points);
+      If N>=20000 Then Exit;
+      SetLength(FCurrent.Points,N+1);
+      FCurrent.Points[N] := Types.Point(X,Y);
+    End
+  Else FCurrent.Points[1] := Types.Point(X,Y);
+  Render;
+End;
+Procedure TRecordOverlay.UpAt(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
+Begin
+  If FCurrent<>Nil Then MoveAt(Sender,Shift,X,Y);
+  FCurrent := Nil;
+  MouseCapture := False;
+End;
+Procedure TRecordOverlay.Render;
+
+Var BI: TBitmapInfo;
+  MaskDC,DestDC,ScreenDC: HDC;
+  MaskBmp,DestBmp,OldMask,OldDest: HBITMAP;
+  Mask,Dest: PPixels;
+  I,J,K,Row,Column,Alpha,Inv,R,G,B,LineWidth,Margin: Integer;
+  C: TDrawCommand;
+  Pen,OldPen: HPEN;
+  OldBrush: HBRUSH;
+  A,Z,Pt: TPoint;
+  Angle: Double;
+  P: TPoint;
+  Size: TSize;
+  Blend: TBlendFunction;
+  NativeFont,OldFont: HFONT;
+  Bounds: TRect;
+  TextSize: TSize;
+Begin
+  If (Width<1)Or(Height<1)Then Exit;
+  FillChar(BI,SizeOf(BI),0);
+  BI.bmiHeader.biSize := SizeOf(BI.bmiHeader);
+  BI.bmiHeader.biWidth := Width;
+  BI.bmiHeader.biHeight := -Height;
+  BI.bmiHeader.biPlanes := 1;
+  BI.bmiHeader.biBitCount := 32;
+  BI.bmiHeader.biCompression := BI_RGB;
+  ScreenDC := GetDC(0);
+  MaskDC := CreateCompatibleDC(ScreenDC);
+  DestDC := CreateCompatibleDC(ScreenDC);
+  MaskBmp := CreateDIBSection(ScreenDC,BI,DIB_RGB_COLORS,Pointer(Mask),0,0);
+  DestBmp := CreateDIBSection(ScreenDC,BI,DIB_RGB_COLORS,Pointer(Dest),0,0);
+  OldMask := SelectObject(MaskDC,MaskBmp);
+  OldDest := SelectObject(DestDC,DestBmp);
+  Try
+    If (Mask=Nil)Or(Dest=Nil)Then raise Exception.Create('无法分配绘图画布，请缩小录制区域');
+    FillChar(Dest^[0],Width*Height*4,0);
+    If FTools.Visible And(FMode>0)Then For J:=0 To Width*Height-1 Do
+                                         Dest^[J].A := 1;
+    SetBkMode(MaskDC,TRANSPARENT);
+    SetTextColor(MaskDC,$FFFFFF);
+    NativeFont := CreateFontW(-22,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,'Microsoft YaHei UI');
+    OldFont := SelectObject(MaskDC,NativeFont);
+    OldBrush := SelectObject(MaskDC,GetStockObject(NULL_BRUSH));
+    Try
+      For I:=0 To FCommands.Count-1 Do
+        Begin
+          C := TDrawCommand(FCommands[I]);
+          If C.Mode=10 Then
+            Begin
+              FillChar(Dest^[0],Width*Height*4,0);
+              Continue;
+            End;
+          FillChar(Mask^[0],Width*Height*4,0);
+          LineWidth := C.Width;
+          If C.Mode=2 Then LineWidth := LineWidth*4;
+          If C.Mode=9 Then LineWidth := Max(16,LineWidth*5);
+          Pen := CreatePen(PS_SOLID,LineWidth,$FFFFFF);
+          OldPen := SelectObject(MaskDC,Pen);
+          A := C.Points[0];
+          Z := C.Points[High(C.Points)];
+          MoveToEx(MaskDC,A.X,A.Y,Nil);
+          Bounds := Types.Rect(A.X,A.Y,A.X,A.Y);
+          For K:=0 To High(C.Points) Do
+            Begin
+              Bounds.Left := Min(Bounds.Left,C.Points[K].X);
+              Bounds.Top := Min(Bounds.Top,C.Points[K].Y);
+              Bounds.Right := Max(Bounds.Right,C.Points[K].X);
+              Bounds.Bottom := Max(Bounds.Bottom,C.Points[K].Y);
+            End;
+          Margin := Max(LineWidth+3,18);
+          InflateRect(Bounds,Margin,Margin);
+          If C.Mode=8 Then
+            Begin
+              GetTextExtentPoint32W(MaskDC,PWideChar(UTF8Decode(C.Text)),Length(UTF8Decode(C.Text)),TextSize);
+              Bounds.Right := Max(Bounds.Right,A.X+TextSize.cx+2);
+              Bounds.Bottom := Max(Bounds.Bottom,A.Y+TextSize.cy+2);
+            End;
+          Bounds.Left := EnsureRange(Bounds.Left,0,Width);
+          Bounds.Right := EnsureRange(Bounds.Right,0,Width);
+          Bounds.Top := EnsureRange(Bounds.Top,0,Height);
+          Bounds.Bottom := EnsureRange(Bounds.Bottom,0,Height);
+          Case C.Mode Of
+            1,2,9: For J:=1 To High(C.Points) Do
+                     LineTo(MaskDC,C.Points[J].X,C.Points[J].Y);
+            3,4:
+                 Begin
+                   LineTo(MaskDC,Z.X,Z.Y);
+                   If C.Mode=4 Then
+                     Begin
+                       Angle := ArcTan2(Z.Y-A.Y,Z.X-A.X);
+                       For J:=0 To 1 Do
+                         Begin
+                           MoveToEx(MaskDC,Z.X,Z.Y,Nil);
+                           LineTo(MaskDC,Z.X-Round(14*Cos(Angle-0.5+J)),Z.Y-Round(14*Sin(Angle-0.5+J)));
+                         End;
+                     End;
+                 End;
+            5: Windows.Rectangle(MaskDC,Min(A.X,Z.X),Min(A.Y,Z.Y),Max(A.X,Z.X),Max(A.Y,Z.Y));
+            6: Windows.Ellipse(MaskDC,Min(A.X,Z.X),Min(A.Y,Z.Y),Max(A.X,Z.X),Max(A.Y,Z.Y));
+            7:
+               Begin
+                 Windows.Ellipse(MaskDC,A.X-16,A.Y-16,A.X+16,A.Y+16);
+                 TextOutW(MaskDC,A.X-7,A.Y-13,PWideChar(UTF8Decode(C.Text)),Length(UTF8Decode(C.Text)));
+               End;
+            8: TextOutW(MaskDC,A.X,A.Y,PWideChar(UTF8Decode(C.Text)),Length(UTF8Decode(C.Text)));
+          End;
+          GdiFlush;
+          SelectObject(MaskDC,OldPen);
+          DeleteObject(Pen);
+          R := GetRValue(ColorToRGB(C.Color));
+          G := GetGValue(ColorToRGB(C.Color));
+          B := GetBValue(ColorToRGB(C.Color));
+          For Row:=Bounds.Top To Bounds.Bottom-1 Do
+            For Column:=Bounds.Left To Bounds.Right-1 Do
+              Begin
+                J := Row*Width+Column;
+                If Mask^[J].B=0 Then Continue;
+                If C.Mode=9 Then
+                  Begin
+                    FillChar(Dest^[J],4,0);
+                    Continue;
+                  End;
+                Alpha := Mask^[J].B;
+                If C.Mode=2 Then Alpha := Alpha*90 Div 255;
+                Inv := 255-Alpha;
+                Dest^[J].R := (R*Alpha+Dest^[J].R*Inv)Div 255;
+                Dest^[J].G := (G*Alpha+Dest^[J].G*Inv)Div 255;
+                Dest^[J].B := (B*Alpha+Dest^[J].B*Inv)Div 255;
+                Dest^[J].A := Alpha+Dest^[J].A*Inv Div 255;
+              End;
+        End;
+    Finally
+      SelectObject(MaskDC,OldFont);
+      DeleteObject(NativeFont);
+      SelectObject(MaskDC,OldBrush);
+End;
+If FTools.Visible And(FMode>0)Then For J:=0 To Width*Height-1 Do
+                                     If Dest^[J].A=0 Then Dest^[J].A := 1;
+SetLength(FLastPixels,Width*Height);
+Move(Dest^[0],FLastPixels[0],Width*Height*4);
+P := Types.Point(Left,Top);
+Pt := Types.Point(0,0);
+Size.cx := Width;
+Size.cy := Height;
+Blend.BlendOp := AC_SRC_OVER;
+Blend.BlendFlags := 0;
+Blend.SourceConstantAlpha := 255;
+Blend.AlphaFormat := AC_SRC_ALPHA;
+UpdateLayer(Handle,ScreenDC,@P,@Size,DestDC,@Pt,0,@Blend,2);
+Finally
+  SelectObject(MaskDC,OldMask);
+  SelectObject(DestDC,OldDest);
+  DeleteObject(MaskBmp);
+  DeleteObject(DestBmp);
+  DeleteDC(MaskDC);
+  DeleteDC(DestDC);
+  ReleaseDC(0,ScreenDC);
+End;
+End;
+End.

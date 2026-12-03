@@ -19,7 +19,13 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs') -Destination $stageDir -Recurse
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tools') -Destination $stageDir -Recurse
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'web') -Destination $stageDir -Recurse
+    $assetDir = Join-Path $stageDir 'assets'
+    New-Item -ItemType Directory -Path $assetDir -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets\cursors') -Destination $assetDir -Recurse
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets\clocks.json') -Destination $assetDir
     if (!$Lite) {
+    $runtimeDestination = Join-Path $stageDir 'runtime'
+    New-Item -ItemType Directory -Path $runtimeDestination -Force | Out-Null
     $liveDestination = Join-Path $stageDir 'runtime\live'
     New-Item -ItemType Directory -Path $liveDestination -Force | Out-Null
     foreach ($liveFile in @('lighttpd.exe','lighttpd-LICENSE.txt','mediamtx.exe','MediaMTX-LICENSE.txt')) {
@@ -30,9 +36,13 @@ try {
         New-Item -ItemType Directory -Path (Join-Path $stageDir 'runtime') -Force | Out-Null
         Copy-Item -LiteralPath $pythonRuntime -Destination (Join-Path $stageDir 'runtime\python') -Recurse
     }
-    } else { Set-Content -LiteralPath (Join-Path $stageDir 'portable.ini') -Value '[Portable]' -Encoding ascii }
+    }
+    Set-Content -LiteralPath (Join-Path $stageDir 'portable.ini') -Value '[Portable]' -Encoding ascii
     $exeHash = (Get-FileHash -LiteralPath (Join-Path $stageDir $binaryName) -Algorithm SHA256).Hash.ToLowerInvariant()
-    Set-Content -LiteralPath (Join-Path $stageDir 'SHA256SUMS.txt') -Value ($exeHash + '  ' + $binaryName) -Encoding ascii
+    $dllHash = (Get-FileHash -LiteralPath (Join-Path $stageDir 'DesktopLive.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
+    Set-Content -LiteralPath (Join-Path $stageDir 'SHA256SUMS.txt') -Value @(
+        ($exeHash + '  ' + $binaryName), ($dllHash + '  DesktopLive.dll')
+    ) -Encoding ascii
     $flavor = if ($Lite) { '-portable-lite-windows-x64.zip' } else { '-windows-x64.zip' }
     $zipName = $projectName + '-v' + $Version + $flavor
     $zipPath = Join-Path $releaseDir $zipName
@@ -41,7 +51,7 @@ try {
     $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
     $checksumName = if ($Lite) { 'SHA256SUMS-lite.txt' } else { 'SHA256SUMS.txt' }
     Set-Content -LiteralPath (Join-Path $releaseDir $checksumName) -Value @(
-        ($exeHash + '  ' + $binaryName), ($zipHash + '  ' + $zipName)
+        ($exeHash + '  ' + $binaryName), ($dllHash + '  DesktopLive.dll'), ($zipHash + '  ' + $zipName)
     ) -Encoding ascii
     Write-Output ('Release files: ' + $releaseDir)
 } finally { Pop-Location }

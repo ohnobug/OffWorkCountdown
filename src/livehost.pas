@@ -7,7 +7,7 @@ procedure Live_Stop; stdcall;
 function Live_Poll:LongInt; stdcall;
 function Live_GetInfo(Buffer:PWideChar; Capacity:LongWord):LongWord; stdcall;
 implementation
-uses Classes, SysUtils, Process, fpjson, jsonparser, fphttpclient, SyncObjs, Winsock;
+uses Classes, SysUtils, Process, fpjson, jsonparser, fphttpclient, SyncObjs, Winsock, NativeLivePublisher, Types;
 type
   PPInAddr=^PInAddr;
   TBasicLimits=record
@@ -19,6 +19,7 @@ type
   private
     FJob:THandle;
     FProcesses:array[0..2]of TProcess;
+    FPublisher:TNativeLivePublisher;
     FLogs:array[0..2]of string;
     FRoot,FSession,FToken,FPublishSecret,FError:string;
     FState,FPort,FRTSPPort,FReadPort,FAPIPort,FUDPPort,FTCPPort,FViewers:Integer;
@@ -65,6 +66,37 @@ begin
 end;
 function Slash(const Path:string):string;
 begin Result:=StringReplace(Path,'\','/',[rfReplaceAll]); end;
+function NormalizeUnicodeEscapes(const S:string):string;
+// FPC 3.2's precompiled JSON scanner can convert escaped Unicode through the
+// host ANSI codepage. Emit non-ASCII escapes as UTF-8 bytes before parsing.
+// ASCII escapes remain escaped, so quotes/backslashes cannot alter JSON syntax.
+var I,U,L:Integer;Quoted:Boolean;
+  procedure AddCodepoint(C:Integer);
+  begin
+    if C<$800 then Result:=Result+Chr($C0 or(C shr 6))+Chr($80 or(C and $3F))
+    else if C<$10000 then Result:=Result+Chr($E0 or(C shr 12))+Chr($80 or((C shr 6)and $3F))+Chr($80 or(C and $3F))
+    else Result:=Result+Chr($F0 or(C shr 18))+Chr($80 or((C shr 12)and $3F))+Chr($80 or((C shr 6)and $3F))+Chr($80 or(C and $3F));
+  end;
+begin
+  Result:='';I:=1;Quoted:=False;
+  while I<=Length(S)do begin
+    if S[I]='"'then begin Quoted:=not Quoted;Result:=Result+S[I];Inc(I);Continue;end;
+    if Quoted and(S[I]='\')and(I<Length(S))then begin
+      if(S[I+1]='u')and(I+5<=Length(S))and TryStrToInt('$'+Copy(S,I+2,4),U)then begin
+        if U>=$80 then begin
+          if(U>=$D800)and(U<=$DBFF)then begin
+            if(I+11>Length(S))or(Copy(S,I+6,2)<>'\u')or not TryStrToInt('$'+Copy(S,I+8,4),L)or(L<$DC00)or(L>$DFFF)then raise Exception.Create('Invalid Unicode path escape');
+            U:=$10000+((U-$D800)shl 10)+(L-$DC00);Inc(I,6);
+          end else if(U>=$DC00)and(U<=$DFFF)then raise Exception.Create('Invalid Unicode path escape');
+          AddCodepoint(U);Inc(I,6);Continue;
+        end;
+        Result:=Result+Copy(S,I,6);Inc(I,6);Continue;
+      end;
+      Result:=Result+Copy(S,I,2);Inc(I,2);Continue;
+    end;
+    Result:=Result+S[I];Inc(I);
+  end;
+end;
 procedure SaveText(const Path,Text:string);
 var S:TStringList;
 begin S:=TStringList.Create; try S.Text:=Text; S.SaveToFile(Path); finally S.Free; end; end;
@@ -75,6 +107,7 @@ begin Stop; FURLs.Free; inherited Destroy; end;
 procedure TLiveHost.Stop;
 var I:Integer;
 begin
+  if FPublisher<>nil then begin FPublisher.Cancel;FPublisher.WaitFor;FreeAndNil(FPublisher);end;
   if FJob<>0 then begin CloseHandle(FJob); FJob:=0; end;
   for I:=0 to 2 do
   begin
@@ -150,7 +183,7 @@ var Data:TJSONData; O:TJSONObject; Limits:TJobLimits; Args:TStringList;
 begin
   Stop; FError:=''; FPublishSecret:=''; Result:=False;
   try
-    Data:=GetJSON(Config);
+    Data:=GetJSON(NormalizeUnicodeEscapes(Config));
     try
       O:=TJSONObject(Data); FRoot:=O.Get('root',''); FSession:=O.Get('session','');
       FX:=O.Get('left',0); FY:=O.Get('top',0); FW:=O.Get('width',0); FH:=O.Get('height',0);
@@ -172,8 +205,11 @@ begin
     CreateConfigs;
     Args:=TStringList.Create;
     try
-      Args.Add(FSession+'\mediamtx.yml'); Launch(0,FRoot+'\runtime\live\mediamtx.exe',Args);
-      Args.Clear; Args.Add('-D'); Args.Add('-f'); Args.Add(FSession+'\lighttpd.conf');
+      Args.Add('mediamtx.yml'); Launch(0,FRoot+'\runtime\live\mediamtx.exe',Args);
+      // The native service C runtime may build narrow argv using the Windows
+      // ANSI codepage before selecting UTF-8. Configuration paths are relative
+      // to the Unicode working directory, so no filename crosses that boundary.
+      Args.Clear; Args.Add('-D'); Args.Add('-f'); Args.Add('lighttpd.conf');
       Launch(1,FRoot+'\runtime\live\lighttpd.exe',Args);
     finally Args.Free; end;
     FillChar(Name,SizeOf(Name),0);
@@ -209,36 +245,22 @@ begin
   finally C.Free; end;
 end;
 procedure TLiveHost.StartPublisher;
-var Args:TStringList; CRF:Integer;
-  procedure Arg(const S:string); begin Args.Add(S); end;
 begin
-  Args:=TStringList.Create;
-  try
-    Arg('-hide_banner'); Arg('-loglevel'); Arg('warning'); Arg('-f'); Arg('gdigrab');
-    Arg('-framerate'); Arg(IntToStr(FFPS)); Arg('-draw_mouse'); Arg('1');
-    Arg('-offset_x'); Arg(IntToStr(FX)); Arg('-offset_y'); Arg(IntToStr(FY));
-    Arg('-video_size'); Arg(Format('%dx%d',[FW,FH])); Arg('-i'); Arg('desktop'); Arg('-an');
-    Arg('-vf'); Arg('pad=ceil(iw/2)*2:ceil(ih/2)*2'); Arg('-c:v'); Arg('libx264');
-    Arg('-profile:v'); Arg('baseline'); Arg('-pix_fmt'); Arg('yuv420p');
-    Arg('-preset'); Arg('ultrafast'); Arg('-tune'); Arg('zerolatency'); Arg('-bf'); Arg('0');
-    Arg('-g'); Arg(IntToStr(FFPS*2)); CRF:=40-FQuality div 3; Arg('-crf'); Arg(IntToStr(CRF));
-    Arg('-f'); Arg('rtsp'); Arg('-rtsp_transport'); Arg('tcp');
-    Arg('rtsp://publisher:'+FPublishSecret+'@127.0.0.1:'+IntToStr(FRTSPPort)+'/'+FToken);
-    Launch(2,FRoot+'\runtime\ffmpeg.exe',Args);
-  finally Args.Free; end;
+  FPublisher:=TNativeLivePublisher.Create(Types.Rect(FX,FY,FX+FW,FY+FH),FFPS,FQuality,FRTSPPort,FToken,FPublishSecret);FPublisher.Start;
 end;
 function TLiveHost.Poll:Integer;
 var I:Integer; Body:string; Data:TJSONData; O:TJSONObject;
 begin
   Result:=FState; if FState<=0 then Exit;
   Drain;
+  if(FPublisher<>nil)and(FPublisher.ErrorText<>'')then begin Fail('Windows 原生直播编码失败：'+FPublisher.ErrorText);Exit(FState);end;
   for I:=0 to 2 do if Assigned(FProcesses[I]) and not FProcesses[I].Running then
   begin Fail('Live component exited ('+IntToStr(I)+'): '+FLogs[I]); Exit(FState); end;
   if GetTickCount64<FNextProbe then Exit;
   FNextProbe:=GetTickCount64+500;
   if FState=1 then
   begin
-    if (not Assigned(FProcesses[2])) and ReadHTTP('http://127.0.0.1:'+IntToStr(FPort)+'/'+FToken+'/',Body)
+    if (FPublisher=nil) and ReadHTTP('http://127.0.0.1:'+IntToStr(FPort)+'/'+FToken+'/',Body)
       and (Pos('MediaMTXWebRTCReader',Body)>0) then
     begin
       try StartPublisher; except on E:Exception do begin Fail(E.Message); Exit(FState); end; end;
@@ -263,6 +285,7 @@ begin
   try
     O.Add('state',FState); O.Add('error',FError); O.Add('viewers',FViewers); O.Add('maxViewers',FMaxViewers);
     O.Add('port',FPort); O.Add('mediaUDPPort',FUDPPort); O.Add('mediaTCPPort',FTCPPort);
+    O.Add('encoder','Windows Media Foundation');
     for I:=0 to FURLs.Count-1 do A.Add(FURLs[I]); O.Add('urls',A);
     for I:=0 to 2 do if Assigned(FProcesses[I]) then P.Add(FProcesses[I].ProcessID); O.Add('processes',P);
     Result:=O.AsJSON;
@@ -298,6 +321,11 @@ begin
   finally Guard.Release; end;
 end;
 initialization
+  // This DLL owns a separate FPC RTL from the LCL executable. Its JSON ABI
+  // carries UTF-8 paths; configure both Win32 conversions before file/process IO.
+  DefaultSystemCodePage:=CP_UTF8;
+  SetMultiByteConversionCodePage(CP_UTF8);
+  SetMultiByteRTLFileSystemCodePage(CP_UTF8);
   Guard:=TCriticalSection.Create; Host:=TLiveHost.Create;
 finalization
   Host.Free; Guard.Free;

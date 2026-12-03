@@ -352,47 +352,17 @@ begin
   if FBoot then
   begin
     FBoot := False;
-    FTimer.Interval := 33;
+    FTimer.Interval := 100;
     HotkeyError:=FTools.RegisterKeys;
     if HotkeyError<>'' then TrayMessage(HotkeyError);
-    Show;
-    ApplyRegion;
-    if FConfig.Docked then
-    begin
-      if not AttachToDesktop then
-      begin
-        BeginEdit(nil);
-        TrayMessage('桌面层暂不可用，已切换为可拖拽模式。可稍后再次保存。');
-      end;
-    end
-    else
-    begin
-      BeginEdit(nil);
-      if not FConfig.HasPosition then OpenSettings(nil);
-    end;
+    Hide;
     if FindCmdLineSwitch('library') then FTools.ShowLibrary(nil);
   end;
   FTools.Poll;
   if FPendingQuit and not FTools.BusySaving then begin QuitApp(nil); Exit; end;
-  RefreshClock;
   if (FRequestEvent <> 0) and
      (WaitForSingleObject(FRequestEvent, 0) = WAIT_OBJECT_0) and not FSettingsOpen then
     OpenSettings(nil);
-  if (GetTickCount64 >= FNextHealthCheck) and not FEditing and not FSettingsOpen then
-  begin
-    FNextHealthCheck := GetTickCount64 + 5000;
-    if not IsWindow(FHost) or not IsWindow(Handle) or
-       (GetParent(Handle) <> FHost) then
-    begin
-      if not IsWindow(Handle) then begin RecreateWnd(Self); FTools.Reload; end;
-      if not AttachToDesktop then
-      begin
-        BeginEdit(nil);
-        TrayMessage('桌面环境发生变化，暂时恢复为调整模式。请重新保存位置。');
-      end;
-    end;
-    MaintainDesktopOrder(Handle, FHost);
-  end;
 end;
 
 procedure TCountdownForm.WndProc(var Message:TLMessage);
@@ -503,37 +473,7 @@ begin
 end;
 
 procedure TCountdownForm.BeginEdit(Sender: TObject);
-var R: TRect; X, Y: Integer;
-begin
-  if FEditing then
-  begin
-    BringToFront;
-    ShowAdjustPanel(ClientToScreen(Point(CardWidth, 0)));
-    Exit;
-  end;
-  if IsWindow(Handle) then
-  begin
-    GetWindowRect(Handle, R);
-    X := R.Left;
-    Y := R.Top;
-  end
-  else begin X := FConfig.X; Y := FConfig.Y; end;
-  FEditing := True;
-  FEditOpacity := FConfig.OpacityPercent;
-  FOpacitySlider.Position := FEditOpacity;
-  KeepOnScreen(X, Y, CardWidth, CardHeight);
-  FreeAndNil(FComposition);
-  Windows.RemoveProp(Handle, 'OffWorkCountdown.CommittedFrames');
-  FHost := 0;
-  FloatWindow(Handle, X, Y, CardWidth, CardHeight);
-  SetWidgetOpacity(Handle, FEditOpacity);
-  // Synchronize LCL coordinates after changing the native parent.
-  SetBounds(X, Y, CardWidth, CardHeight);
-  ApplyRegion;
-  UpdateButtons;
-  BringToFront;
-  ShowAdjustPanel(ClientToScreen(Point(CardWidth, 0)));
-end;
+begin FTools.ShowClocks(Sender); end;
 
 function TCountdownForm.AttachToDesktop: Boolean;
 begin
@@ -610,22 +550,11 @@ begin
   FAdjustPanel.Hide; FTools.ShowSettings(Sender);
 end;
 procedure TCountdownForm.SettingsApplied(Sender:TObject);
-var X,Y:Integer;
-begin
-  FConfig:=LoadConfig;
-  if FEditing then
-  begin
-    X:=Left; Y:=Top; KeepOnScreen(X,Y,CardWidth,CardHeight);
-    SetBounds(X,Y,CardWidth,CardHeight); ApplyRegion; UpdateButtons;
-  end
-  else if not AttachToDesktop then BeginEdit(nil);
-  FClockTime:=Now; FInfo:=CalculateSchedule(FClockTime,ConfigSchedule(FConfig));
-  RefreshClock; UpdateMenuCaptions(nil);
-end;
+begin FConfig:=LoadConfig; UpdateMenuCaptions(nil); end;
 
 procedure TCountdownForm.TrayMessage(const AText: string);
 begin
-  FTray.BalloonTitle := '下班倒计时';
+  FTray.BalloonTitle := '桌面工具';
   FTray.BalloonHint := AText;
   FTray.BalloonFlags := bfInfo;
   FTray.ShowBalloonHint;

@@ -30,28 +30,13 @@ if ($needOcr) {
 }
 }
 if ($needEncoder) {
-$installedFfmpeg = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
-if ($installedFfmpeg -and !(Test-Path -LiteralPath (Join-Path $runtimeRoot 'ffmpeg.exe'))) {
-    Copy-Item -LiteralPath $installedFfmpeg.Source -Destination (Join-Path $runtimeRoot 'ffmpeg.exe')
-    $ffprobePath = Join-Path (Split-Path -Parent $installedFfmpeg.Source) 'ffprobe.exe'
-    if (Test-Path -LiteralPath $ffprobePath) { Copy-Item -LiteralPath $ffprobePath -Destination (Join-Path $runtimeRoot 'ffprobe.exe') }
-}
-if (!(Test-Path -LiteralPath (Join-Path $runtimeRoot 'ffmpeg.exe'))) {
-    $ffmpegZip = Join-Path $runtimeRoot 'ffmpeg-release-essentials.zip'
-    $ffmpegExtract = Join-Path $runtimeRoot 'ffmpeg-download'
-    Write-Output 'Downloading FFmpeg from the provider linked by ffmpeg.org...'
-    Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile $ffmpegZip
-    $hashResponse = Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256' -UseBasicParsing
-    $publishedHash = if ($hashResponse.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($hashResponse.Content) } else { [string]$hashResponse.Content }
-    $hashMatch = [regex]::Match($publishedHash,'[a-fA-F0-9]{64}')
-    if (!$hashMatch.Success -or (Get-FileHash -LiteralPath $ffmpegZip -Algorithm SHA256).Hash -ne $hashMatch.Value) { throw 'FFmpeg archive checksum failed.' }
-    Expand-Archive -LiteralPath $ffmpegZip -DestinationPath $ffmpegExtract -Force
-    $ffmpegFile = Get-ChildItem -LiteralPath $ffmpegExtract -Filter ffmpeg.exe -Recurse | Select-Object -First 1
-    if (!$ffmpegFile) { throw 'FFmpeg download did not contain the encoder.' }
-    Copy-Item -LiteralPath $ffmpegFile.FullName -Destination (Join-Path $runtimeRoot 'ffmpeg.exe')
-    $ffprobeFile = Join-Path $ffmpegFile.DirectoryName 'ffprobe.exe'
-    if (Test-Path -LiteralPath $ffprobeFile) { Copy-Item -LiteralPath $ffprobeFile -Destination (Join-Path $runtimeRoot 'ffprobe.exe') }
-}
+    $mediaFoundation = Join-Path $env:SystemRoot 'System32\mfreadwrite.dll'
+    if (!(Test-Path -LiteralPath $mediaFoundation)) {
+        Write-Output 'Windows Media Foundation is missing. Add Media Feature Pack under Optional features (Windows N).'
+        Start-Process 'ms-settings:optionalfeatures'
+        throw 'Media Feature Pack must be enabled in Windows before recording or streaming.'
+    }
+    Write-Output 'Recording uses Windows Media Foundation; no external encoder is required.'
 }
 if ($needLive) {
 $liveRoot = Join-Path $runtimeRoot 'live'

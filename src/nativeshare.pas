@@ -1,0 +1,364 @@
+unit NativeShare;
+{$mode objfpc}{$H+}{$codepage utf8}
+interface
+uses Classes,SysUtils,Windows,WinSock,SyncObjs,fpjson,V16Storage;
+const ShareMaxUpload=100*1024*1024;
+type
+  TShareConfig=record Root,Address:string; Port:Integer; Upload,Enabled:Boolean; end;
+  TNativeShare=class;
+  TShareListener=class(TThread)
+  private FOwner:TNativeShare;FGate:TEvent;
+  protected procedure Execute; override;
+  public constructor Create(AOwner:TNativeShare);
+    destructor Destroy;override;
+    procedure Activate;
+  end;
+  TShareClient=class(TThread)
+  private FOwner:TNativeShare; FSocket:TSocket;
+    procedure Serve;
+    function Receive(Buffer:Pointer;Count:Integer;Deadline:QWord):Integer;
+  protected procedure Execute; override;
+  public constructor Create(AOwner:TNativeShare; S:TSocket);
+  end;
+  TNativeShare=class
+  private
+    FConfig:TShareConfig; FSocket:TSocket; FThread:TShareListener;
+    FClients:TThreadList; FToken,FCSRF:string;
+    FUploadGuard:TCriticalSection;
+    FStopping,FWinsock:Boolean; FError:string;
+    procedure JournalUpload(const Path,Root:string;Add:Boolean);
+    procedure RecoverUploads;
+    procedure StopWorkers(KeepSocket:Boolean);
+    procedure SaveConfig(const C:TShareConfig);
+    procedure StartPrepared(const C:TShareConfig;Persist:Boolean);
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure Start(const C:TShareConfig);
+    procedure Stop;
+    function Running:Boolean;
+    function URL:string;
+    procedure Save;
+    procedure Configure(const C:TShareConfig);
+    property Config:TShareConfig read FConfig;
+    property ErrorText:string read FError;
+  end;
+function HTMLSafe(const S:string):string;
+function URLSafe(const S:string):string;
+function SafeSharePath(const Root,Relative:string; out Full:string):Boolean;
+procedure ShareAddresses(List:TStrings);
+implementation
+function FinalPath(h:THandle; Buffer:PWideChar; Size,Flags:DWORD):DWORD; stdcall; external 'kernel32.dll' name 'GetFinalPathNameByHandleW';
+function NativeFileSize(h:THandle; out Size:Int64):BOOL; stdcall; external 'kernel32.dll' name 'GetFileSizeEx';
+procedure ShareAddresses(List:TStrings);
+type PPInAddr=^PInAddr;
+var W:TWSAData;Name:array[0..255]of AnsiChar;Host:PHostEnt;A:PPInAddr;IP:string;
+begin
+  List.Clear;if WSAStartup($202,W)<>0 then Exit;
+  try if gethostname(Name,SizeOf(Name)-1)=0 then begin Host:=gethostbyname(Name);if Host<>nil then begin A:=PPInAddr(Host^.h_addr_list);while A^<>nil do begin IP:=string(inet_ntoa(A^^));if(IP<>'127.0.0.1')and(List.IndexOf(IP)<0)then List.Add(IP);Inc(A);end;end;end;
+  finally WSACleanup;end;List.Add('127.0.0.1');List.Add('0.0.0.0');
+end;
+function HTMLSafe(const S:string):string;
+begin Result:=StringReplace(S,'&','&amp;',[rfReplaceAll]); Result:=StringReplace(Result,'<','&lt;',[rfReplaceAll]); Result:=StringReplace(Result,'>','&gt;',[rfReplaceAll]); Result:=StringReplace(Result,'"','&quot;',[rfReplaceAll]); Result:=StringReplace(Result,'''','&#39;',[rfReplaceAll]); end;
+function URLSafe(const S:string):string;
+var C:Char;
+begin Result:=''; for C in S do if C in ['A'..'Z','a'..'z','0'..'9','-','_','.','~','/'] then Result:=Result+C else Result:=Result+'%'+IntToHex(Ord(C),2); end;
+function DecodeURL(const S:string):string;
+var I,N:Integer;
+begin Result:=''; I:=1; while I<=Length(S) do begin if S[I]='%' then begin if (I+2>Length(S))or not TryStrToInt('$'+Copy(S,I+1,2),N) then raise Exception.Create('Bad URL'); Result:=Result+Chr(N); Inc(I,3); end else begin Result:=Result+S[I]; Inc(I); end; end; end;
+function SafeSharePath(const Root,Relative:string; out Full:string):Boolean;
+var Part,Base,R:string; I:Integer; A:DWORD;
+begin
+  Result:=False; Full:='';
+  if (Pos(#0,Relative)>0)or(Pos(':',Relative)>0)or(Pos('\',Relative)>0) then Exit;
+  R:=StringReplace(Relative,'/','\',[rfReplaceAll]);
+  Base:=IncludeTrailingPathDelimiter(ExpandFileName(Root));
+  Full:=ExpandFileName(Base+R);
+  if not SameText(Full,ExcludeTrailingPathDelimiter(Base)) and not SameText(Copy(Full,1,Length(Base)),Base) then Exit;
+  // Reject every reparse component, including a chosen root containing a junction.
+  Part:=''; for I:=1 to Length(Full) do begin Part:=Part+Full[I]; if (Full[I]='\')or(I=Length(Full)) then begin A:=GetFileAttributesW(PWideChar(UTF8Decode(Part))); if (A<>INVALID_FILE_ATTRIBUTES)and((A and FILE_ATTRIBUTE_REPARSE_POINT)<>0) then Exit; end; end;
+  Result:=True;
+end;
+function SendAll(S:TSocket;const Data:RawByteString;Stopping:PBoolean=nil):Boolean;
+var P,N:Integer;Ready:TFDSet;Timeout:TTimeVal;Deadline:QWord;
+begin
+  P:=1;Deadline:=GetTickCount64+5000;
+  while P<=Length(Data)do begin
+    if((Stopping<>nil)and Stopping^)or(GetTickCount64>=Deadline)then Exit(False);
+    FD_ZERO(Ready);FD_SET(S,Ready);Timeout.tv_sec:=0;Timeout.tv_usec:=100000;
+    N:=select(0,nil,@Ready,nil,@Timeout);if N<0 then Exit(False);if N=0 then Continue;
+    N:=WinSock.send(S,Data[P],Length(Data)-P+1,0);
+    if N<=0 then begin if WSAGetLastError=WSAEWOULDBLOCK then Continue;Exit(False);end;
+    Inc(P,N);Deadline:=GetTickCount64+5000;
+  end;Result:=True;
+end;
+procedure Reply(S:TSocket;Code:Integer;const Body,Extra:string;Stopping:PBoolean=nil);
+var Reason:string;Buf:array[0..4095]of Byte;N,Total:Integer;Deadline:QWord;Ready:TFDSet;Timeout:TTimeVal;
+begin
+  case Code of 200:Reason:='OK';201:Reason:='Created';400:Reason:='Bad Request';403:Reason:='Forbidden';404:Reason:='Not Found';405:Reason:='Method Not Allowed';408:Reason:='Request Timeout';409:Reason:='Conflict';413:Reason:='Content Too Large';503:Reason:='Service Unavailable';else Reason:='Server Error';end;
+  if not SendAll(S,Format('HTTP/1.1 %d %s'#13#10,[Code,Reason])+'Connection: close'#13#10+'X-Content-Type-Options: nosniff'#13#10+'Referrer-Policy: no-referrer'#13#10+'Cache-Control: no-store'#13#10+Extra+'Content-Length: '+IntToStr(Length(Body))+#13#10#13#10+Body,Stopping)then Exit;
+  // A response to a rejected PUT must reach the browser before closing an
+  // unread request body; an immediate closesocket would reset the TCP stream.
+  shutdown(S,1);Total:=0;Deadline:=GetTickCount64+1000;
+  repeat
+    if(Stopping<>nil)and Stopping^ then Break;
+    FD_ZERO(Ready);FD_SET(S,Ready);Timeout.tv_sec:=0;Timeout.tv_usec:=200000;
+    if select(0,@Ready,nil,nil,@Timeout)<=0 then Break;
+    N:=recv(S,Buf[0],SizeOf(Buf),0);if N>0 then Inc(Total,N);
+  until(N<=0)or(Total>=1024*1024)or(GetTickCount64>=Deadline);
+end;
+constructor TShareClient.Create(AOwner:TNativeShare; S:TSocket);
+begin inherited Create(True); FreeOnTerminate:=False; FOwner:=AOwner; FSocket:=S; end;
+procedure TShareClient.Execute;
+begin try Serve; except on E:Exception do Reply(FSocket,400,'Invalid request','',@FOwner.FStopping); end; shutdown(FSocket,2); closesocket(FSocket); FSocket:=INVALID_SOCKET; end;
+function TShareClient.Receive(Buffer:Pointer;Count:Integer;Deadline:QWord):Integer;
+var Ready:TFDSet;Timeout:TTimeVal;N:Integer;Idle:QWord;
+begin
+  Idle:=GetTickCount64+5000;
+  while not FOwner.FStopping do begin
+    if(GetTickCount64>=Deadline)or(GetTickCount64>=Idle)then Exit(-1);
+    FD_ZERO(Ready);FD_SET(FSocket,Ready);Timeout.tv_sec:=0;Timeout.tv_usec:=100000;
+    N:=select(0,@Ready,nil,nil,@Timeout);if N<0 then Exit(0);if N=0 then Continue;
+    if FOwner.FStopping then Exit(0);
+    N:=recv(FSocket,Buffer^,Count,0);if(N<0)and(WSAGetLastError=WSAEWOULDBLOCK)then Continue;
+    Exit(N);
+  end;Result:=0;
+end;
+procedure TShareClient.Serve;
+var H,Tail,Line,Method,Target,Rel,Full,Body,Name,Temp,FinalRoot,RealFile:string; Headers:TStringList;
+    Buf:array[0..65535]of Byte; P,N,I:Integer; Size,Left:Int64; F:THandle; SR:TSearchRec;
+    Data:RawByteString; WB:array[0..32767]of WideChar; Written:DWORD;Deadline:QWord;Timeout:Integer;
+  procedure Fail(Code:Integer); begin Reply(FSocket,Code,'请求无法完成','Content-Type: text/plain; charset=utf-8'#13#10,@FOwner.FStopping); end;
+begin
+  H:='';Deadline:=GetTickCount64+3000;Timeout:=1000;setsockopt(FSocket,SOL_SOCKET,SO_RCVTIMEO,@Timeout,SizeOf(Timeout));
+  // Read only headers here. No unauthenticated request body is allocated.
+  repeat
+    if GetTickCount64>=Deadline then begin Fail(408);Exit;end;
+    N:=Receive(@Buf[0],1,Deadline);if N<=0 then begin if N<0 then Fail(408);Exit;end;H:=H+Chr(Buf[0]);
+    if Length(H)>16384 then begin Fail(400); Exit; end;
+  until Copy(H,Length(H)-3,4)=#13#10#13#10;
+  Timeout:=5000;setsockopt(FSocket,SOL_SOCKET,SO_RCVTIMEO,@Timeout,SizeOf(Timeout));
+  Headers:=TStringList.Create;
+  try
+    P:=Pos(#13#10,H); Line:=Copy(H,1,P-1); Delete(H,1,P+1);
+    P:=Pos(' ',Line); Method:=Copy(Line,1,P-1); Delete(Line,1,P); P:=Pos(' ',Line); Target:=Copy(Line,1,P-1);
+    Headers.NameValueSeparator:=':'; Headers.Text:=StringReplace(H,#13,'',[rfReplaceAll]);
+    for I:=0 to Headers.Count-1 do begin P:=Pos(':',Headers[I]); if P>0 then Headers[I]:=LowerCase(Copy(Headers[I],1,P-1))+':'+Trim(Copy(Headers[I],P+1,MaxInt)); end;
+    if Copy(Target,1,Length(FOwner.FToken)+2)<>'/'+FOwner.FToken+'/' then begin Fail(403); Exit; end;
+    Rel:=DecodeURL(Copy(Target,Length(FOwner.FToken)+3,MaxInt));
+    if not SafeSharePath(FOwner.FConfig.Root,Rel,Full) then begin Fail(403); Exit; end;
+    if (Method='PUT') then
+    begin
+      if not FOwner.FConfig.Upload or(Headers.Values['x-csrf-token']<>FOwner.FCSRF)or(Headers.Values['origin']<>'http://'+Headers.Values['host']) then begin Fail(403); Exit; end;
+      Name:=ExtractFileName(Full);
+      if (Name='')or(Name[1]='.')or(Pos('/',Rel)>0)or(Pos('..',Name)>0)or(Pos('?',Name)>0)or(Pos('*',Name)>0)or(Pos('|',Name)>0)or(Pos('"',Name)>0)or(Pos('<',Name)>0)or(Pos('>',Name)>0)or(Name[Length(Name)] in [' ','.']) then begin Fail(400); Exit; end;
+      if not TryStrToInt64(Headers.Values['content-length'],Size)or(Size<0)or(Size>ShareMaxUpload) then begin Fail(413); Exit; end;
+      if Headers.Values['transfer-encoding']<>'' then begin Fail(400); Exit; end;
+      if FileExists(Full)or DirectoryExists(Full) then begin Fail(409); Exit; end;
+      Temp:=IncludeTrailingPathDelimiter(FOwner.FConfig.Root)+'.upload-'+RandomSecret+'.part';
+      FOwner.JournalUpload(Temp,FOwner.FConfig.Root,True);
+      F:=CreateFileW(PWideChar(UTF8Decode(Temp)),GENERIC_WRITE,0,nil,CREATE_NEW,FILE_ATTRIBUTE_TEMPORARY,0);
+      if F=INVALID_HANDLE_VALUE then begin FOwner.JournalUpload(Temp,FOwner.FConfig.Root,False);Fail(500); Exit; end;
+      try
+        Left:=Size;Deadline:=GetTickCount64+300000;
+        while Left>0 do begin if GetTickCount64>=Deadline then begin Fail(408);Exit;end;N:=SizeOf(Buf); if Left<N then N:=Left;N:=Receive(@Buf[0],N,Deadline);if N<=0 then begin if N<0 then Fail(408);Exit;end;if not WriteFile(F,Buf[0],N,Written,nil)or(Written<>DWORD(N))then Exit;Dec(Left,N);end;
+        FlushFileBuffers(F); CloseHandle(F); F:=INVALID_HANDLE_VALUE;
+        // MoveFile refuses to overwrite a concurrent upload's completed file.
+        if not SafeSharePath(FOwner.FConfig.Root,Rel,Full)or not MoveFileW(PWideChar(UTF8Decode(Temp)),PWideChar(UTF8Decode(Full))) then begin Fail(409); Exit; end;
+        Reply(FSocket,201,'已上传','Content-Type: text/plain; charset=utf-8'#13#10,@FOwner.FStopping);
+      finally if F<>INVALID_HANDLE_VALUE then CloseHandle(F); DeleteFileW(PWideChar(UTF8Decode(Temp)));FOwner.JournalUpload(Temp,FOwner.FConfig.Root,False);end;
+      Exit;
+    end;
+    if (Method<>'GET')and(Method<>'HEAD') then begin Fail(405); Exit; end;
+    if DirectoryExists(Full) then
+    begin
+      Body:='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>文件共享</title><style>body{font:15px system-ui;max-width:860px;margin:40px auto;padding:20px;color:#26374b;background:#f3f6fb}a{color:#3975e9}li{padding:12px;background:white;border-bottom:1px solid #eee}button{padding:8px}</style><h1>文件共享</h1><ul>';
+      if Rel<>'' then Body:=Body+'<li><a href="/'+FOwner.FToken+'/">返回根目录</a></li>';
+      if FindFirst(IncludeTrailingPathDelimiter(Full)+'*',faAnyFile,SR)=0 then
+      try repeat if (SR.Name='')or(SR.Name[1]='.')then Continue;
+        Tail:=Rel; if (Tail<>'')and(Tail[Length(Tail)]<>'/')then Tail:=Tail+'/';
+        if not SafeSharePath(FOwner.FConfig.Root,Tail+SR.Name,Temp) then Continue;
+        Body:=Body+'<li><a href="/'+FOwner.FToken+'/'+URLSafe(Tail+SR.Name)+'">'+HTMLSafe(SR.Name)+'</a> &nbsp; '+IntToStr(SR.Size)+' B</li>';
+      until FindNext(SR)<>0; finally SysUtils.FindClose(SR); end;
+      Body:=Body+'</ul>';
+      if FOwner.FConfig.Upload and(Rel='') then Body:=Body+'<style>#drop{border:2px dashed #3975e9;border-radius:12px;padding:36px;text-align:center;background:white}#drop.over{background:#dfe9fc}progress{width:100%}</style><div id="drop">把文件拖到这里上传<br><small>单个文件不超过 100 MB，同名文件不会覆盖</small><p><input type="file" id="f" multiple></p></div><progress id="bar" max="100" value="0"></progress><p id="status"></p><script>const d=document.querySelector(''#drop''),f=document.querySelector(''#f''),s=document.querySelector(''#status''),b=document.querySelector(''#bar'');let busy=false;async function upload(files){if(busy)return;busy=true;for(const file of files){if(file.size>104857600){s.textContent=file.name+''：超过 100 MB'';continue}await new Promise(resolve=>{const x=new XMLHttpRequest();x.open(''PUT'',encodeURIComponent(file.name));x.setRequestHeader(''X-CSRF-Token'','''+FOwner.FCSRF+''');x.upload.onprogress=e=>{if(e.lengthComputable)b.value=e.loaded/e.total*100};x.onload=()=>{s.textContent=file.name+''：''+x.responseText;resolve()};x.onerror=()=>{s.textContent=file.name+''：上传失败，请重试'';resolve()};x.send(file)})}busy=false}f.onchange=()=>upload(f.files);d.ondragover=e=>{e.preventDefault();d.classList.add(''over'')};d.ondragleave=()=>d.classList.remove(''over'');d.ondrop=e=>{e.preventDefault();d.classList.remove(''over'');upload(e.dataTransfer.files)};</script>';
+      Reply(FSocket,200,Body,'Content-Type: text/html; charset=utf-8'#13#10+'Content-Security-Policy: default-src ''none''; script-src ''unsafe-inline''; style-src ''unsafe-inline''; connect-src ''self'''#13#10,@FOwner.FStopping); Exit;
+    end;
+    F:=CreateFileW(PWideChar(UTF8Decode(Full)),GENERIC_READ,FILE_SHARE_READ,nil,OPEN_EXISTING,$00200000 or FILE_FLAG_SEQUENTIAL_SCAN,0);
+    if F=INVALID_HANDLE_VALUE then begin Fail(404); Exit; end;
+    try
+      // Validate the opened handle against the canonical root, closing TOCTOU escapes.
+      P:=FinalPath(F,@WB[0],Length(WB),0); if(P=0)or(P>=Length(WB))then begin Fail(403); Exit; end; RealFile:=UTF8Encode(WideString(PWideChar(@WB[0])));
+      FinalRoot:='\\?\'+IncludeTrailingPathDelimiter(ExpandFileName(FOwner.FConfig.Root));
+      if Copy(FinalRoot,5,2)='\\' then FinalRoot:='\\?\UNC\'+Copy(FinalRoot,7,MaxInt);
+      if not SameText(Copy(RealFile,1,Length(FinalRoot)),FinalRoot) then begin Fail(403); Exit; end;
+      if not NativeFileSize(F,Size) then begin Fail(500); Exit; end;
+      SendAll(FSocket,'HTTP/1.1 200 OK'#13#10+'Connection: close'#13#10+'Content-Type: application/octet-stream'#13#10+'X-Content-Type-Options: nosniff'#13#10+'Content-Disposition: attachment; filename*=UTF-8'''''+URLSafe(ExtractFileName(Full))+#13#10+'Content-Length: '+IntToStr(Size)+#13#10#13#10,@FOwner.FStopping);
+      if Method='HEAD' then Exit;
+      while not FOwner.FStopping and ReadFile(F,Buf[0],SizeOf(Buf),Written,nil)and(Written>0)do begin SetString(Data,PAnsiChar(@Buf[0]),Written);if not SendAll(FSocket,Data,@FOwner.FStopping)then Break;end;
+    finally CloseHandle(F); end;
+  finally Headers.Free; end;
+end;
+constructor TShareListener.Create(AOwner:TNativeShare);
+begin
+  inherited Create(True);FreeOnTerminate:=False;FOwner:=AOwner;
+  FGate:=TEvent.Create(nil,True,False,'');Start;
+end;
+destructor TShareListener.Destroy;
+begin Terminate;if FGate<>nil then FGate.SetEvent;inherited Destroy;FGate.Free;end;
+procedure TShareListener.Activate;
+begin FGate.SetEvent;end;
+procedure TShareListener.Execute;
+var S:TSocket; C:TShareClient; L:TList; I,Blocking:Integer;Reads:TFDSet;Timeout:TTimeVal;
+begin
+  if FGate=nil then Exit;
+  while not Terminated do if FGate.WaitFor(100)=wrSignaled then Break;
+  while not Terminated do begin
+    FD_ZERO(Reads);FD_SET(FOwner.FSocket,Reads);Timeout.tv_sec:=0;Timeout.tv_usec:=100000;
+    if select(0,@Reads,nil,nil,@Timeout)<=0 then Continue;
+    if Terminated then Break;
+    S:=accept(FOwner.FSocket,nil,nil);if S=INVALID_SOCKET then Continue;
+    Blocking:=1;ioctlsocket(S,LongInt(FIONBIO),Blocking);
+    I:=5000; setsockopt(S,SOL_SOCKET,SO_RCVTIMEO,@I,SizeOf(I)); setsockopt(S,SOL_SOCKET,SO_SNDTIMEO,@I,SizeOf(I));
+    L:=FOwner.FClients.LockList;
+    try
+      for I:=L.Count-1 downto 0 do if TShareClient(L[I]).Finished then begin TObject(L[I]).Free; L.Delete(I); end;
+      if L.Count>=8 then begin Reply(S,503,'共享繁忙，请稍后重试','Content-Type: text/plain; charset=utf-8'#13#10,@FOwner.FStopping);closesocket(S);end else begin C:=TShareClient.Create(FOwner,S); L.Add(C); C.Start; end;
+    finally FOwner.FClients.UnlockList; end;
+  end;
+end;
+constructor TNativeShare.Create;
+var O:TJSONObject;
+begin
+  inherited; FSocket:=INVALID_SOCKET; FClients:=TThreadList.Create;FUploadGuard:=TCriticalSection.Create;
+  try RecoverUploads;except on E:Exception do FError:='无法恢复上传记录：'+E.Message;end;
+  O:=LoadState('share'); try FConfig.Root:=ReadPortablePath(O.Get('root','')); FConfig.Address:=O.Get('address','127.0.0.1'); FConfig.Port:=O.Get('port',8080); FConfig.Upload:=O.Get('upload',False); FConfig.Enabled:=O.Get('enabled',False); finally O.Free; end;
+  if FConfig.Enabled then try Start(FConfig); except on E:Exception do FError:=E.Message; end;
+end;
+destructor TNativeShare.Destroy;
+begin Stop; FClients.Free;FUploadGuard.Free;inherited; end;
+procedure TNativeShare.JournalUpload(const Path,Root:string;Add:Boolean);
+var O:TJSONObject;D:TJSONData;A:TJSONArray;I:Integer;
+begin
+  FUploadGuard.Acquire;
+  try O:=LoadState('share-uploads');try D:=O.Find('files');if not(D is TJSONArray)then begin O.Delete('files');A:=TJSONArray.Create;O.Add('files',A);end else A:=TJSONArray(D);
+    for I:=A.Count-1 downto 0 do if (A[I]is TJSONObject)and SameText(ReadPortablePath(A.Objects[I].Get('path','')),Path)then A.Delete(I);
+    if Add then A.Add(TJSONObject.Create(['path',SavePortablePath(Path),'root',SavePortablePath(Root)]));SaveState('share-uploads',O);
+  finally O.Free;end;finally FUploadGuard.Release;end;
+end;
+procedure TNativeShare.RecoverUploads;
+var O:TJSONObject;D:TJSONData;A,Remaining:TJSONArray;I,J:Integer;Path,Root,Name,Full:string;Valid:Boolean;
+begin
+  O:=LoadState('share-uploads');try D:=O.Find('files');if D is TJSONArray then begin A:=TJSONArray(D);Remaining:=TJSONArray.Create;
+    for I:=0 to A.Count-1 do begin
+      if not(A[I]is TJSONObject)then Continue;
+      Path:=ReadPortablePath(A.Objects[I].Get('path',''));Root:=ReadPortablePath(A.Objects[I].Get('root',''));Name:=ExtractFileName(Path);Valid:=(Length(Name)=45)and(Copy(Name,1,8)='.upload-')and(Copy(Name,41,5)='.part');
+      if Valid then for J:=9 to 40 do if not(Name[J]in['0'..'9','a'..'f'])then Valid:=False;
+      if Valid and SafeSharePath(Root,Name,Full)and SameText(Full,Path)then
+        if not DeleteFileW(PWideChar(UTF8Decode(Path)))and FileExists(Path)then Remaining.Add(A[I].Clone);
+    end;O.Delete('files');O.Add('files',Remaining);SaveState('share-uploads',O);
+  end;finally O.Free;end;
+end;
+procedure TNativeShare.Save;
+begin SaveConfig(FConfig);end;
+procedure TNativeShare.SaveConfig(const C:TShareConfig);
+var O:TJSONObject;
+begin O:=TJSONObject.Create; try O.Add('root',SavePortablePath(C.Root));O.Add('address',C.Address);O.Add('port',C.Port);O.Add('upload',C.Upload);O.Add('enabled',C.Enabled);SaveState('share',O);finally O.Free;end;end;
+procedure TNativeShare.Configure(const C:TShareConfig);
+var Candidate:TShareConfig;
+begin
+  if Running then Start(C)else begin Candidate:=C;Candidate.Enabled:=False;SaveConfig(Candidate);FConfig:=Candidate;end;
+end;
+procedure TNativeShare.Start(const C:TShareConfig);
+begin StartPrepared(C,True);end;
+function OpenShareSocket(const C:TShareConfig):TSocket;
+var A:TSockAddrIn;One:Integer;
+begin
+  Result:=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);if Result=INVALID_SOCKET then raise Exception.Create('无法创建监听套接字');
+  try
+    FillChar(A,SizeOf(A),0);A.sin_family:=AF_INET;A.sin_port:=htons(C.Port);A.sin_addr.S_addr:=inet_addr(PChar(C.Address));
+    One:=1;if setsockopt(Result,SOL_SOCKET,LongInt(not SO_REUSEADDR),@One,SizeOf(One))<>0 then raise Exception.Create('无法设置独占监听');
+    if(bind(Result,A,SizeOf(A))<>0)or(listen(Result,8)<>0)then raise Exception.Create('端口已占用或监听失败');
+    One:=1;if ioctlsocket(Result,LongInt(FIONBIO),One)<>0 then raise Exception.Create('无法配置监听套接字');
+  except closesocket(Result);raise;end;
+end;
+procedure TNativeShare.StartPrepared(const C:TShareConfig;Persist:Boolean);
+var W:TWSAData;P,NewToken,NewCSRF:string;I,V:Integer;
+    Candidate,Previous,Probe:TShareConfig;NewSocket:TSocket;NewThread:TShareListener;
+    ReuseSocket,NewWinsock,Overlap:Boolean;Parts:TStringList;Failure:string;
+begin
+  // Prepare every fallible operation while the existing listener and clients
+  // still see their original immutable configuration. Reuse our own bound
+  // socket for same-endpoint edits instead of preflighting against ourselves.
+  Candidate:=C;if Trim(Candidate.Root)=''then raise Exception.Create('请先选择共享文件夹');
+  Candidate.Root:=ExpandFileName(Trim(Candidate.Root));
+  if not DirectoryExists(Candidate.Root)or not SafeSharePath(Candidate.Root,'',P)then raise Exception.Create('请选择普通文件夹，不能包含目录链接');
+  if(Candidate.Port<1024)or(Candidate.Port>65535)then raise Exception.Create('端口范围 1024–65535');
+  Parts:=TStringList.Create;
+  try
+    Parts.StrictDelimiter:=True;Parts.Delimiter:='.';Parts.DelimitedText:=Trim(Candidate.Address);
+    if Parts.Count<>4 then raise Exception.Create('监听地址应为本机 IPv4 地址');
+    Candidate.Address:='';
+    for I:=0 to 3 do begin
+      if not TryStrToInt(Parts[I],V)or(V<0)or(V>255)then raise Exception.Create('监听地址应为本机 IPv4 地址');
+      if I>0 then Candidate.Address:=Candidate.Address+'.';Candidate.Address:=Candidate.Address+IntToStr(V);
+    end;
+  finally Parts.Free;end;
+  if Candidate.Address='255.255.255.255'then raise Exception.Create('监听地址应为本机 IPv4 地址');
+  Candidate.Enabled:=True;NewSocket:=INVALID_SOCKET;NewThread:=nil;NewWinsock:=False;
+  ReuseSocket:=Running and(FConfig.Port=Candidate.Port)and(FConfig.Address=Candidate.Address);
+  Overlap:=Running and(FConfig.Port=Candidate.Port)and not ReuseSocket and((FConfig.Address='0.0.0.0')or(Candidate.Address='0.0.0.0'));
+  if Overlap then begin
+    // Exclusive wildcard and specific-IP listeners cannot coexist. Validate
+    // the interface on an ephemeral port first, then restore the old listener
+    // and its token if the real bind or persisted candidate fails.
+    if WSAStartup($202,W)<>0 then raise Exception.Create('网络初始化失败');
+    try Probe:=Candidate;Probe.Port:=0;NewSocket:=OpenShareSocket(Probe);closesocket(NewSocket);NewSocket:=INVALID_SOCKET;finally WSACleanup;end;
+    Previous:=FConfig;Stop;
+    try StartPrepared(Candidate,Persist);
+    except on E:Exception do begin
+      Failure:=E.Message;
+      try StartPrepared(Previous,False);
+      except on RestoreError:Exception do begin FError:=Failure+'；原共享恢复失败：'+RestoreError.Message;raise Exception.Create(FError);end;end;
+      raise Exception.Create(Failure+'（原共享已恢复）');
+    end;end;
+    Exit;
+  end;
+  if Persist then begin NewToken:=RandomSecret;NewCSRF:=RandomSecret;end else begin NewToken:=FToken;NewCSRF:=FCSRF;end;
+  try
+    if not ReuseSocket then begin
+      if WSAStartup($202,W)<>0 then raise Exception.Create('网络初始化失败');NewWinsock:=True;
+      NewSocket:=OpenShareSocket(Candidate);
+    end;
+    NewThread:=TShareListener.Create(Self); // Already running, waiting at its gate.
+    if Persist then SaveConfig(Candidate); // Failure leaves the old state intact.
+    StopWorkers(ReuseSocket);
+    if not ReuseSocket then begin FSocket:=NewSocket;NewSocket:=INVALID_SOCKET;FWinsock:=True;NewWinsock:=False;end;
+    FConfig:=Candidate;FToken:=NewToken;FCSRF:=NewCSRF;FStopping:=False;FError:='';
+    FThread:=NewThread;NewThread:=nil;FThread.Activate;
+  finally
+    NewThread.Free;if NewSocket<>INVALID_SOCKET then closesocket(NewSocket);if NewWinsock then WSACleanup;
+  end;
+end;
+procedure TNativeShare.Stop;
+begin StopWorkers(False);end;
+procedure TNativeShare.StopWorkers(KeepSocket:Boolean);
+var L:TList; I:Integer;
+begin
+  FStopping:=True;
+  if FThread<>nil then FThread.Terminate;
+  if not KeepSocket and(FSocket<>INVALID_SOCKET)then begin shutdown(FSocket,2);closesocket(FSocket);FSocket:=INVALID_SOCKET;end;
+  if FThread<>nil then begin FThread.WaitFor;FreeAndNil(FThread);end;
+  L:=FClients.LockList;
+  try
+    for I:=0 to L.Count-1 do if TShareClient(L[I]).FSocket<>INVALID_SOCKET then shutdown(TShareClient(L[I]).FSocket,2);
+    for I:=0 to L.Count-1 do begin TShareClient(L[I]).WaitFor;TObject(L[I]).Free;end;L.Clear;
+  finally FClients.UnlockList;end;
+  if not KeepSocket and FWinsock then begin WSACleanup;FWinsock:=False;end;
+end;
+function TNativeShare.Running:Boolean;
+begin Result:=(FThread<>nil)and not FThread.Finished;end;
+function TNativeShare.URL:string;
+var A:string;L:TStringList;
+begin A:=FConfig.Address;if A='0.0.0.0' then begin L:=TStringList.Create;try ShareAddresses(L);if L.Count>0 then A:=L[0]else A:='127.0.0.1';finally L.Free;end;end;Result:=Format('http://%s:%d/%s/',[A,FConfig.Port,FToken]);end;
+end.

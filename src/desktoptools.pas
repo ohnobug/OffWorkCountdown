@@ -27,6 +27,7 @@ type
     procedure WorkspaceClosed(Sender:TObject; var CloseAction:TCloseAction);
     procedure WorkspacePageChanged(Sender:TObject);
     procedure WorkspaceAdjust(Sender:TObject);
+    procedure ConfigureClock(Sender:TObject);
   private
     FRecordingBounds:TRect;
     FOcrProcess:TProcess;
@@ -69,6 +70,7 @@ type
     procedure ShowRecordings(Sender:TObject);
     procedure ShowLibrary(Sender:TObject);
     procedure ShowSettings(Sender:TObject);
+    procedure ShowClocks(Sender:TObject);
     property OnSettingsChanged:TNotifyEvent read FOnSettingsChanged write FOnSettingsChanged;
     property OnAdjustPosition:TNotifyEvent read FOnAdjustPosition write FOnAdjustPosition;
     procedure Poll;
@@ -78,7 +80,7 @@ type
   end;
 const HK_CAPTURE=31001; HK_RECORD=31002; HK_LIVE=31003;
 implementation
-uses DesktopHost, AppConfig, ShellAPI;
+uses DesktopHost, AppConfig, ShellAPI, DesktopServices,WinMediaFoundation;
 function NativeSetWindowDisplayAffinity(Wnd:HWND; Affinity:DWORD):BOOL;
   stdcall; external 'user32.dll' name 'SetWindowDisplayAffinity';
 procedure SavePNG(Image:TBitmap; const Path:string);
@@ -132,6 +134,7 @@ begin
   B:=TButton.Create(FOcrWindow); B.Parent:=Panel; B.Caption:='复制全部文本'; B.SetBounds(12,8,140,30); B.OnClick:=@CopyText;
   FOcrMemo:=TMemo.Create(FOcrWindow); FOcrMemo.Parent:=FOcrWindow; FOcrMemo.Align:=alClient;
   FOcrMemo.ScrollBars:=ssAutoBoth; FOcrMemo.Font.Size:=11;
+  if not FindCmdLineSwitch('preview')then Services.Clocks.OnConfigure:=@ConfigureClock;
 end;
 function TDesktopTools.MakeBar(const Title:string; Height:Integer):TForm;
 begin
@@ -149,7 +152,7 @@ begin
   if Assigned(FOcrProcess) and FOcrProcess.Running then FOcrProcess.Terminate(1);
   FLive.Free; FOcrProcess.Free; FRecorder.Free;
   FRecordFrame.Free; FLiveFrame.Free; FRecordPicker.Free; FLivePicker.Free; FWorkspace.Free;
-  FRecordBar.Free; FLiveBar.Free; FOcrWindow.Free;
+  FRecordBar.Free; FLiveBar.Free; FOcrWindow.Free; StopServices;
   inherited Destroy;
 end;
 procedure TDesktopTools.Notify(const S:string);
@@ -162,8 +165,11 @@ var Keys:array[0..2]of string; I:Integer; M,K:UINT;
 begin
   UnregisterKeys; Result:=''; Keys[0]:=FConfig.ScreenshotKey; Keys[1]:=FConfig.RecordKey; Keys[2]:=FConfig.LiveKey;
   for I:=0 to 2 do
+  begin
+    if Trim(Keys[I])=''then Continue;
     if not ParseHotkey(Keys[I],M,K) or not Windows.RegisterHotKey(FOwner.Handle,HK_CAPTURE+I,M or $4000,K) then
       Result:=Result+Keys[I]+' 已被占用或无法注册；请在相应功能设置中更换。'+LineEnding;
+  end;
 end;
 procedure TDesktopTools.Reload;
 var S:string;
@@ -311,7 +317,7 @@ procedure TDesktopTools.StartPickedRecord(Sender:TObject; const Bounds:TRect);
 begin
   if FRecorder.Active or FClosing then Exit;
   try
-    if not FileExists(FFmpegPath) then raise Exception.Create('请先到录屏设置点击“安装 / 修复组件”。');
+    if not MediaFoundationAvailable then raise Exception.Create('系统缺少 Media Foundation，请在 Windows 可选功能中安装媒体功能包。');
     FRecordPicker.HidePicker; FRecordingBounds:=Bounds; FRecorder.Start(Bounds,FConfig);
     FRecordPicker.UpdateSession('00:00','暂停',True,True);
   except on E:Exception do begin FRecordPicker.ShowPicker; Notify('录屏失败：'+E.Message); end; end;
@@ -320,7 +326,7 @@ procedure TDesktopTools.StartPickedLive(Sender:TObject; const Bounds:TRect);
 begin
   if FLive.Active or FClosing then Exit;
   try
-    if not FileExists(FFmpegPath) then raise Exception.Create('请先到直播设置点击“安装 / 修复组件”。');
+    if not MediaFoundationAvailable then raise Exception.Create('系统缺少 Media Foundation，请在 Windows 可选功能中安装媒体功能包。');
     FLivePicker.HidePicker; StartLive(Bounds);
   except on E:Exception do begin FLivePicker.ShowPicker; Notify('直播失败：'+E.Message); end; end;
 end;
@@ -356,7 +362,9 @@ begin
       ShellExecuteW(0,'open',PWideChar(Path),nil,nil,SW_SHOWNORMAL);
     end;
     rcFileList:ShowLibrary(nil);
-    rcSettings:ShowSettings(nil);
+    rcSettings:begin EnsureWorkspace;if IsLive then FWorkspace.SelectToolPage(4)else FWorkspace.SelectToolPage(3);FWorkspace.Show;FWorkspace.BringToFront;WorkspacePageChanged(nil);end;
+    rcCopyRegion:begin Image:=CaptureRectangle(Picker.Region);try Clipboard.Assign(Image);finally Image.Free;end;end;
+    rcHideWorkspace:begin if FWorkspace<>nil then FWorkspace.Hide;RegisterKeys;end;
   end;
 end;
 procedure TDesktopTools.ShowRecordings(Sender:TObject);
@@ -380,6 +388,7 @@ begin
   FWorkspace.OnApply:=@WorkspaceApplied; FWorkspace.OnCancel:=@WorkspaceCancelled;
   FWorkspace.OnAdjust:=@WorkspaceAdjust; FWorkspace.OnPageChanged:=@WorkspacePageChanged;
   FWorkspace.OnClose:=@WorkspaceClosed;
+  FWorkspace.OnHide:=@WorkspacePageChanged;
 end;
 procedure TDesktopTools.WorkspaceApplied(Sender:TObject);
 begin
@@ -397,7 +406,8 @@ end;
 procedure TDesktopTools.WorkspacePageChanged(Sender:TObject);
 var Excluded:string;
 begin
-  if (FWorkspace=nil)or not FWorkspace.Visible then Exit;
+  if FClosing then Exit;
+  if(FWorkspace=nil)or not FWorkspace.Visible then begin RegisterKeys;Exit;end;
   if FWorkspace.IsFileView then
   begin
     Excluded:=''; if FRecorder.Active then Excluded:=FRecorder.OutputFile;
@@ -407,9 +417,12 @@ begin
 end;
 procedure TDesktopTools.WorkspaceAdjust(Sender:TObject);
 begin
-  FWorkspace.Hide; RegisterKeys;
-  if Assigned(FOnAdjustPosition) then FOnAdjustPosition(Self);
+  ConfigureClock(nil);
 end;
+procedure TDesktopTools.ConfigureClock(Sender:TObject);
+begin EnsureWorkspace; FWorkspace.SelectClock(Services.Clocks.Selected); FWorkspace.Show; FWorkspace.BringToFront; WorkspacePageChanged(nil); end;
+procedure TDesktopTools.ShowClocks(Sender:TObject);
+begin ConfigureClock(Sender); end;
 procedure TDesktopTools.StartLive(const Bounds:TRect);
 begin
   FLive.Start(Bounds,FConfig); FLiveReady:=False;

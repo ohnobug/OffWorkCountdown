@@ -76,16 +76,23 @@ type
     FVisual: ICompositionVisual;
     FSurface: ICompositionSurface;
     FWidth, FHeight: Integer;
+    FAlpha:Boolean;
     FFrames: QWord;
     procedure Require(Code: HRESULT; const Operation: string);
   public
-    constructor Create(Wnd: HWND; Width, Height: Integer);
+    constructor Create(Wnd: HWND; Width, Height: Integer; Alpha:Boolean=False);
     destructor Destroy; override;
     procedure Present(BitmapDC: HDC);
+    procedure PresentAlpha(Pixels:Pointer;Pitch:UINT);
     property Frames: QWord read FFrames;
   end;
 
 implementation
+uses AlphaD2D;
+
+var
+  Shared3D, SharedDXGI: IUnknown;
+  SharedDevice: ICompositionDevice;
 
 const
   IID_DXGIDevice: TGUID = '{54EC77FA-1377-44E6-8C32-88FD5F44C84C}';
@@ -106,23 +113,31 @@ begin
     raise Exception.CreateFmt('%s失败（0x%s）', [Operation, IntToHex(LongWord(Code), 8)]);
 end;
 
-constructor TCompositionRenderer.Create(Wnd: HWND; Width, Height: Integer);
+constructor TCompositionRenderer.Create(Wnd: HWND; Width, Height: Integer; Alpha:Boolean);
 var Code: HRESULT;
 begin
   inherited Create;
   FWidth := Width;
   FHeight := Height;
-  Code := D3D11CreateDevice(nil, 1 {hardware}, 0, $20 {BGRA}, nil, 0,
-    7, F3D, nil, nil);
-  if Code < 0 then
-    Code := D3D11CreateDevice(nil, 5 {WARP}, 0, $20, nil, 0, 7, F3D, nil, nil);
-  Require(Code, '创建图形设备');
-  Require(F3D.QueryInterface(IID_DXGIDevice, FDXGI), '获取 DXGI 设备');
-  Require(DCompositionCreateDevice(FDXGI, IID_CompDevice, FDevice), '创建桌面合成设备');
+  FAlpha:=Alpha;
+  // All presenters run on the LCL thread. Share one device across widgets;
+  // each window still owns an independent target, visual and surface.
+  if SharedDevice = nil then
+  begin
+    Code := D3D11CreateDevice(nil, 1 {hardware}, 0, $20 {BGRA}, nil, 0,
+      7, Shared3D, nil, nil);
+    if Code < 0 then
+      Code := D3D11CreateDevice(nil, 5 {WARP}, 0, $20, nil, 0, 7, Shared3D, nil, nil);
+    Require(Code, '创建图形设备');
+    Require(Shared3D.QueryInterface(IID_DXGIDevice, SharedDXGI), '获取 DXGI 设备');
+    Require(DCompositionCreateDevice(SharedDXGI, IID_CompDevice, SharedDevice), '创建桌面合成设备');
+  end;
+  F3D := Shared3D; FDXGI := SharedDXGI; FDevice := SharedDevice;
   Require(FDevice.CreateTargetForHwnd(Wnd, True, FTarget), '绑定桌面合成窗口');
   Require(FDevice.CreateVisual(FVisual), '创建合成画面');
   // BGRA + IGNORE alpha is the documented GDI-compatible DComp surface format.
-  Require(FDevice.CreateSurface(Width, Height, 87, 3, FSurface), '创建卡片画布');
+  if Alpha then Require(FDevice.CreateSurface(Width, Height, 87, 1, FSurface), '创建透明画布')
+  else Require(FDevice.CreateSurface(Width, Height, 87, 3, FSurface), '创建卡片画布');
   Require(FVisual.SetContent(FSurface), '设置卡片画面');
   Require(FTarget.SetRoot(FVisual), '设置合成根节点');
 end;
@@ -143,6 +158,7 @@ end;
 procedure TCompositionRenderer.Present(BitmapDC: HDC);
 var Surface: IDXGIBitmapSurface; Offset: TPoint; SurfaceDC: HDC;
 begin
+  if FAlpha then raise Exception.Create('Alpha surface requires premultiplied pixel data');
   Require(FSurface.BeginDraw(nil, IID_Surface1, Surface, Offset), '开始更新卡片画面');
   try
     Require(Surface.GetDC(False, SurfaceDC), '获取合成画布');
@@ -159,6 +175,20 @@ begin
   Require(FDevice.Commit, '提交桌面画面');
   if FFrames = 0 then
     Require(FDevice.WaitForCommitCompletion, '等待首次桌面画面提交');
+  Inc(FFrames);
+end;
+
+procedure TCompositionRenderer.PresentAlpha(Pixels:Pointer;Pitch:UINT);
+const IID_Surface:TGUID='{CAFCB56C-6AC3-4889-BF47-9E23BBD260EC}';
+var Surface:IUnknown;Offset:TPoint;
+begin
+  if not FAlpha then raise Exception.Create('Opaque surface cannot present alpha data');
+  if(Pixels=nil)or(Pitch<UINT(FWidth*4))then raise Exception.Create('Invalid alpha frame');
+  Require(FSurface.BeginDraw(nil,IID_Surface,Surface,Offset),'Begin transparent frame');
+  try UploadAlphaSurface(Surface,Pixels,FWidth,FHeight,Pitch,Offset);
+  finally Surface:=nil;Require(FSurface.EndDraw,'End transparent frame');end;
+  Require(FDevice.Commit,'Commit transparent frame');
+  if FFrames=0 then Require(FDevice.WaitForCommitCompletion,'Wait for transparent frame');
   Inc(FFrames);
 end;
 

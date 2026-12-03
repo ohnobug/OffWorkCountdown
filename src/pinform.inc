@@ -14,7 +14,7 @@ begin
   FToolbar:=TForm.CreateNew(nil); FToolbar.Caption:='截图工具';
   FToolbar.BorderStyle:=bsNone; FToolbar.FormStyle:=fsStayOnTop; FToolbar.ShowInTaskbar:=stNever;
   FToolbar.Position:=poDesigned; FToolbar.Scaled:=False; FToolbar.Color:=Color;
-  FToolbar.Font.Assign(Font); FToolbar.PopupMode:=pmExplicit; FToolbar.PopupParent:=Self;
+  FToolbar.Font.Assign(Font); FToolbar.Font.PixelsPerInch:=96; FToolbar.PopupMode:=pmExplicit; FToolbar.PopupParent:=Self;
   FToolbar.SetBounds(0,0,456,82); FToolbar.OnMouseDown:=@MoveImage;
   FToolbar.OnClose:=@CloseToolbar; FToolbar.KeyPreview:=True; FToolbar.OnKeyDown:=@ClosePin;
   for I:=0 to 11 do
@@ -47,15 +47,17 @@ end;
 destructor TPinForm.Destroy;
 begin FreeAndNil(FShadow); FreeAndNil(FToolbar); FEditor.Free; inherited Destroy; end;
 procedure TPinForm.PositionToolbar(Sender:TObject);
-var Work,R:TRect; X,Y,W:Integer;
+var Work,R:TRect; X,Y,W,H,DPI:Integer;
 begin
   if Assigned(FShadow) then FShadow.Update(BoundsRect);
   if FToolbar=nil then Exit;
+  DPI:=Screen.MonitorFromPoint(Types.Point(Left+Width div 2,Top+Height div 2)).PixelsPerInch;
+  FToolbar.AutoAdjustLayout(lapAutoAdjustForDPI,FToolbar.PixelsPerInch,DPI,1,1);
   Work:=WorkAreaAt(Types.Point(Left+Width div 2,Top+Height div 2));
-  W:=Min(456,Work.Right-Work.Left); X:=Left; Y:=Top-90;
+  W:=Min(MulDiv(456,DPI,96),Work.Right-Work.Left); H:=MulDiv(82,DPI,96); X:=Left; Y:=Top-H-8;
   if Y<Work.Top+8 then Y:=Top+Height+8;
-  if Y+82>Work.Bottom-8 then Y:=Work.Top+8;
-  R:=PopupBounds(Types.Point(X-12,Y-12),W,82,Work);
+  if Y+H>Work.Bottom-8 then Y:=Work.Top+8;
+  R:=PopupBounds(Types.Point(X-12,Y-12),W,H,Work);
   FToolbar.SetBounds(R.Left,R.Top,R.Right-R.Left,R.Bottom-R.Top);
 end;
 procedure TPinForm.CloseToolbar(Sender:TObject; var AAction:TCloseAction);

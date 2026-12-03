@@ -2,7 +2,7 @@ unit RecordingListForm;
 {$mode objfpc}{$H+}{$codepage utf8}
 interface
 uses Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, ExtCtrls, ComCtrls,
-  LCLIntf, Windows, ShellAPI, Dialogs, RecordingLibrary;
+  LCLIntf, Windows, ShellAPI, Dialogs, RecordingLibrary, MediaMetadata;
 type
   TRecordingListForm=class(TForm)
   private
@@ -13,6 +13,9 @@ type
     FPlay,FShowFile:TButton;
     FTabs:TTabControl;
     FHeader:TPanel;
+    FSearch:TEdit;FSearchPanel:TPanel;FMeta:TMetadataThread;FMetaTimer:TTimer;
+    procedure SearchChanged(Sender:TObject);
+    procedure MetadataReady(Sender:TObject);
     procedure RefreshClicked(Sender:TObject);
     procedure PlayClicked(Sender:TObject);
     procedure ShowFileClicked(Sender:TObject);
@@ -45,21 +48,24 @@ begin
   FHeader:=Panel;
   L:=TLabel.Create(Self); L.Parent:=Panel; L.Caption:='截图与录像'; L.Font.Size:=20; L.Font.Style:=[fsBold]; L.SetBounds(24,16,280,32);
   FSubtitle:=TLabel.Create(Self); FSubtitle.Parent:=Panel; FSubtitle.SetBounds(24,60,680,24); FSubtitle.Font.Color:=$00675B51; FSubtitle.AutoSize:=False;
-  Panel:=TPanel.Create(Self); Panel.Parent:=Self; Panel.Align:=alBottom; Panel.Height:=72; Panel.BevelOuter:=bvNone;
-  FPlay:=TButton.Create(Self); FPlay.Parent:=Panel; FPlay.Caption:='播放'; FPlay.SetBounds(24,18,100,36); FPlay.OnClick:=@PlayClicked;
-  FShowFile:=TButton.Create(Self); FShowFile.Parent:=Panel; FShowFile.Caption:='在文件夹中显示'; FShowFile.SetBounds(136,18,156,36); FShowFile.OnClick:=@ShowFileClicked;
-  B:=TButton.Create(Self); B.Parent:=Panel; B.Caption:='刷新'; B.SetBounds(304,18,100,36); B.OnClick:=@RefreshClicked;
+  FSearchPanel:=TPanel.Create(Self);FSearchPanel.Parent:=Self;FSearchPanel.Align:=alTop;FSearchPanel.Height:=38;FSearchPanel.BevelOuter:=bvNone;
+  FSearch:=TEdit.Create(Self);FSearch.Parent:=FSearchPanel;FSearch.SetBounds(8,4,290,26);FSearch.TextHint:='搜索文件名';FSearch.OnChange:=@SearchChanged;
+  Panel:=TPanel.Create(Self); Panel.Parent:=Self; Panel.Align:=alBottom; Panel.Height:=48; Panel.BevelOuter:=bvNone;
+  FPlay:=TButton.Create(Self); FPlay.Parent:=Panel; FPlay.Caption:='播放'; FPlay.SetBounds(8,10,90,28); FPlay.OnClick:=@PlayClicked;
+  FShowFile:=TButton.Create(Self); FShowFile.Parent:=Panel; FShowFile.Caption:='在文件夹中显示'; FShowFile.SetBounds(110,10,136,28); FShowFile.OnClick:=@ShowFileClicked;
+  B:=TButton.Create(Self); B.Parent:=Panel; B.Caption:='刷新'; B.SetBounds(258,10,90,28); B.OnClick:=@RefreshClicked;
   FTabs:=TTabControl.Create(Self); FTabs.Parent:=Self; FTabs.Align:=alTop; FTabs.Height:=38;
   FTabs.Tabs.Add('截图'); FTabs.Tabs.Add('录像'); FTabs.TabIndex:=0; FTabs.OnChange:=@TabChanged;
-  FList:=TListView.Create(Self); FList.Parent:=Self; FList.Align:=alClient; FList.BorderSpacing.Around:=24;
+  FList:=TListView.Create(Self); FList.Parent:=Self; FList.Align:=alClient; FList.BorderSpacing.Around:=8;
   FList.ViewStyle:=vsReport; FList.RowSelect:=True; FList.ReadOnly:=True; FList.HideSelection:=False;
   FList.OnDblClick:=@PlayClicked; FList.OnSelectItem:=@SelectionChanged;
-  Column('文件名',220); Column('保存时间',150); Column('时长',70); Column('大小',75); Column('画面',95);
+  Column('文件名',190); Column('保存时间',125); Column('时长',60); Column('大小',68); Column('画面',85);
   FEmpty:=TLabel.Create(Self); FEmpty.Parent:=FList;
   FEmpty.SetBounds(24,72,600,30); FEmpty.Font.Color:=$00675B51;
+  FMetaTimer:=TTimer.Create(Self);FMetaTimer.Interval:=250;FMetaTimer.OnTimer:=@MetadataReady;
 end;
 destructor TRecordingListForm.Destroy;
-begin FList.OnSelectItem:=nil; FList.Items.Clear; FLibrary.Free; inherited Destroy; end;
+begin if FMeta<>nil then begin FMeta.Terminate;FMeta.WaitFor;FMeta.Free;end;FList.OnSelectItem:=nil; FList.Items.Clear; FLibrary.Free; inherited Destroy; end;
 procedure TRecordingListForm.EmbedIn(Host:TWinControl);
 begin
   BorderStyle:=bsNone; Constraints.MinWidth:=0; Constraints.MinHeight:=0;
@@ -90,6 +96,7 @@ begin
     begin
       E:=FLibrary[I]; Item:=FList.Items.Add; Item.Caption:=ExtractFileName(E.FileName); Item.Data:=E;
       if Ord(E.Kind)<>FTabs.TabIndex then begin Item.Delete; Continue; end;
+      if(FSearch.Text<>'')and(Pos(LowerCase(FSearch.Text),LowerCase(Item.Caption))=0)then begin Item.Delete;Continue;end;
       Item.SubItems.Add(FormatDateTime('yyyy-mm-dd hh:nn',E.Modified)); Seconds:=E.DurationMS div 1000;
       if E.DurationMS>0 then Item.SubItems.Add(Format('%.2d:%.2d',[Seconds div 60,Seconds mod 60])) else Item.SubItems.Add('—');
       Item.SubItems.Add(FormatFloat('0.0',E.Size/1024/1024)+' MB');
@@ -102,6 +109,22 @@ begin
   begin FEmpty.Caption:='暂无截屏文件'; FPlay.Caption:='打开图片'; FSubtitle.Caption:=Format('%d 张截图  ·  %s',[FList.Items.Count,Config.ScreenshotDir]); end
   else begin FEmpty.Caption:='暂无录像文件'; FPlay.Caption:='播放'; FSubtitle.Caption:=Format('%d 个录像  ·  %s',[FList.Items.Count,Folder]); end;
   FEmpty.Visible:=FList.Items.Count=0; FPlay.Enabled:=SelectedFile<>''; FShowFile.Enabled:=FPlay.Enabled;
+  if FMeta=nil then begin
+    FMeta:=TMetadataThread.Create;
+    for I:=0 to FLibrary.Count-1 do if(FLibrary[I].Width=0)and(FLibrary[I].Size>100)then begin
+      SetLength(FMeta.Items,Length(FMeta.Items)+1);FMeta.Items[High(FMeta.Items)].Path:=FLibrary[I].FileName;
+    end;
+    if Length(FMeta.Items)=0 then FreeAndNil(FMeta)else FMeta.Start;
+  end;
+end;
+procedure TRecordingListForm.SearchChanged(Sender:TObject);
+begin if FFolder<>'' then Reload(FFolder,FExcluded,CurrentFile);end;
+procedure TRecordingListForm.MetadataReady(Sender:TObject);
+var I:Integer;HasData:Boolean;Path:string;
+begin
+  if(FMeta=nil)or not FMeta.Finished then Exit;HasData:=False;Path:=CurrentFile;
+  for I:=0 to High(FMeta.Items)do with FMeta.Items[I]do if Width>0 then begin FLibrary.Add(Path,Duration,Width,Height);HasData:=True;end;
+  FreeAndNil(FMeta);if HasData then Reload(FFolder,FExcluded,Path);
 end;
 procedure TRecordingListForm.RefreshClicked(Sender:TObject);
 begin Reload(FFolder,FExcluded,SelectedFile); end;

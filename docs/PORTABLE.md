@@ -1,6 +1,6 @@
 # 轻量便携测试版
 
-主程序采用 Lazarus 原生界面，不需要 WebView2、Electron 或系统 Python。完整解压 `portable-lite-windows-x64.zip` 后运行 `OffWorkCountdown.exe`，基础截屏、贴图和时钟可以直接使用。
+主程序采用 Lazarus 原生界面，不需要 WebView2、Electron 或系统 Python。完整解压 `portable-lite-windows-x64.zip` 后运行 `OffWorkCountdown.exe`，截屏、贴图、录屏、时钟、光标和文件共享可以直接使用。
 
 双击托盘图标打开同一个“桌面工具”窗口，默认进入录像列表。左侧选择录像列表、截屏列表或配置，右侧切换内容。右键菜单使用“调整倒计时位置”“截屏”“录屏”“桌面直播”；截屏和录屏旁显示保存的快捷键，未配置时不显示。
 
@@ -14,10 +14,10 @@
 
 | 功能 | 额外组件 | 安装入口 |
 | --- | --- | --- |
-| 基础截屏、贴图、时钟 | 无 | 解压后直接运行 |
+| 截屏、贴图、录屏、时钟、光标、文件共享 | Windows 系统组件 | 解压后直接运行 |
 | 提取文本 | 便携 Python、PP-OCR 模型 | 截屏设置 → 安装 / 修复组件 |
-| 录屏 | FFmpeg | 录屏设置 → 安装 / 修复组件 |
-| 桌面直播 | FFmpeg、lighttpd、MediaMTX | 桌面直播 → 安装 / 修复组件 |
+| 录屏系统检查 | Media Foundation；Windows N 需媒体功能包 | 录屏设置 → 检查组件 |
+| 桌面直播 | lighttpd、MediaMTX；系统 H.264 编码 | 桌面直播 → 安装 / 修复组件 |
 
 组件只写入程序目录下的 `runtime`；录屏和直播安装不会额外安装 Python/OCR。安装过程中不更改系统 PATH、不替换系统 Python，不设置系统自启动。
 
@@ -25,4 +25,4 @@
 
 录屏和直播采用中空细边框与顶部控制条。顶部菜单提供重新选区、尺寸、置顶、不透明度、截取区域、输出文件夹/观看地址、录像列表与设置。录制或直播开始后范围固定，停止后才可重新调整；当前只采集画面。
 
-![统一的左侧导航与录像列表](screenshots/workspace-recordings.png)
+![统一的左侧导航与录像列表](screenshots/v16-recordings.png)

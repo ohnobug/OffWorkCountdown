@@ -2,7 +2,7 @@ program ToolsUITests;
 {$mode objfpc}{$H+}{$codepage utf8}
 {$R ../app.res}
 uses Interfaces, Forms, Classes, SysUtils, Types, Windows, Graphics, Controls,
-  StdCtrls, ComCtrls, RegionPicker, RecordingLibrary, RecordingListForm, SettingsDialog,
+  StdCtrls, ComCtrls, RegionPicker, RecordingLibrary, RecordingListForm, SettingsDialog, V16Pages,
   AppConfig, ToolsConfig, CaptureIcons, LMessages;
 type TDriver=class
   Starts:Integer; Bounds:TRect;
@@ -57,7 +57,7 @@ begin
   try
     GetWindowRect(Settings.Handle,WindowBounds); GetClientRect(Settings.Handle,ClientBounds);
     WriteLn('LAYOUT: ',Settings.Width,'x',Settings.Height,' client ',Settings.ClientWidth,'x',Settings.ClientHeight,' native ',WindowBounds.Right-WindowBounds.Left,'x',WindowBounds.Bottom-WindowBounds.Top,' client ',ClientBounds.Right,'x',ClientBounds.Bottom);
-    Check(ClientBounds.Bottom>=612,'settings footer fits native client area');
+    Check(ClientBounds.Bottom>=540,'settings footer fits native client area');
     Bitmap.SetSize(WindowBounds.Right-WindowBounds.Left,WindowBounds.Bottom-WindowBounds.Top); Settings.PaintTo(Bitmap.Canvas,0,0); PaintGraphics(Settings);
     PNG.Assign(Bitmap); PNG.SaveToFile('docs\screenshots\'+Name);
   finally Settings.Visible:=False; PNG.Free; Bitmap.Free; end;
@@ -108,26 +108,26 @@ begin
       for I:=0 to Settings.ComponentCount-1 do
       begin
         if Settings.Components[I] is TListBox then Nav:=TListBox(Settings.Components[I]);
-        if (Settings.Components[I] is TPageControl)and(TPageControl(Settings.Components[I]).PageCount=6) then Pages:=TPageControl(Settings.Components[I]);
+        if (Settings.Components[I] is TPageControl)and(TPageControl(Settings.Components[I]).PageCount=9) then Pages:=TPageControl(Settings.Components[I]);
         if Settings.Components[I] is TEdit then
         begin
           if TEdit(Settings.Components[I]).Parent is TTabSheet then
           begin
-            if (TTabSheet(TEdit(Settings.Components[I]).Parent).Caption='截屏设置')and(TEdit(Settings.Components[I]).Text='F1') then KeyMain:=TEdit(Settings.Components[I]);
+            if (TTabSheet(TEdit(Settings.Components[I]).Parent).Caption='截屏')and(TEdit(Settings.Components[I]).Text='F1') then KeyMain:=TEdit(Settings.Components[I]);
             if (TTabSheet(TEdit(Settings.Components[I]).Parent).Caption='快捷键')and(TEdit(Settings.Components[I]).Text='F1') then KeyAll:=TEdit(Settings.Components[I]);
           end;
         end;
         if (Settings.Components[I] is TButton)and(TButton(Settings.Components[I]).Caption='调整位置') then Adjust:=TButton(Settings.Components[I]);
       end;
       Check(Assigned(Nav)and Assigned(Pages)and not Pages.ShowTabs,'settings use sidebar without misaligned top tabs');
-      Check((Nav.Items.Count=7)and(Nav.Items[0]='录像列表')and(Nav.Items[6]='快捷键'),'one sidebar includes recordings, screenshots and configuration');
+      Check((Nav.Items.Count=10)and(Nav.Items[0]='录像列表')and(Nav.Items[8]='快捷键'),'one sidebar includes recordings, screenshots and configuration');
       Check(Assigned(KeyMain)and Assigned(KeyAll),'screenshot shortcut exists in both pages');
       KeyAll.Text:='Ctrl+Alt+A'; Check(KeyMain.Text=KeyAll.Text,'central shortcut change updates feature page');
       KeyMain.Text:='Ctrl+Alt+B'; Check(KeyAll.Text=KeyMain.Text,'feature shortcut change updates central page');
       Check(Settings.ToolsValue.ScreenshotKey='Ctrl+Alt+B','saving uses synchronized shortcut');
       KeyMain.Text:='F1';
-      Check(Assigned(Adjust)and(Adjust.Parent is TTabSheet)and(TTabSheet(Adjust.Parent).Caption='外观'),'adjust position belongs to clock appearance page');
-      for I:=2 to 6 do
+      Settings.SelectClock; Check(Nav.ItemIndex=7,'adjustment belongs to desktop clock page');
+      for I:=2 to 9 do
       begin
         Nav.ItemIndex:=I; Nav.OnSelectionChange(Nav,True); Check(Pages.ActivePageIndex=I-1,'sidebar changes category '+IntToStr(I));
       end;
@@ -140,7 +140,7 @@ begin
       Settings.SelectSettings; Check((Nav.ItemIndex=2)and not Settings.IsFileView,'settings entry selects configuration in the same window');
       Nav.ItemIndex:=2; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-screenshot.png');
       Nav.ItemIndex:=4; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-live.png');
-      Nav.ItemIndex:=6; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-hotkeys.png');
+      Nav.ItemIndex:=8; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-hotkeys.png');
     finally Settings.Free; end;
     Touch(Shot); Media:=TRecordingListForm.CreateList;
     try

@@ -25,9 +25,10 @@ begin
     if Instance <> 0 then CloseHandle(Instance);
     Halt(0);
   end;
-  Application.Title := '下班倒计时';
+  Application.Title := '桌面工具';
   Application.Scaled := True;
   Application.Initialize;
+  Application.ShowMainForm := False;
   Application.MainFormOnTaskBar := True;
   Application.CreateForm(TCountdownForm, CountdownForm);
   if PreviewMode and (ParamCount >= 2) then

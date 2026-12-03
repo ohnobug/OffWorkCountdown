@@ -5,34 +5,51 @@
     <General>
       <Flags><MainUnitHasCreateFormStatements Value="True"/><MainUnitHasScaledStatement Value="True"/></Flags>
       <SessionStorage Value="InProjectDir"/>
-      <Title Value="下班倒计时"/>
+      <Title Value="桌面工具"/>
       <UseAppBundle Value="False"/>
       <ResourceType Value="res"/>
     </General>
     <BuildModes Count="1"><Item1 Name="Release" Default="True"/></BuildModes>
     <RequiredPackages Count="1"><Item1><PackageName Value="LCL"/></Item1></RequiredPackages>
-    <Units Count="21">
+    <Units Count="38">
       <Unit0><Filename Value="OffWorkCountdown.lpr"/><IsPartOfProject Value="True"/></Unit0>
-      <Unit1><Filename Value="src/mainform.pas"/><IsPartOfProject Value="True"/></Unit1>
-      <Unit2><Filename Value="src/workclock.pas"/><IsPartOfProject Value="True"/></Unit2>
+      <Unit1><Filename Value="src/alphad2d.pas"/><IsPartOfProject Value="True"/></Unit1>
+      <Unit2><Filename Value="src/alphawidgetraster.pas"/><IsPartOfProject Value="True"/></Unit2>
       <Unit3><Filename Value="src/appconfig.pas"/><IsPartOfProject Value="True"/></Unit3>
-      <Unit4><Filename Value="src/desktophost.pas"/><IsPartOfProject Value="True"/></Unit4>
-      <Unit5><Filename Value="src/compositionrenderer.pas"/><IsPartOfProject Value="True"/></Unit5>
-      <Unit6><Filename Value="src/cardrenderer.pas"/><IsPartOfProject Value="True"/></Unit6>
-      <Unit7><Filename Value="src/settingsdialog.pas"/><IsPartOfProject Value="True"/></Unit7>
-      <Unit8><Filename Value="src/popupplacement.pas"/><IsPartOfProject Value="True"/></Unit8>
-      <Unit9><Filename Value="src/toolsconfig.pas"/><IsPartOfProject Value="True"/></Unit9>
-      <Unit10><Filename Value="src/screenselector.pas"/><IsPartOfProject Value="True"/></Unit10>
-      <Unit11><Filename Value="src/screenrecorder.pas"/><IsPartOfProject Value="True"/></Unit11>
-      <Unit12><Filename Value="src/desktoptools.pas"/><IsPartOfProject Value="True"/></Unit12>
+      <Unit4><Filename Value="src/captureicons.pas"/><IsPartOfProject Value="True"/></Unit4>
+      <Unit5><Filename Value="src/cardrenderer.pas"/><IsPartOfProject Value="True"/></Unit5>
+      <Unit6><Filename Value="src/compositionrenderer.pas"/><IsPartOfProject Value="True"/></Unit6>
+      <Unit7><Filename Value="src/cursorthemes.pas"/><IsPartOfProject Value="True"/></Unit7>
+      <Unit8><Filename Value="src/desktophost.pas"/><IsPartOfProject Value="True"/></Unit8>
+      <Unit9><Filename Value="src/desktopservices.pas"/><IsPartOfProject Value="True"/></Unit9>
+      <Unit10><Filename Value="src/desktoptools.pas"/><IsPartOfProject Value="True"/></Unit10>
+      <Unit11><Filename Value="src/imageeditor.pas"/><IsPartOfProject Value="True"/></Unit11>
+      <Unit12><Filename Value="src/imageshadow.pas"/><IsPartOfProject Value="True"/></Unit12>
       <Unit13><Filename Value="src/liveclient.pas"/><IsPartOfProject Value="True"/></Unit13>
-      <Unit14><Filename Value="src/imageeditor.pas"/><IsPartOfProject Value="True"/></Unit14>
-      <Unit15><Filename Value="src/imageshadow.pas"/><IsPartOfProject Value="True"/></Unit15>
-      <Unit16><Filename Value="src/pixelinspector.pas"/><IsPartOfProject Value="True"/></Unit16>
-      <Unit17><Filename Value="src/regionpicker.pas"/><IsPartOfProject Value="True"/></Unit17>
-      <Unit18><Filename Value="src/recordinglibrary.pas"/><IsPartOfProject Value="True"/></Unit18>
-      <Unit19><Filename Value="src/recordinglistform.pas"/><IsPartOfProject Value="True"/></Unit19>
-      <Unit20><Filename Value="src/captureicons.pas"/><IsPartOfProject Value="True"/></Unit20>
+      <Unit14><Filename Value="src/livehost.pas"/><IsPartOfProject Value="True"/></Unit14>
+      <Unit15><Filename Value="src/mainform.pas"/><IsPartOfProject Value="True"/></Unit15>
+      <Unit16><Filename Value="src/mediametadata.pas"/><IsPartOfProject Value="True"/></Unit16>
+      <Unit17><Filename Value="src/nativeh264.pas"/><IsPartOfProject Value="True"/></Unit17>
+      <Unit18><Filename Value="src/nativelivepublisher.pas"/><IsPartOfProject Value="True"/></Unit18>
+      <Unit19><Filename Value="src/nativertsp.pas"/><IsPartOfProject Value="True"/></Unit19>
+      <Unit20><Filename Value="src/nativeshare.pas"/><IsPartOfProject Value="True"/></Unit20>
+      <Unit21><Filename Value="src/pixelinspector.pas"/><IsPartOfProject Value="True"/></Unit21>
+      <Unit22><Filename Value="src/popupplacement.pas"/><IsPartOfProject Value="True"/></Unit22>
+      <Unit23><Filename Value="src/recordinglibrary.pas"/><IsPartOfProject Value="True"/></Unit23>
+      <Unit24><Filename Value="src/recordinglistform.pas"/><IsPartOfProject Value="True"/></Unit24>
+      <Unit25><Filename Value="src/recordoverlay.pas"/><IsPartOfProject Value="True"/></Unit25>
+      <Unit26><Filename Value="src/regionpicker.pas"/><IsPartOfProject Value="True"/></Unit26>
+      <Unit27><Filename Value="src/screenrecorder.pas"/><IsPartOfProject Value="True"/></Unit27>
+      <Unit28><Filename Value="src/screenselector.pas"/><IsPartOfProject Value="True"/></Unit28>
+      <Unit29><Filename Value="src/settingsdialog.pas"/><IsPartOfProject Value="True"/></Unit29>
+      <Unit30><Filename Value="src/toolsconfig.pas"/><IsPartOfProject Value="True"/></Unit30>
+      <Unit31><Filename Value="src/v16pages.pas"/><IsPartOfProject Value="True"/></Unit31>
+      <Unit32><Filename Value="src/v16storage.pas"/><IsPartOfProject Value="True"/></Unit32>
+      <Unit33><Filename Value="src/widgetmanager.pas"/><IsPartOfProject Value="True"/></Unit33>
+      <Unit34><Filename Value="src/widgetmodel.pas"/><IsPartOfProject Value="True"/></Unit34>
+      <Unit35><Filename Value="src/widgetrenderer.pas"/><IsPartOfProject Value="True"/></Unit35>
+      <Unit36><Filename Value="src/winmediafoundation.pas"/><IsPartOfProject Value="True"/></Unit36>
+      <Unit37><Filename Value="src/workclock.pas"/><IsPartOfProject Value="True"/></Unit37>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

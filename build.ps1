@@ -38,11 +38,15 @@ try {
         & '.\bin\composition_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw 'DirectComposition 渲染测试失败' }
         $lclFlags = @('-Mobjfpc','-Sh','-Fusrc',"-Fu$LazarusDir\lcl\units\x86_64-win64", "-Fu$LazarusDir\lcl\units\x86_64-win64\win32", "-Fu$LazarusDir\components\lazutils\lib\x86_64-win64",'-FUlib\tests','-FEbin')
-        foreach ($nativeTest in @('imageeditor_tests','selector_tests','tools_ui_tests','workspace_tests')) {
+        foreach ($nativeTest in @('imageeditor_tests','selector_tests','tools_ui_tests','workspace_tests','native_recorder_tests','native_h264_tests','recording_frame_v5_tests','widget_tests','alpha_widget_tests','cursor_tests','v16_probe','v16_settings_tests','share_state_tests')) {
             & (Join-Path $compilerBin 'fpc.exe') @lclFlags "tests\$nativeTest.lpr"
             if ($LASTEXITCODE -ne 0) { throw "$nativeTest 编译失败" }
             & ".\bin\$nativeTest.exe"
             if ($LASTEXITCODE -ne 0) { throw "$nativeTest 验证失败" }
+        }
+        foreach ($dpi in @(144,192)) {
+            & '.\bin\v16_probe.exe' $dpi
+            if ($LASTEXITCODE -ne 0) { throw "V16 DPI $dpi 验证失败" }
         }
     }
     Write-Output (Join-Path $PSScriptRoot ("bin\$OutputName.exe"))

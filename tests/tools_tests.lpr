@@ -2,7 +2,7 @@ program ToolsTests;
 {$mode objfpc}{$H+}{$codepage utf8}
 uses SysUtils, Windows, Classes, IniFiles, ToolsConfig, AppConfig;
 var Count:Integer=0; M,K:UINT; C,D:TDesktopToolsConfig; ErrorText,OldBase,TempBase:string;
-    I:TMemIniFile;
+    I:TMemIniFile;G:TGUID;
 procedure Check(Value:Boolean; const Name:string);
 begin Inc(Count); if not Value then begin WriteLn('FAIL: ',Name); Halt(1); end; end;
 begin
@@ -17,12 +17,13 @@ begin
   Check(not ParseHotkey('F0',M,K),'invalid function key rejected');
   Check(not ParseHotkey('A+B',M,K),'multiple keys rejected');
   OldBase:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');
-  TempBase:=ExpandFileName('lib\tests\tools-config-'+IntToStr(GetCurrentProcessId));
+  CreateGUID(G);TempBase:=ExpandFileName('lib\tests\tools-config-'+GUIDToString(G));
   Windows.SetEnvironmentVariable('LOCALAPPDATA',PChar(TempBase));
   try
     C:=LoadToolsConfig;
     Check((C.ScreenshotKey='F1')and(C.RecordKey='F2')and(C.LiveKey='F3'),'defaults without config');
     Check(ValidateToolsConfig(C,ErrorText),'default configuration valid');
+    D:=C;D.ScreenshotKey:='';D.RecordKey:='';D.LiveKey:='';Check(ValidateToolsConfig(D,ErrorText),'empty shortcuts disable global registration without losing actions');
     C.RecordKey:='f1'; Check(not ValidateToolsConfig(C,ErrorText),'case-insensitive key collision');
     C.RecordKey:='F2'; C.LivePort:=80; Check(not ValidateToolsConfig(C,ErrorText),'privileged stream port rejected');
     C.LivePort:=8765; C.LiveQuality:=100; Check(not ValidateToolsConfig(C,ErrorText),'invalid image quality rejected');

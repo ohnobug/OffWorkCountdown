@@ -15,7 +15,6 @@ function HotkeyMenuCaption(const Title,Hotkey:string):string;
 function ValidateToolsConfig(const C: TDesktopToolsConfig; out ErrorText: string): Boolean;
 function ToolsRoot: string;
 function PythonPath: string;
-function FFmpegPath: string;
 function HelperPath: string;
 function OcrComponentsReady:Boolean;
 implementation
@@ -32,8 +31,6 @@ begin
 end;
 function PythonPath: string;
 begin Result := ToolsRoot + '\runtime\python\python.exe'; end;
-function FFmpegPath: string;
-begin Result := ToolsRoot + '\runtime\ffmpeg.exe'; end;
 function HelperPath: string;
 begin Result := ToolsRoot + '\tools\desktop_worker.py'; end;
 function OcrComponentsReady:Boolean;
@@ -153,9 +150,10 @@ begin
   Result := False; ErrorText := ''; Keys[0] := C.ScreenshotKey; Keys[1] := C.RecordKey; Keys[2] := C.LiveKey;
   for I := 0 to 2 do
   begin
+    M[I]:=0;K[I]:=0;if Trim(Keys[I])=''then Continue;
     if not ParseHotkey(Keys[I],M[I],K[I]) then
     begin ErrorText := '快捷键请填写 F1、F2、F3 或 Ctrl+Alt+A 等形式；F12 为系统保留键。'; Exit; end;
-    for J := 0 to I - 1 do if (M[I] = M[J]) and (K[I] = K[J]) then
+    for J := 0 to I - 1 do if (K[J]<>0)and(M[I] = M[J]) and (K[I] = K[J]) then
     begin ErrorText := '截屏、录屏和直播快捷键不能相同。'; Exit; end;
   end;
   if (Trim(C.ScreenshotDir) = '') or (Trim(C.RecordDir) = '') then
