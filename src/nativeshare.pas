@@ -48,6 +48,7 @@ function URLSafe(const S:string):string;
 function SafeSharePath(const Root,Relative:string; out Full:string):Boolean;
 procedure ShareAddresses(List:TStrings);
 implementation
+uses SharePage;
 function FinalPath(h:THandle; Buffer:PWideChar; Size,Flags:DWORD):DWORD; stdcall; external 'kernel32.dll' name 'GetFinalPathNameByHandleW';
 function NativeFileSize(h:THandle; out Size:Int64):BOOL; stdcall; external 'kernel32.dll' name 'GetFileSizeEx';
 procedure ShareAddresses(List:TStrings);
@@ -125,8 +126,9 @@ begin
   end;Result:=0;
 end;
 procedure TShareClient.Serve;
-var H,Tail,Line,Method,Target,Rel,Full,Body,Name,Temp,FinalRoot,RealFile:string; Headers:TStringList;
+var H,Tail,Line,Method,Target,Rel,Full,Body,Name,Temp,FinalRoot,RealFile,Query,MIME,Disposition:string; Headers:TStringList;
     Buf:array[0..65535]of Byte; P,N,I:Integer; Size,Left:Int64; F:THandle; SR:TSearchRec;
+    Entries:TSharePageEntries;EntryCount:Integer;InlinePreview:Boolean;
     Data:RawByteString; WB:array[0..32767]of WideChar; Written:DWORD;Deadline:QWord;Timeout:Integer;
   procedure Fail(Code:Integer); begin Reply(FSocket,Code,'请求无法完成','Content-Type: text/plain; charset=utf-8'#13#10,@FOwner.FStopping); end;
 begin
@@ -144,6 +146,7 @@ begin
     P:=Pos(' ',Line); Method:=Copy(Line,1,P-1); Delete(Line,1,P); P:=Pos(' ',Line); Target:=Copy(Line,1,P-1);
     Headers.NameValueSeparator:=':'; Headers.Text:=StringReplace(H,#13,'',[rfReplaceAll]);
     for I:=0 to Headers.Count-1 do begin P:=Pos(':',Headers[I]); if P>0 then Headers[I]:=LowerCase(Copy(Headers[I],1,P-1))+':'+Trim(Copy(Headers[I],P+1,MaxInt)); end;
+    Query:='';InlinePreview:=False;if(Method='GET')or(Method='HEAD')then begin P:=Pos('?',Target);if P>0 then begin Query:=Copy(Target,P+1,MaxInt);SetLength(Target,P-1);end;InlinePreview:=Query='preview=1';end;
     if Copy(Target,1,Length(FOwner.FToken)+2)<>'/'+FOwner.FToken+'/' then begin Fail(403); Exit; end;
     Rel:=DecodeURL(Copy(Target,Length(FOwner.FToken)+3,MaxInt));
     if not SafeSharePath(FOwner.FConfig.Root,Rel,Full) then begin Fail(403); Exit; end;
@@ -172,17 +175,19 @@ begin
     if (Method<>'GET')and(Method<>'HEAD') then begin Fail(405); Exit; end;
     if DirectoryExists(Full) then
     begin
-      Body:='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>文件共享</title><style>body{font:15px system-ui;max-width:860px;margin:40px auto;padding:20px;color:#26374b;background:#f3f6fb}a{color:#3975e9}li{padding:12px;background:white;border-bottom:1px solid #eee}button{padding:8px}</style><h1>文件共享</h1><ul>';
-      if Rel<>'' then Body:=Body+'<li><a href="/'+FOwner.FToken+'/">返回根目录</a></li>';
+      if InlinePreview then begin Fail(403);Exit;end;
+      SetLength(Entries,0);EntryCount:=0;
       if FindFirst(IncludeTrailingPathDelimiter(Full)+'*',faAnyFile,SR)=0 then
-      try repeat if (SR.Name='')or(SR.Name[1]='.')then Continue;
-        Tail:=Rel; if (Tail<>'')and(Tail[Length(Tail)]<>'/')then Tail:=Tail+'/';
-        if not SafeSharePath(FOwner.FConfig.Root,Tail+SR.Name,Temp) then Continue;
-        Body:=Body+'<li><a href="/'+FOwner.FToken+'/'+URLSafe(Tail+SR.Name)+'">'+HTMLSafe(SR.Name)+'</a> &nbsp; '+IntToStr(SR.Size)+' B</li>';
-      until FindNext(SR)<>0; finally SysUtils.FindClose(SR); end;
-      Body:=Body+'</ul>';
-      if FOwner.FConfig.Upload and(Rel='') then Body:=Body+'<style>#drop{border:2px dashed #3975e9;border-radius:12px;padding:36px;text-align:center;background:white}#drop.over{background:#dfe9fc}progress{width:100%}</style><div id="drop">把文件拖到这里上传<br><small>单个文件不超过 100 MB，同名文件不会覆盖</small><p><input type="file" id="f" multiple></p></div><progress id="bar" max="100" value="0"></progress><p id="status"></p><script>const d=document.querySelector(''#drop''),f=document.querySelector(''#f''),s=document.querySelector(''#status''),b=document.querySelector(''#bar'');let busy=false;async function upload(files){if(busy)return;busy=true;for(const file of files){if(file.size>104857600){s.textContent=file.name+''：超过 100 MB'';continue}await new Promise(resolve=>{const x=new XMLHttpRequest();x.open(''PUT'',encodeURIComponent(file.name));x.setRequestHeader(''X-CSRF-Token'','''+FOwner.FCSRF+''');x.upload.onprogress=e=>{if(e.lengthComputable)b.value=e.loaded/e.total*100};x.onload=()=>{s.textContent=file.name+''：''+x.responseText;resolve()};x.onerror=()=>{s.textContent=file.name+''：上传失败，请重试'';resolve()};x.send(file)})}busy=false}f.onchange=()=>upload(f.files);d.ondragover=e=>{e.preventDefault();d.classList.add(''over'')};d.ondragleave=()=>d.classList.remove(''over'');d.ondrop=e=>{e.preventDefault();d.classList.remove(''over'');upload(e.dataTransfer.files)};</script>';
-      Reply(FSocket,200,Body,'Content-Type: text/html; charset=utf-8'#13#10+'Content-Security-Policy: default-src ''none''; script-src ''unsafe-inline''; style-src ''unsafe-inline''; connect-src ''self'''#13#10,@FOwner.FStopping); Exit;
+      try repeat if(SR.Name='')or(SR.Name[1]='.')then Continue;
+        Tail:=Rel;if(Tail<>'')and(Tail[Length(Tail)]<>'/')then Tail:=Tail+'/';
+        if not SafeSharePath(FOwner.FConfig.Root,Tail+SR.Name,Temp)then Continue;
+        SetLength(Entries,EntryCount+1);Entries[EntryCount].Name:=SR.Name;Entries[EntryCount].RelativePath:=Tail+SR.Name;
+        Entries[EntryCount].Size:=SR.Size;Entries[EntryCount].Directory:=(SR.Attr and faDirectory)<>0;
+        Entries[EntryCount].Modified:=0;try Entries[EntryCount].Modified:=FileDateToDateTime(SR.Time);except on Exception do ;end;
+        Inc(EntryCount);
+      until FindNext(SR)<>0;finally SysUtils.FindClose(SR);end;
+      Body:=RenderSharePage(FOwner.FToken,Rel,FOwner.FCSRF,Entries,FOwner.FConfig.Upload);
+      Reply(FSocket,200,Body,'Content-Type: text/html; charset=utf-8'#13#10+'Content-Security-Policy: default-src ''none''; script-src ''unsafe-inline''; style-src ''unsafe-inline''; img-src ''self''; connect-src ''self'''#13#10,@FOwner.FStopping); Exit;
     end;
     F:=CreateFileW(PWideChar(UTF8Decode(Full)),GENERIC_READ,FILE_SHARE_READ,nil,OPEN_EXISTING,$00200000 or FILE_FLAG_SEQUENTIAL_SCAN,0);
     if F=INVALID_HANDLE_VALUE then begin Fail(404); Exit; end;
@@ -193,7 +198,9 @@ begin
       if Copy(FinalRoot,5,2)='\\' then FinalRoot:='\\?\UNC\'+Copy(FinalRoot,7,MaxInt);
       if not SameText(Copy(RealFile,1,Length(FinalRoot)),FinalRoot) then begin Fail(403); Exit; end;
       if not NativeFileSize(F,Size) then begin Fail(500); Exit; end;
-      SendAll(FSocket,'HTTP/1.1 200 OK'#13#10+'Connection: close'#13#10+'Content-Type: application/octet-stream'#13#10+'X-Content-Type-Options: nosniff'#13#10+'Content-Disposition: attachment; filename*=UTF-8'''''+URLSafe(ExtractFileName(Full))+#13#10+'Content-Length: '+IntToStr(Size)+#13#10#13#10,@FOwner.FStopping);
+      MIME:='application/octet-stream';Disposition:='attachment';
+      if InlinePreview then begin MIME:=ShareImageMIME(Full);if MIME=''then begin Fail(403);Exit;end;Disposition:='inline';end;
+      SendAll(FSocket,'HTTP/1.1 200 OK'#13#10+'Connection: close'#13#10+'Content-Type: '+MIME+#13#10+'X-Content-Type-Options: nosniff'#13#10+'Referrer-Policy: no-referrer'#13#10+'Content-Disposition: '+Disposition+'; filename*=UTF-8'''''+URLSafe(ExtractFileName(Full))+#13#10+'Content-Length: '+IntToStr(Size)+#13#10#13#10,@FOwner.FStopping);
       if Method='HEAD' then Exit;
       while not FOwner.FStopping and ReadFile(F,Buf[0],SizeOf(Buf),Written,nil)and(Written>0)do begin SetString(Data,PAnsiChar(@Buf[0]),Written);if not SendAll(FSocket,Data,@FOwner.FStopping)then Break;end;
     finally CloseHandle(F); end;

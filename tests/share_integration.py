@@ -150,7 +150,7 @@ try:
     switching.close()
     assert not [p for p in folder.glob('.upload-*.part')]
     assert not (folder / 'switch-canceled.txt').exists()
-    assert b'ondrop' not in req('GET')[1]
+    assert b'id="drop"' not in req('GET')[1]
     assert req('PUT', 'disabled.txt', b'denied', headers)[0] == 403
     command('upload-on')
     headers = auth()
