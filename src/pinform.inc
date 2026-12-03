@@ -1,14 +1,15 @@
-constructor TPinForm.CreatePin(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand);
+constructor TPinForm.CreatePin(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;Editing:Boolean;ShowNow:Boolean);
 var I:Integer; B:TButton; S:TSpeedButton; C:TComboBox;
-const Names:array[0..4]of string=('贴图','提取文本','保存','复制','关闭');
+const Names:array[0..4]of string=('收起工具栏','提取文本','保存','复制','关闭');
       Tags:array[0..4]of Integer=(4,2,1,0,3);
       Hints:array[0..11]of string=('移动图片','矩形','椭圆','箭头','画笔','荧光笔','马赛克','文字','橡皮擦（恢复原图）','撤销 Ctrl+Z','重做 Ctrl+Y','标注颜色');
       Glyphs:array[0..11]of string=('↔','□','○','↗','╱','▰','▦','T','◇','↶','↷','●');
 begin
   inherited CreateNew(nil); FEditor:=TImageEditor.Create(Image); FHandler:=Handler;
-  FZoom:=100; FShowTools:=True; FTool:=atMove;
+  FZoom:=100; FShowTools:=True; FTool:=atMove;FEditing:=Editing;FInteractive:=ShowNow;
   BorderStyle:=bsNone; FormStyle:=fsStayOnTop; ShowInTaskbar:=stNever; Scaled:=False;
   Caption:='截图 · 拖动图片移动'; Color:=$00251B11; Font.Name:='Microsoft YaHei UI';
+  if FEditing then Caption:='截图编辑';
   Position:=poDesigned; SetBounds(Origin.X,Origin.Y,Image.Width,Image.Height);
   OnChangeBounds:=@PositionToolbar;
   FToolbar:=TForm.CreateNew(nil); FToolbar.Caption:='截图工具';
@@ -33,6 +34,7 @@ begin
   for I:=0 to 4 do
   begin
     B:=TButton.Create(Self); B.Parent:=FToolbar; B.Caption:=Names[I]; B.Tag:=Tags[I];
+    if(I=0)and FEditing then begin B.Caption:='贴到屏幕';B.Tag:=8;B.Hint:='贴到屏幕 Ctrl+T';B.ShowHint:=True;end;
     B.SetBounds(8+I*88,44,80,30); B.OnClick:=@Command;
   end;
   FPicture:=TPaintBox.Create(Self); FPicture.Parent:=Self; FPicture.Align:=alClient;
@@ -40,8 +42,9 @@ begin
   FPicture.OnMouseMove:=@PaintMove; FPicture.OnMouseUp:=@PaintUp; FPicture.Cursor:=crSizeAll;
   FPicture.OnDblClick:=@CopyDoubleClick;
   BuildMenu; FPicture.PopupMenu:=FMenu; PopupMenu:=FMenu;
-  OnKeyDown:=@ClosePin; OnClose:=@ReleasePin; KeyPreview:=True; Show;
-  FShadow:=TImageShadow.Create(Handle); RefreshImage; PositionToolbar(nil); FToolbar.Show;
+  OnKeyDown:=@ClosePin; OnClose:=@ReleasePin; KeyPreview:=True;if ShowNow then Show;
+  FShadow:=TImageShadow.Create(Handle);if not ShowNow then FShadow.SetVisible(False);
+  RefreshImage;PositionToolbar(nil);if ShowNow then FToolbar.Show;
 end;
 
 destructor TPinForm.Destroy;
@@ -91,6 +94,7 @@ const Zooms:array[0..6]of Integer=(25,50,75,100,150,200,400);
   begin Result:=TMenuItem.Create(Self); Result.Caption:=Text; Result.Tag:=Tag; Result.OnClick:=@Command; Parent.Add(Result); end;
 begin
   FMenu:=TPopupMenu.Create(Self); FMenu.OnPopup:=@PrepareMenu;
+  FPinMenu:=Item(FMenu.Items,'贴到屏幕',8);FPinMenu.ShortCut:=ShortCut(Ord('T'),[ssCtrl]);FPinMenu.Visible:=FEditing;
   Item(FMenu.Items,'复制图像',0); Item(FMenu.Items,'图像另存为…',1); Item(FMenu.Items,'提取文本',2);
   Item(FMenu.Items,'-',-1);
   FToolbarMenu:=Item(FMenu.Items,'显示工具栏',4); FShadowMenu:=Item(FMenu.Items,'窗口阴影',5);
@@ -106,6 +110,7 @@ begin
 end;
 procedure TPinForm.PrepareMenu(Sender:TObject);
 begin
+  FPinMenu.Visible:=FEditing;
   FToolbarMenu.Checked:=FShowTools; FShadowMenu.Checked:=IsWindowVisible(FShadow.Handle); FLockMenu.Checked:=FLocked;
   FSizeMenu.Caption:=Format('%d × %d · %d%%',[FEditor.Bitmap.Width,FEditor.Bitmap.Height,FZoom]);
 end;
@@ -114,10 +119,10 @@ var CaptureAction:TCaptureAction; CommandId,I:Integer; D:TColorDialog; B:TBitmap
 begin
   CommandId:=TComponent(Sender).Tag;
   case CommandId of
-    0:CaptureAction:=caCopy; 1:CaptureAction:=caSave; 2:CaptureAction:=caOcr;
+    0:begin CopyImage;Exit;end;1:CaptureAction:=caSave;2:CaptureAction:=caOcr;
     3:begin Close; Exit; end;
     4:begin
-      FShowTools:=not FShowTools; FToolbar.Visible:=FShowTools;
+      FShowTools:=not FShowTools; FToolbar.Visible:=FShowTools and FInteractive;
       if not FShowTools then
       begin
         FTool:=atMove; FPicture.Cursor:=crSizeAll;
@@ -126,13 +131,14 @@ begin
       end;
       PositionToolbar(nil); Exit;
     end;
-    5:begin FShadow.SetVisible(not IsWindowVisible(FShadow.Handle)); Exit; end;
+    5:begin if FInteractive then FShadow.SetVisible(not IsWindowVisible(FShadow.Handle));Exit;end;
     6:begin FLocked:=not FLocked; Exit; end;
     7:begin
       if Clipboard.HasFormat(CF_BITMAP) then
       begin B:=TBitmap.Create; try B.Assign(Clipboard); FEditor.Replace(B); RefreshImage; finally B.Free; end; end;
       Exit;
     end;
+    8:begin CommitPin;Exit;end;
     10:begin FEditor.Undo; RefreshImage; Exit; end;
     11:begin FEditor.Redo; RefreshImage; Exit; end;
     12:begin
@@ -162,14 +168,14 @@ begin
   begin
     if FLocked then Exit;
     FMoveDown:=FPicture.ClientToScreen(Types.Point(X,Y)); FMoveOrigin:=Types.Point(Left,Top);
-    FMovePending:=True; SetCaptureControl(FPicture); Exit;
+    FMovePending:=True;if Visible then SetCaptureControl(FPicture);Exit;
   end;
   if FTool=atText then
   begin
     AnnotationText:=''; if InputQuery('文字标注','输入文字',AnnotationText) then FEditor.AddText(SourcePoint(X,Y),AnnotationText);
     RefreshImage; Exit;
   end;
-  FDrawing:=True; SetCaptureControl(FPicture); FEditor.BeginStroke(FTool,SourcePoint(X,Y));
+  FDrawing:=True;if Visible then SetCaptureControl(FPicture);FEditor.BeginStroke(FTool,SourcePoint(X,Y));
 end;
 procedure TPinForm.PaintMove(Sender:TObject; Shift:TShiftState; X,Y:Integer);
 var P:TPoint; DX,DY:Integer;
@@ -183,23 +189,40 @@ begin
 end;
 procedure TPinForm.PaintUp(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
 begin
-  if (Button=mbLeft)and FMovePending then begin FMovePending:=False; SetCaptureControl(nil); Exit; end;
+  if (Button=mbLeft)and FMovePending then begin FMovePending:=False;if GetCaptureControl=FPicture then SetCaptureControl(nil);Exit;end;
   if (Button<>mbLeft)or not FDrawing then Exit;
-  FDrawing:=False; SetCaptureControl(nil); FEditor.EndStroke(SourcePoint(X,Y)); RefreshImage;
+  FDrawing:=False;if GetCaptureControl=FPicture then SetCaptureControl(nil);FEditor.EndStroke(SourcePoint(X,Y));RefreshImage;
 end;
 procedure TPinForm.CopyDoubleClick(Sender:TObject);
 begin
-  FMovePending:=False; SetCaptureControl(nil);
+  CopyImage;
+end;
+procedure TPinForm.CopyImage;
+begin
+  FMovePending:=False;if GetCaptureControl=FPicture then SetCaptureControl(nil);
   if Assigned(FHandler) then FHandler(caCopy,FEditor.Bitmap) else Clipboard.Assign(FEditor.Bitmap);
+  if FEditing then Close;
+end;
+procedure TPinForm.CommitPin;
+var I:Integer;
+begin
+  if not FEditing then Exit;
+  FEditing:=False;Caption:='截图 · 拖动图片移动';FTool:=atMove;FPicture.Cursor:=crSizeAll;
+  FMovePending:=False;FDrawing:=False;if GetCaptureControl=FPicture then SetCaptureControl(nil);
+  FShowTools:=False;FToolbar.Hide;FPinMenu.Visible:=False;
+  for I:=0 to ComponentCount-1 do
+    if(Components[I]is TButton)and(TButton(Components[I]).Tag=8)then begin TButton(Components[I]).Tag:=4;TButton(Components[I]).Caption:='收起工具栏';TButton(Components[I]).Hint:='';end;
 end;
 procedure TPinForm.ClosePin(Sender:TObject; var Key:Word; Shift:TShiftState);
 begin
   if Key=VK_ESCAPE then begin Close; Key:=0; end
+  else if(Key=VK_RETURN)and FEditing then begin CopyImage;Key:=0;end
   else if ssCtrl in Shift then
   begin
     case Key of
       Ord('Z'):FEditor.Undo; Ord('Y'):FEditor.Redo;
-      Ord('C'):begin if Assigned(FHandler) then FHandler(caCopy,FEditor.Bitmap) else Clipboard.Assign(FEditor.Bitmap); end;
+      Ord('C'):begin CopyImage;Key:=0;Exit;end;
+      Ord('T'):begin CommitPin;Key:=0;Exit;end;
       Ord('S'):if Assigned(FHandler) then FHandler(caSave,FEditor.Bitmap);
       else Exit;
     end;
@@ -207,4 +230,7 @@ begin
   end;
 end;
 procedure TPinForm.ReleasePin(Sender:TObject; var AAction:TCloseAction);
-begin AAction:=caFree; end;
+begin
+  if FToolbar<>nil then FToolbar.Hide;if FShadow<>nil then FShadow.SetVisible(False);
+  AAction:=caFree;
+end;

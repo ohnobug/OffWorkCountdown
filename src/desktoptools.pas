@@ -12,6 +12,7 @@ type
     FConfig:TDesktopToolsConfig;
     FRecorder:TScreenRecorder;
     FSelecting:Boolean;
+    FHotkeyInputActive:Boolean;
     FRecordBar,FLiveBar,FOcrWindow:TForm;
     FRecordLabel,FLiveLabel:TLabel;
     FPause,FStop,FStopLive,FCopyURL:TButton;
@@ -26,6 +27,7 @@ type
     procedure WorkspaceCancelled(Sender:TObject);
     procedure WorkspaceClosed(Sender:TObject; var CloseAction:TCloseAction);
     procedure WorkspacePageChanged(Sender:TObject);
+    procedure WorkspaceHotkeyEditingChanged(Sender:TObject);
     procedure WorkspaceAdjust(Sender:TObject);
     procedure ConfigureClock(Sender:TObject);
   private
@@ -62,6 +64,7 @@ type
     destructor Destroy; override;
     function RegisterKeys:string;
     procedure UnregisterKeys;
+    procedure SetHotkeyInputActive(Value:Boolean);
     procedure Reload;
     procedure Capture(Sender:TObject);
     procedure OpenScreenshot(Image:TBitmap);
@@ -163,7 +166,8 @@ begin for I:=HK_CAPTURE to HK_LIVE do Windows.UnregisterHotKey(FOwner.Handle,I);
 function TDesktopTools.RegisterKeys:string;
 var Keys:array[0..2]of string; I:Integer; M,K:UINT;
 begin
-  UnregisterKeys; Result:=''; Keys[0]:=FConfig.ScreenshotKey; Keys[1]:=FConfig.RecordKey; Keys[2]:=FConfig.LiveKey;
+  UnregisterKeys;Result:='';if FHotkeyInputActive then Exit;
+  Keys[0]:=FConfig.ScreenshotKey; Keys[1]:=FConfig.RecordKey; Keys[2]:=FConfig.LiveKey;
   for I:=0 to 2 do
   begin
     if Trim(Keys[I])=''then Continue;
@@ -171,12 +175,14 @@ begin
       Result:=Result+Keys[I]+' 已被占用或无法注册；请在相应功能设置中更换。'+LineEnding;
   end;
 end;
+procedure TDesktopTools.SetHotkeyInputActive(Value:Boolean);
+begin FHotkeyInputActive:=Value;if not FClosing then RegisterKeys;end;
 procedure TDesktopTools.Reload;
 var S:string;
 begin FConfig:=LoadToolsConfig; S:=RegisterKeys; if S<>'' then Notify(S); end;
 procedure TDesktopTools.HandleHotkey(ID:PtrInt);
 begin
-  if FSelecting or FClosing then Exit;
+   if FSelecting or FClosing or FHotkeyInputActive then Exit;
   case ID of HK_CAPTURE:Capture(nil); HK_RECORD:RecordVideo(nil); HK_LIVE:LiveVideo(nil); end;
 end;
 procedure TDesktopTools.Capture(Sender:TObject);
@@ -190,7 +196,8 @@ begin
       try
         if (Action<>caNone)and Assigned(Image)and FConfig.SaveScreenshotHistory then
           try ArchiveScreenshot(Image,''); except on E:Exception do Notify('截图已保留，但自动保存失败：'+E.Message); end;
-        if Action=caPin then ShowScreenshotAt(Image,Types.Point(R.Left,R.Top),@ScreenshotCommand)
+        if Action=caEdit then EditScreenshotAt(Image,Types.Point(R.Left,R.Top),@ScreenshotCommand)
+        else if Action=caPin then ShowScreenshotAt(Image,Types.Point(R.Left,R.Top),@ScreenshotCommand)
         else if Action<>caNone then ScreenshotCommand(Action,Image);
       finally Image.Free; end;
     finally Selector.Free; end;
@@ -353,7 +360,7 @@ begin
       R:=Picker.Region; Image:=CaptureRectangle(R);
       try
         if FConfig.SaveScreenshotHistory then ArchiveScreenshot(Image,'');
-        ShowScreenshotAt(Image,Types.Point(R.Left,R.Top),@ScreenshotCommand);
+        EditScreenshotAt(Image,Types.Point(R.Left,R.Top),@ScreenshotCommand);
       finally Image.Free; end;
     end;
     rcCopyURL:CopyURL(nil);
@@ -387,6 +394,7 @@ begin
   FWorkspace:=TClockSettingsForm.CreateSettings(nil,LoadConfig);
   FWorkspace.OnApply:=@WorkspaceApplied; FWorkspace.OnCancel:=@WorkspaceCancelled;
   FWorkspace.OnAdjust:=@WorkspaceAdjust; FWorkspace.OnPageChanged:=@WorkspacePageChanged;
+  FWorkspace.OnHotkeyEditingChanged:=@WorkspaceHotkeyEditingChanged;
   FWorkspace.OnClose:=@WorkspaceClosed;
   FWorkspace.OnHide:=@WorkspacePageChanged;
 end;
@@ -400,21 +408,23 @@ procedure TDesktopTools.WorkspaceCancelled(Sender:TObject);
 begin FWorkspace.Close; end;
 procedure TDesktopTools.WorkspaceClosed(Sender:TObject; var CloseAction:TCloseAction);
 begin
-  FWorkspace:=nil; CloseAction:=caFree;
+  FWorkspace:=nil;FHotkeyInputActive:=False;CloseAction:=caFree;
   if not FClosing then RegisterKeys;
 end;
 procedure TDesktopTools.WorkspacePageChanged(Sender:TObject);
 var Excluded:string;
 begin
   if FClosing then Exit;
-  if(FWorkspace=nil)or not FWorkspace.Visible then begin RegisterKeys;Exit;end;
+  if(FWorkspace=nil)or not FWorkspace.Visible then begin SetHotkeyInputActive(False);Exit;end;
   if FWorkspace.IsFileView then
   begin
     Excluded:=''; if FRecorder.Active then Excluded:=FRecorder.OutputFile;
-    FWorkspace.MediaList.Reload(FConfig.RecordDir,Excluded,FWorkspace.MediaList.CurrentFile); RegisterKeys;
-  end
-  else UnregisterKeys;
+    FWorkspace.MediaList.Reload(FConfig.RecordDir,Excluded,FWorkspace.MediaList.CurrentFile);
+  end;
+  SetHotkeyInputActive(FWorkspace.EditingHotkey);
 end;
+procedure TDesktopTools.WorkspaceHotkeyEditingChanged(Sender:TObject);
+begin SetHotkeyInputActive((FWorkspace<>nil)and FWorkspace.EditingHotkey);end;
 procedure TDesktopTools.WorkspaceAdjust(Sender:TObject);
 begin
   ConfigureClock(nil);

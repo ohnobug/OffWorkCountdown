@@ -4,7 +4,7 @@ interface
 uses Classes, SysUtils, Math, Types, Windows, Forms, Controls, Graphics,
   StdCtrls, ExtCtrls, LCLType, LCLIntf, Clipbrd, FPImage, IntfGraphics, PopupPlacement, DesktopHost;
 type
-  TCaptureAction = (caNone, caCopy, caSave, caOcr, caPin, caRegion);
+  TCaptureAction = (caNone, caCopy, caSave, caOcr, caPin, caRegion, caEdit);
   TScreenshotCommand = procedure(Action:TCaptureAction; Image:TBitmap) of object;
   TSelectMode = (smScreenshot, smRecording, smLive);
   TScreenSelector = class(TForm)
@@ -32,7 +32,7 @@ type
     procedure PositionTools;
     function CornerAt(X,Y: Integer): Integer;
   public
-    constructor CreateSelector(Mode: TSelectMode);
+    constructor CreateSelector(Mode: TSelectMode; Source:TBitmap=nil);
     destructor Destroy; override;
     function Execute(out Bounds: TRect; out Image: TBitmap): TCaptureAction;
   end;
@@ -48,7 +48,8 @@ function CaptureRectangle(const Bounds: TRect): TBitmap;
 function CreateSelectionShade(Image:TBitmap):TBitmap;
 procedure PinImage(Image: TBitmap);
 procedure ShowScreenshot(Image:TBitmap; Handler:TScreenshotCommand);
-procedure ShowScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand);
+procedure ShowScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean=True);
+procedure EditScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean=True);
 implementation
 uses LMessages, Buttons, Dialogs, Menus, ImageEditor, ImageShadow, PixelInspector, CaptureIcons;
 type
@@ -61,16 +62,18 @@ type
     FShadow:TImageShadow;
     FMenu:TPopupMenu;
     FTool:TAnnotationTool;
-    FDrawing,FLocked,FShowTools,FMovePending:Boolean;
+    FDrawing,FLocked,FShowTools,FMovePending,FEditing,FInteractive:Boolean;
     FMoveDown,FMoveOrigin:TPoint;
     FZoom:Integer;
     FUndoButton,FRedoButton:TSpeedButton;
-    FSizeMenu,FToolbarMenu,FShadowMenu,FLockMenu: TMenuItem;
+    FSizeMenu,FToolbarMenu,FShadowMenu,FLockMenu,FPinMenu: TMenuItem;
     procedure DrawImage(Sender: TObject);
     procedure MoveImage(Sender: TObject; Button: TMouseButton; Shift:TShiftState; X,Y:Integer);
     procedure PaintMove(Sender:TObject; Shift:TShiftState; X,Y:Integer);
     procedure PaintUp(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
     procedure CopyDoubleClick(Sender:TObject);
+    procedure CopyImage;
+    procedure CommitPin;
     function SourcePoint(X,Y:Integer):TPoint;
     procedure SelectTool(Sender:TObject);
     procedure WidthChanged(Sender:TObject);
@@ -83,7 +86,7 @@ type
     procedure PositionToolbar(Sender:TObject);
     procedure CloseToolbar(Sender:TObject; var AAction:TCloseAction);
   public
-    constructor CreatePin(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand);
+    constructor CreatePin(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;Editing:Boolean=False;ShowNow:Boolean=True);
     destructor Destroy; override;
   end;
 function NativeAlphaBlend(DC:HDC; X,Y,W,H:Integer; SrcDC:HDC; SX,SY,SW,SH:Integer;
@@ -120,13 +123,14 @@ begin
     NativeAlphaBlend(Result.Canvas.Handle,0,0,Result.Width,Result.Height,Black.Canvas.Handle,0,0,1,1,Blend);
   finally Black.Free; end;
 end;
-constructor TScreenSelector.CreateSelector(Mode:TSelectMode);
+constructor TScreenSelector.CreateSelector(Mode:TSelectMode;Source:TBitmap);
 var B:TButton; I:Integer;
-const Captions:array[0..4] of string=('复制','保存','识别文字','贴图','取消');
+const Captions:array[0..4] of string=('复制','保存','识别文字','贴到屏幕','取消');
 begin
   inherited CreateNew(nil);
-  FMode := Mode; FAction := caNone; FBounds := DesktopBounds;
-  FDesktop := CaptureRectangle(FBounds);
+  FMode := Mode; FAction := caNone;
+  if Source=nil then begin FBounds:=DesktopBounds;FDesktop:=CaptureRectangle(FBounds);end
+  else begin FBounds:=Types.Rect(0,0,Source.Width,Source.Height);FDesktop:=TBitmap.Create;FDesktop.Assign(Source);end;
   FDimmed:=CreateSelectionShade(FDesktop);
   BorderStyle := bsNone; ShowInTaskbar := stNever; FormStyle := fsStayOnTop;
   Scaled := False; Position := poDesigned; KeyPreview := True; DoubleBuffered := True;
@@ -178,7 +182,7 @@ begin
     3:FAnchor:=Types.Point(FSelection.Left,FSelection.Top);
     4:FAnchor:=Types.Point(FSelection.Right,FSelection.Top);
   end;
-  FDragging:=True; FToolbar.Hide; FStartLive.Hide; MouseCapture:=True;
+  FDragging:=True; FToolbar.Hide; FStartLive.Hide;if Visible then MouseCapture:=True;
   if not FMoving and (FCorner=0) then begin FSelected:=False; FSelection:=Types.Rect(X,Y,X,Y); end;
 end;
 procedure TScreenSelector.PointerMove(Sender:TObject; Shift:TShiftState; X,Y:Integer);
@@ -207,10 +211,10 @@ end;
 procedure TScreenSelector.PointerUp(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
 begin
   if (Button<>mbLeft) or not FDragging then Exit;
-  PointerMove(Sender,Shift,X,Y); FDragging:=False; MouseCapture:=False;
+  PointerMove(Sender,Shift,X,Y); FDragging:=False;if MouseCapture then MouseCapture:=False;
   FSelected:=(FSelection.Right-FSelection.Left>=2) and (FSelection.Bottom-FSelection.Top>=2);
   if FSelected and (FMode in [smRecording,smLive]) then begin FAction:=caRegion; ModalResult:=mrOK; Exit; end;
-  if FSelected and (FMode=smScreenshot) then begin FAction:=caPin; ModalResult:=mrOK; Exit; end;
+  if FSelected and (FMode=smScreenshot) then begin FAction:=caEdit; ModalResult:=mrOK; Exit; end;
   PositionTools; Invalidate;
 end;
 procedure TScreenSelector.PositionTools;
@@ -255,7 +259,7 @@ begin
   GetCursorPos(P); HintRect:=WorkAreaAt(P);
   OffsetRect(HintRect,-FBounds.Left,-FBounds.Top);
   case FMode of
-    smScreenshot:S:='拖动框选 · 松开后显示可拖拽截图窗口 · 点击“提取文本”才识字 · Esc 取消';
+    smScreenshot:S:='拖动框选 · 松开后编辑 · 双击复制 · Ctrl+T 贴到屏幕 · Esc 取消';
     smRecording:S:='拖动框选录屏区域，松开后调整区域框 · Esc 取消';
     smLive:S:='拖动框选直播区域，松开后调整区域框 · Esc 取消';
   end;
@@ -314,7 +318,7 @@ begin
   if (Key=VK_RETURN) or ((Key=Ord('C')) and (ssCtrl in Shift)) then FAction:=caCopy
   else if (Key=Ord('S')) and (ssCtrl in Shift) then FAction:=caSave
   else if Key=Ord('O') then FAction:=caOcr
-  else if Key=Ord('T') then FAction:=caPin
+  else if(Key=Ord('T'))and(ssCtrl in Shift)then FAction:=caPin
   else Exit;
   ModalResult:=mrOK; Key:=0;
 end;
@@ -364,6 +368,8 @@ begin GetCursorPos(P); TPinForm.CreatePin(Image,P,nil); end;
 procedure ShowScreenshot(Image:TBitmap; Handler:TScreenshotCommand);
 var P:TPoint;
 begin GetCursorPos(P); TPinForm.CreatePin(Image,P,Handler); end;
-procedure ShowScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand);
-begin TPinForm.CreatePin(Image,Origin,Handler); end;
+procedure ShowScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean);
+begin TPinForm.CreatePin(Image,Origin,Handler,False,ShowNow);end;
+procedure EditScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean);
+begin TPinForm.CreatePin(Image,Origin,Handler,True,ShowNow);end;
 end.

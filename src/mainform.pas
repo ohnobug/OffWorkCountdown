@@ -25,6 +25,9 @@ type
     FRequestEvent: THandle;
     FEditing, FBoot, FQuitting, FSettingsOpen: Boolean;
     FNextHealthCheck, FNextTrayUpdate: QWord;
+    FLastTrayClick:QWord;
+    procedure TrayClicked(Sender:TObject);
+  private
     FEditOpacity: Integer;
     FOpacitySlider: TTrackBar;
     FOpacityLabel: TLabel;
@@ -191,11 +194,11 @@ begin
   FTray.Icon.LoadFromResourceName(HInstance, 'MAINICON');
   Application.Icon.Assign(FTray.Icon);
   FTray.PopupMenu := FMenu;
-  FTray.Hint := '双击打开截图与录像 · 右键设置';
+  FTray.Hint := '单击打开截图与录像 · 右键设置';
   FTray.Visible := not (FindCmdLineSwitch('preview') or FindCmdLineSwitch('-preview'));
   FTools:=TDesktopTools.Create(Self,@TrayMessage);
   FTools.OnSettingsChanged:=@SettingsApplied; FTools.OnAdjustPosition:=@BeginEdit;
-  FTray.OnDblClick:=@FTools.ShowLibrary;
+  FTray.OnClick:=@TrayClicked;FTray.OnDblClick:=nil;
   AddMenu('截屏',@FTools.Capture); FShotMenu:=FMenu.Items[FMenu.Items.Count-1];
   AddMenu('录屏',@FTools.RecordVideo); FRecordMenu:=FMenu.Items[FMenu.Items.Count-1];
   AddMenu('截图与录像',@FTools.ShowLibrary);
@@ -227,6 +230,13 @@ begin
   Item.Caption := AText;
   Item.OnClick := Handler;
   FMenu.Items.Add(Item);
+end;
+procedure TCountdownForm.TrayClicked(Sender:TObject);
+var NowTick:QWord;
+begin
+  NowTick:=GetTickCount64;
+  if(FLastTrayClick<>0)and(NowTick-FLastTrayClick<=GetDoubleClickTime)then Exit;
+  FLastTrayClick:=NowTick;if FTools<>nil then FTools.ShowLibrary(Sender);
 end;
 procedure TCountdownForm.UpdateMenuCaptions(Sender:TObject);
 var Tools:TDesktopToolsConfig;

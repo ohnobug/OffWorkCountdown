@@ -150,6 +150,80 @@ begin
   end;
   raise Exception.CreateFmt('Visible cursor role card %d not found',[Index]);
 end;
+function ClockTileCheck(TagValue:Integer):TCheckBox;
+var K,J:Integer;Tile:TWinControl;
+begin
+  Result:=nil;for K:=0 to Grid.ControlCount-1 do if(Grid.Controls[K]is TV16Card)and(Grid.Controls[K].Tag=TagValue)then begin
+    Tile:=TWinControl(Grid.Controls[K]);for J:=0 to Tile.ControlCount-1 do if Tile.Controls[J]is TCheckBox then Exit(TCheckBox(Tile.Controls[J]));
+  end;
+end;
+function ClockEnabledBox:TCheckBox;
+var K:Integer;Panel:TV16Card;
+begin
+  Result:=nil;Panel:=Card('桌面与外观');for K:=0 to Panel.ControlCount-1 do
+    if(Panel.Controls[K]is TCheckBox)and(Abs(Panel.Controls[K].Top-MulDiv(36,PPI,96))<=1)then Exit(TCheckBox(Panel.Controls[K]));
+end;
+procedure ClickClockCheck(TagValue:Integer;Mouse:Boolean=False);
+var Box:TCheckBox;Point:TPoint;Hit:HWND;
+begin
+  Box:=ClockTileCheck(TagValue);Check(Box<>nil,'clock tile exposes an actual native checkbox');Box.HandleNeeded;
+  Point:=Types.Point(Box.Left+Box.Width div 2,Box.Top+Box.Height div 2);
+  Hit:=ChildWindowFromPointEx(Box.Parent.Handle,Point,CWP_SKIPINVISIBLE or CWP_SKIPDISABLED or CWP_SKIPTRANSPARENT);
+  Check(Hit=Box.Handle,'clock checkbox wins native hit testing over its preview');
+  if Mouse then begin
+    SendMessageW(Box.Handle,WM_LBUTTONDOWN,MK_LBUTTON,LPARAM((Box.Height div 2)shl 16 or(Box.Width div 2)));
+    SendMessageW(Box.Handle,WM_LBUTTONUP,0,LPARAM((Box.Height div 2)shl 16 or(Box.Width div 2)));
+  end else SendMessageW(Box.Handle,BM_CLICK,0,0);
+  Application.ProcessMessages;
+end;
+procedure ClockCheckboxRegression;
+var Box:TCheckBox;Tile:TV16Card;K,TagValue:Integer;SavedID,DuplicateID:string;Saved,M:TClockInstance;Window:HWND;
+begin
+  SavedID:='';DuplicateID:='';F.SelectToolPage(7);ClockTabs.ItemIndex:=2;Application.ProcessMessages;
+  try
+    Box:=ClockTileCheck(24);Check(Box<>nil,'minimal round style is available in the real clock grid');Tile:=TV16Card(Box.Parent);
+    Tile.OnClick(Tile);Application.ProcessMessages;
+    Check((SelectedModel.TemplateIndex=24)and not SelectedModel.Enabled,'selecting a style alone keeps it disabled');
+    ClickClockCheck(24);Check(SelectedModel.Enabled and ClockEnabledBox.Checked,'selected-style checkbox enables its draft and synchronizes the sidebar');
+    Check(ClockTileCheck(24).Checked,'selected-style native check stays checked after notification returns');
+    ClickClockCheck(24,True);Check(not SelectedModel.Enabled and not ClockEnabledBox.Checked,'real mouse notification disables the selected clock');
+    Box:=ClockTileCheck(24);SendMessageW(Box.Handle,WM_KEYDOWN,VK_SPACE,0);SendMessageW(Box.Handle,WM_KEYUP,VK_SPACE,0);Application.ProcessMessages;
+    Check(SelectedModel.Enabled and ClockEnabledBox.Checked,'keyboard Space toggles the clock checkbox through LCL');
+    ClickClockCheck(24);
+    for K:=1 to 2 do begin
+      PPI:=96+K*48;F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,PPI,1,1);
+      ClickClockCheck(24);Check(SelectedModel.Enabled and ClockEnabledBox.Checked,'clock checkbox remains interactive at DPI '+IntToStr(PPI));
+      ClickClockCheck(24,True);Check(not SelectedModel.Enabled,'clock checkbox turns off at DPI '+IntToStr(PPI));
+    end;
+    F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,96,1,1);PPI:=96;ClickClockCheck(24);
+    SavedID:=SelectedModel.ID;CancelButton.Click;Check(Live(SavedID)=nil,'cancelling a newly enabled style creates no live instance');
+    Check(not ClockTileCheck(24).Checked,'cancel rebuilds the unchecked style card');SavedID:='';
+    Clock.SelectInstance(C);ClickClockCheck(25);
+    Check((SelectedModel.TemplateIndex=25)and SelectedModel.Enabled and ClockEnabledBox.Checked,'checkbox on an unselected style selects and enables that instance');
+    SavedID:=SelectedModel.ID;SelectedModel.X:=20000;SelectedModel.Y:=20000;SaveButton.Click;
+    Saved:=Live(SavedID);Check((Saved<>nil)and Saved.Enabled,'Save commits the enabled state to the live model');
+    M:=DiskModel(SavedID);try Check((M<>nil)and M.Enabled,'enabled checkbox state survives JSON reload');finally M.Free;end;
+    Window:=Services.Clocks.WindowFor(Saved);Check(Window<>0,'Save attaches only the offscreen test clock through the real desktop renderer');
+    F.Free;F:=nil;OpenForm;F.SelectClock(Saved);ClockTabs.ItemIndex:=2;Application.ProcessMessages;
+    Check(ClockTileCheck(25).Checked and ClockEnabledBox.Checked,'reopening settings restores checked card and sidebar');
+    Box:=ClockTileCheck(25);SendMessageW(Box.Handle,BM_CLICK,0,0);CancelButton.Click;Application.ProcessMessages;
+    Check(ClockTileCheck(25).Checked,'cancel safely supersedes a pending checkbox grid refresh');
+    Box:=ClockTileCheck(25);SendMessageW(Box.Handle,BM_CLICK,0,0);F.Free;F:=nil;OpenForm;F.SelectClock(Saved);Application.ProcessMessages;
+    Check(ClockTileCheck(25).Checked,'closing with a queued refresh discards the draft without a stale callback');
+    ClickClockCheck(25);CancelButton.Click;Clock.SelectInstance(Saved);
+    Check(Saved.Enabled and ClockTileCheck(25).Checked,'cancel disabling preserves the saved enabled instance');
+    CopyButton.Click;Application.ProcessMessages;DuplicateID:=SelectedModel.ID;TagValue:=1000+Instances.ItemIndex;
+    ClickClockCheck(TagValue);Check(not SelectedModel.Enabled and Saved.Enabled,'duplicate checkbox changes only its own instance');
+    ClockTabs.ItemIndex:=2;Application.ProcessMessages;ClickClockCheck(TagValue);
+    Check(SelectedModel.Enabled and Saved.Enabled,'same-style instances can both be enabled independently');
+    SelectedModel.X:=20200;SelectedModel.Y:=20000;SaveButton.Click;
+    Check((Live(DuplicateID)<>nil)and Live(DuplicateID).Enabled and Live(SavedID).Enabled,'Save preserves two independently enabled instances of one style');
+  finally
+    if SavedID<>''then begin M:=Live(SavedID);if M<>nil then M.Enabled:=False;end;
+    if DuplicateID<>''then begin M:=Live(DuplicateID);if M<>nil then M.Enabled:=False;end;
+    Services.Clocks.Refresh;Services.Clocks.Save;Clock.CancelChanges;F.SelectClock(C);
+  end;
+end;
 procedure SessionRegressions;
 var AID,TID:string;Loaded,M:TClockInstance;Start:QWord;
 begin
@@ -359,6 +433,7 @@ begin
       F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,96,1,1);PPI:=96;F.SelectClock(C);
       Before:=StateText('widgets');NameEdit.Text:='preview only';ClockPreview.OnPaint(ClockPreview);
       Check((C.Name='first')and(StateText('widgets')=Before),'painting preview changes neither live model nor disk');CancelButton.Click;
+      ClockCheckboxRegression;
       SessionRegressions;
       F.SelectToolPage(6);Check(Assigned(Roles)and Assigned(HotX)and Assigned(HotY),'all 17 cursor states retain real editable hotspot controls');
       Check((Services.Cursors.Count=25)and(Services.Cursors.Theme(0).Name='爱坤'),'25 cursor themes place Aikun first');

@@ -3,7 +3,7 @@ program ToolsUITests;
 {$R ../app.res}
 uses Interfaces, Forms, Classes, SysUtils, Types, Windows, Graphics, Controls,
   StdCtrls, ComCtrls, RegionPicker, RecordingLibrary, RecordingListForm, SettingsDialog, V16Pages,
-  AppConfig, ToolsConfig, CaptureIcons, LMessages,Menus;
+  AppConfig, ToolsConfig, CaptureIcons, LMessages,Menus,CommCtrl,V16Style;
 type TDriver=class
   Starts:Integer; Bounds:TRect;
   LastCommand:TRegionCommand;
@@ -36,6 +36,23 @@ begin LastCommand:=Command; end;
 procedure Touch(const Path:string);
 var V:Byte;
 begin F:=TFileStream.Create(Path,fmCreate); try V:=0; F.WriteBuffer(V,1); finally F.Free; end; end;
+procedure CheckMediaBackground(MediaForm:TRecordingListForm;const Context:string);
+var K:Integer;Surface:TListView;R:TRect;B:Graphics.TBitmap;EraseResult:LRESULT;
+begin
+  Surface:=nil;
+  for K:=0 to MediaForm.ComponentCount-1 do if MediaForm.Components[K]is TListView then Surface:=TListView(MediaForm.Components[K]);
+  Check(Surface<>nil,Context+' has a native media list');Surface.HandleNeeded;
+  Check(SendMessageW(Surface.Handle,LVM_GETBKCOLOR,0,0)=ColorToRGB(V16Background),Context+' native empty background matches the workspace');
+  Windows.GetClientRect(Surface.Handle,R);B:=Graphics.TBitmap.Create;
+  try
+    B.SetSize(R.Right,R.Bottom);B.Canvas.Brush.Color:=clFuchsia;B.Canvas.FillRect(R);
+    EraseResult:=SendMessageW(Surface.Handle,WM_ERASEBKGND,WPARAM(B.Canvas.Handle),0);
+    Check((EraseResult<>0)and(B.Canvas.Pixels[R.Right div 2,R.Bottom-2]=V16Background),Context+' normal background erase cannot leave a gray empty area');
+    B.Canvas.Brush.Color:=clFuchsia;B.Canvas.FillRect(R);
+    SendMessageW(Surface.Handle,WM_PRINTCLIENT,WPARAM(B.Canvas.Handle),PRF_CLIENT or PRF_ERASEBKGND);
+    Check(B.Canvas.Pixels[R.Right div 2,R.Bottom-2]=V16Background,Context+' full repaint preserves the empty-area color');
+  finally B.Free;end;
+end;
 procedure RenderSettings(const Name:string);
 var WindowBounds,ClientBounds:TRect;
   procedure CreateHandles(Parent:TWinControl);
@@ -145,8 +162,18 @@ begin
       Settings.ShowFiles(mkRecording,Base,Base+'\saving.mp4',Movie);
       WriteLn('MEDIA: nav=',Nav.ItemIndex,' page=',Pages.ActivePageIndex,' selected=',Settings.MediaList.CurrentFile,' wanted=',Movie);
       Check((Nav.ItemIndex=0)and(Pages.ActivePageIndex=0)and SameText(Settings.MediaList.CurrentFile,Movie),'tray destination is recording list in the same right pane');
+      for J:=0 to 2 do begin
+        Settings.AutoAdjustLayout(lapAutoAdjustForDPI,Settings.PixelsPerInch,96+J*48,1,1);
+        CheckMediaBackground(Settings.MediaList,'recordings at '+IntToStr(96+J*48));
+      end;
+      Settings.AutoAdjustLayout(lapAutoAdjustForDPI,Settings.PixelsPerInch,96,1,1);
       RenderSettings('workspace-recordings.png');
       Settings.ShowFiles(mkScreenshot,Base,Base+'\saving.mp4',''); Check((Nav.ItemIndex=1)and(Settings.MediaList.Parent=Pages.ActivePage),'screenshot list shares the embedded media pane');
+      for J:=0 to 2 do begin
+        Settings.AutoAdjustLayout(lapAutoAdjustForDPI,Settings.PixelsPerInch,96+J*48,1,1);
+        CheckMediaBackground(Settings.MediaList,'screenshots at '+IntToStr(96+J*48));
+      end;
+      Settings.AutoAdjustLayout(lapAutoAdjustForDPI,Settings.PixelsPerInch,96,1,1);
       Settings.SelectSettings; Check((Nav.ItemIndex=2)and not Settings.IsFileView,'settings entry selects configuration in the same window');
       Nav.ItemIndex:=2; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-screenshot.png');
       Nav.ItemIndex:=4; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-live.png');
@@ -160,6 +187,7 @@ begin
       begin if Media.Components[I] is TTabControl then Tabs:=TTabControl(Media.Components[I]); if Media.Components[I] is TListView then List:=TListView(Media.Components[I]); end;
       Media.SelectKind(mkScreenshot); Media.Reload(Base,Base+'\saving.mp4',Shot);
       Check(Assigned(Tabs)and(Tabs.Tabs.Count=2)and(List.Items.Count=1),'media library has separate screenshot and recording lists');
+      CheckMediaBackground(Media,'populated screenshot library');
       Media.SelectKind(mkRecording); Media.Reload(Base,Base+'\saving.mp4',Movie);
       Check((List.Items.Count=1)and(List.Selected<>nil)and(List.Selected.Caption='录像.mp4'),'saved recording is selected in video list');
     finally Media.Free; end;

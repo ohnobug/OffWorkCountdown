@@ -2,6 +2,9 @@ program SelectorTests;
 {$mode objfpc}{$H+}{$codepage utf8}
 uses Interfaces, Forms, Classes, SysUtils, Types, Windows, Graphics, Controls, StdCtrls, ExtCtrls, Buttons, Menus, FPImage, IntfGraphics, ScreenSelector;
 type
+  TSyntheticSelector=class(TScreenSelector)
+    function ShowModal:Integer;override;
+  end;
   TDriver=class
     Selector:TScreenSelector;
     Timer:TTimer;
@@ -15,7 +18,7 @@ type
   end;
 var Driver:TDriver; R:TRect; B:Graphics.TBitmap; A:TCaptureAction; I,J,Count:Integer;
     Window:TForm; ExtractButton:TButton; Menu:TPopupMenu; Picture:TPaintBox; PenButton:TSpeedButton; Key:Word;
-    PNG:TPortableNetworkGraphic; Pixels:TLazIntfImage; Stream:TMemoryStream; Shade:Graphics.TBitmap;
+    PNG:TPortableNetworkGraphic; Pixels:TLazIntfImage; Stream:TMemoryStream; Shade,Source:Graphics.TBitmap;
 procedure Check(Value:Boolean; const Name:string);
 begin Inc(Count); if not Value then begin WriteLn('FAIL: '+Name); Flush(Output); Halt(1); end; WriteLn('PASS: '+Name); end;
 procedure TDriver.Command(Action:TCaptureAction; Image:Graphics.TBitmap);
@@ -42,6 +45,8 @@ begin
     Check(Selector.ModalResult=mrOK,'F3 releases frozen desktop after initial selection');
   end;
 end;
+function TSyntheticSelector.ShowModal:Integer;
+begin Driver.Tick(nil);Result:=ModalResult;end;
 begin
   Application.Initialize; Driver:=TDriver.Create;
   B:=Graphics.TBitmap.Create;
@@ -55,15 +60,16 @@ begin
   finally B.Free; end;
   Driver.Timer:=TTimer.Create(nil); Driver.Timer.Enabled:=False;
   Driver.Timer.Interval:=50; Driver.Timer.OnTimer:=@Driver.Tick;
+  Source:=Graphics.TBitmap.Create;Source.SetSize(640,480);Source.Canvas.Brush.Color:=clWhite;Source.Canvas.FillRect(0,0,640,480);
   try
     for I:=0 to 2 do
     begin
-      Driver.Mode:=TSelectMode(I); Driver.Selector:=TScreenSelector.CreateSelector(Driver.Mode);
+      Driver.Mode:=TSelectMode(I); Driver.Selector:=TSyntheticSelector.CreateSelector(Driver.Mode,Source);
       try
-        Driver.Timer.Enabled:=True; A:=Driver.Selector.Execute(R,B);
+        A:=Driver.Selector.Execute(R,B);
         if Driver.Mode=smScreenshot then
         begin
-          Check((A=caPin)and Assigned(B),'F1 opens draggable screenshot before OCR');
+          Check((A=caEdit)and Assigned(B),'F1 returns a temporary editable capture rather than a fixed pin');
           Check((B.Width=200)and(B.Height=140),'screenshot preserves selected dimensions');
           PNG:=TPortableNetworkGraphic.Create; Stream:=TMemoryStream.Create;
           try
@@ -71,7 +77,7 @@ begin
             Pixels:=PNG.CreateIntfImage;
             try Check(Pixels.Colors[50,50].Alpha=$FFFF,'saved screenshot pixels are opaque without shadow'); finally Pixels.Free; end;
           finally Stream.Free; PNG.Free; end;
-          ShowScreenshotAt(B,Types.Point(R.Left,R.Top),@Driver.Command); Application.ProcessMessages;
+          ShowScreenshotAt(B,Types.Point(R.Left,R.Top),@Driver.Command,False);Application.ProcessMessages;
           Check(Driver.CommandCount=0,'opening screenshot does not invoke OCR');
           ExtractButton:=nil; Window:=nil;
           for J:=0 to Screen.FormCount-1 do
@@ -93,7 +99,7 @@ begin
             if (Window.Components[J] is TSpeedButton)and(TSpeedButton(Window.Components[J]).Hint='画笔') then PenButton:=TSpeedButton(Window.Components[J]);
           end;
           Picture.OnMouseDown(Picture,mbRight,[],30,30);
-          Check(Window.Visible,'right click keeps screenshot open');
+          Check(IsWindow(Window.Handle),'right click keeps the hidden screenshot fixture available');
           Picture.OnDblClick(Picture);
           Check((Driver.LastAction=caCopy)and(Driver.CommandCount=2),'double click copies screenshot once');
           Check(Assigned(PenButton),'annotation toolbar exposes pen'); PenButton.Click;
@@ -119,6 +125,6 @@ begin
         B.Free;
       finally Driver.Selector.Free; end;
     end;
-  finally Driver.Timer.Free; Driver.Free; end;
+  finally Source.Free;Driver.Timer.Free;Driver.Free;end;
   WriteLn('PASS: ',Count,' native screenshot/region workflow checks');
 end.

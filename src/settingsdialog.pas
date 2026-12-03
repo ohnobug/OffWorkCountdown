@@ -27,7 +27,16 @@ Type
       FShotKey,FRecordKey,FLiveKey,FShotDir,FRecordDir: TEdit;
       FAllShotKey,FAllRecordKey,FAllLiveKey: TEdit;
       FSync: Boolean;
-      FRecordFPS,FLiveFPS,FLivePort,FLiveQuality,FLiveMaxViewers: TSpinEdit;
+      FHotkeyEditing:Boolean;
+      FHotkeyFields:array[0..5]of TEdit;
+      FHotkeyEnter,FHotkeyExit:array[0..5]of TNotifyEvent;
+      FOnHotkeyEditingChanged:TNotifyEvent;
+      procedure SetHotkeyEditing(Value:Boolean);
+      procedure HotkeyFieldEnter(Sender:TObject);procedure HotkeyFieldExit(Sender:TObject);
+      procedure HotkeyWindowActivated(Sender:TObject);procedure HotkeyWindowDeactivated(Sender:TObject);
+    private
+      FRecordFPS:TSpinEdit;
+      FLiveFPS,FLivePort,FLiveQuality,FLiveMaxViewers:TV16NumberEdit;
       FRecordCursor,FHistory: TCheckBox;
       FRecordFPSSelect:TComboBox;FAboutScroll:TScrollBox;FAboutFaq:TV16Card;
       FQuestions:array[0..2]of TButton;FAnswers:array[0..2]of TLabel;
@@ -55,6 +64,8 @@ Type
       Procedure OpenLink(Sender:TObject);
       Procedure MoveTitle(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
       Procedure Minimize(Sender:TObject);
+    protected
+      procedure DoHide;override;
     Public
       constructor CreateSettings(AOwner:TComponent;Const Config:TClockConfig);
       procedure AutoAdjustLayout(AMode:TLayoutAdjustmentPolicy;const AFromPPI,AToPPI,AOldFormWidth,ANewFormWidth:Integer);override;
@@ -70,6 +81,8 @@ Type
       property OnAdjust: TNotifyEvent read FOnAdjust write FOnAdjust;
       property OnCancel: TNotifyEvent read FOnCancel write FOnCancel;
       property OnPageChanged: TNotifyEvent read FOnPageChanged write FOnPageChanged;
+      property EditingHotkey:Boolean read FHotkeyEditing;
+      property OnHotkeyEditingChanged:TNotifyEvent read FOnHotkeyEditingChanged write FOnHotkeyEditingChanged;
   End;
 
 Implementation
@@ -147,18 +160,18 @@ begin
   Basic:=Card(Shot,'基本设置',0,157);LabelAt(Basic,'快捷键',12,35);Small(Basic,'全局快捷键',12,60);FShotKey:=EditAt(Basic,FTools.ScreenshotKey,408,42,150);
   LabelAt(Basic,'保存目录',12,92);FShotDir:=EditAt(Basic,FTools.ScreenshotDir,12,115,492);ButtonAt(Basic,'浏览',512,115,46,@Browse);
   Options:=Card(Shot,'截图选项',165,77);LabelAt(Options,'自动保存截图到列表',12,41);FHistory:=TV16CheckBox.Create(Self);FHistory.Parent:=Options;FHistory.Caption:='启用';FHistory.SetBounds(513,39,46,24);FHistory.Checked:=FTools.SaveScreenshotHistory;
-  ComponentCard:=Card(Shot,'组件管理',250,92);LabelAt(ComponentCard,'识字组件',12,35);if OcrComponentsReady then Small(ComponentCard,'已就绪',12,60)else Small(ComponentCard,'未安装',12,60);ButtonAt(ComponentCard,'安装 / 修复组件',448,43,110,@Install);
+  ComponentCard:=Card(Shot,'组件管理',250,92);LabelAt(ComponentCard,'识字组件',12,35);if OcrComponentsReady then Small(ComponentCard,'已就绪',12,60)else Small(ComponentCard,'未安装',12,60);ButtonAt(ComponentCard,'安装 / 修复组件',ComponentCard.Width-124,43,110,@Install);
   Basic:=Card(Rec,'基本设置',0,157);LabelAt(Basic,'快捷键',12,35);Small(Basic,'全局快捷键',12,60);FRecordKey:=EditAt(Basic,FTools.RecordKey,408,42,150);
   LabelAt(Basic,'保存目录',12,92);FRecordDir:=EditAt(Basic,FTools.RecordDir,12,115,492);ButtonAt(Basic,'浏览',512,115,46,@Browse,1);
   Options:=Card(Rec,'录制选项',165,123);LabelAt(Options,'录制帧率',12,49);FRecordFPS:=SpinAt(Options,FTools.RecordFPS,1,60,408,36);FRecordFPS.Parent.Visible:=False;FRecordFPSSelect:=TV16Combo.Create(Self);FRecordFPSSelect.Parent:=Options;FRecordFPSSelect.SetBounds(480,41,79,33);FRecordFPSSelect.Items.CommaText:='15,24,25,30,60';FRecordFPSSelect.ItemIndex:=FRecordFPSSelect.Items.IndexOf(IntToStr(FTools.RecordFPS));if FRecordFPSSelect.ItemIndex<0 then begin FRecordFPSSelect.Items.Add(IntToStr(FTools.RecordFPS));FRecordFPSSelect.ItemIndex:=FRecordFPSSelect.Items.Count-1;end;V16Rule(Self,Options,72,572);
   LabelAt(Options,'录制鼠标光标',12,88);FRecordCursor:=TV16CheckBox.Create(Self);FRecordCursor.Parent:=Options;FRecordCursor.Caption:='启用';FRecordCursor.SetBounds(513,85,46,24);FRecordCursor.Checked:=FTools.RecordCursor;
-  ComponentCard:=Card(Rec,'组件管理',296,92);LabelAt(ComponentCard,'录屏组件',12,35);Small(ComponentCard,'Windows 系统组件',12,60);ButtonAt(ComponentCard,'安装 / 修复组件',448,43,110,@Install,1);
+  ComponentCard:=Card(Rec,'组件管理',296,92);LabelAt(ComponentCard,'录屏组件',12,35);Small(ComponentCard,'Windows 系统组件',12,60);ButtonAt(ComponentCard,'安装 / 修复组件',ComponentCard.Width-124,43,110,@Install,1);
   Basic:=Card(LiveBody,'直播设置',0,177);LabelAt(Basic,'快捷键',12,43);FLiveKey:=EditAt(Basic,FTools.LiveKey,393,36,150);V16Rule(Self,Basic,76,572);
-  LabelAt(Basic,'服务端口',12,87);FLivePort:=SpinAt(Basic,FTools.LivePort,1024,65535,393,80);FLivePort.Width:=150;V16Rule(Self,Basic,120,572);
-  LabelAt(Basic,'观看人数上限',12,131);FLiveMaxViewers:=SpinAt(Basic,FTools.LiveMaxViewers,1,100,393,124);FLiveMaxViewers.Width:=150;
-  Options:=Card(LiveBody,'画面参数',185,133);LabelAt(Options,'帧率',12,43);FLiveFPS:=SpinAt(Options,FTools.LiveFPS,1,30,393,36);FLiveFPS.Width:=150;V16Rule(Self,Options,76,572);
-  LabelAt(Options,'画质',12,87);FLiveQuality:=SpinAt(Options,FTools.LiveQuality,30,95,393,80);FLiveQuality.Width:=150;
-  ComponentCard:=Card(LiveBody,'组件管理',326,89);LabelAt(ComponentCard,'直播组件',12,43);ButtonAt(ComponentCard,'安装 / 修复组件',448,37,110,@Install,2);
+  LabelAt(Basic,'服务端口',12,87);FLivePort:=V16Number(Self,Basic,FTools.LivePort,1024,65535,394,80,150);V16Rule(Self,Basic,120,555);
+  LabelAt(Basic,'观看人数上限',12,131);FLiveMaxViewers:=V16Number(Self,Basic,FTools.LiveMaxViewers,1,100,394,124,150);
+  Options:=Card(LiveBody,'画面参数',185,133);LabelAt(Options,'帧率',12,43);FLiveFPS:=V16Number(Self,Options,FTools.LiveFPS,1,30,394,36,150);V16Rule(Self,Options,76,555);
+  LabelAt(Options,'画质',12,87);FLiveQuality:=V16Number(Self,Options,FTools.LiveQuality,30,95,394,80,150);
+  ComponentCard:=Card(LiveBody,'组件管理',326,92);LabelAt(ComponentCard,'直播组件',12,35);ButtonAt(ComponentCard,'安装 / 修复组件',ComponentCard.Width-124,43,110,@Install,2);
   FShare:=TSharePage.Create(Self);FShare.Parent:=Share;FShare.Align:=alClient;
   FCursors:=TCursorPage.Create(Self);FCursors.Parent:=Cur;FCursors.Align:=alClient;
   FClocks:=TClockPage.Create(Self);FClocks.Parent:=Clock;FClocks.Align:=alClient;
@@ -168,6 +181,12 @@ begin
   Options:=Card(KeysBody,'编辑快捷键',185,540);KeyRow:=0;
   Key('Ctrl+C / 双击','复制截图');Key('Ctrl+S','保存截图');Key('Ctrl+Z / Ctrl+Y','撤销 / 重做');Key('Alt','像素放大镜');Key('Alt+Shift / Alt+C','切换颜色格式 / 复制颜色');Key('Enter / Esc','保存位置 / 取消');Key('Ctrl+Alt+D','录像框：绘图');Key('Ctrl+Alt+H','录像框：显示 / 隐藏工具条');Key('Ctrl+Shift+F / Ctrl+F','录像框：重新选择区域');Key('Ctrl+U','录像框：自定义尺寸');Key('Ctrl+Enter','录像框：全屏');Key('Ctrl+1 … Ctrl+9','录像框：尺寸预设');Key('方向键 / Shift+方向键','录像框：微调位置 / 尺寸');
   FShotKey.OnChange:=@HotkeyChanged;FRecordKey.OnChange:=@HotkeyChanged;FLiveKey.OnChange:=@HotkeyChanged;FAllShotKey.OnChange:=@HotkeyChanged;FAllRecordKey.OnChange:=@HotkeyChanged;FAllLiveKey.OnChange:=@HotkeyChanged;
+  FHotkeyFields[0]:=FShotKey;FHotkeyFields[1]:=FRecordKey;FHotkeyFields[2]:=FLiveKey;FHotkeyFields[3]:=FAllShotKey;FHotkeyFields[4]:=FAllRecordKey;FHotkeyFields[5]:=FAllLiveKey;
+  for I:=0 to High(FHotkeyFields)do begin
+    FHotkeyEnter[I]:=FHotkeyFields[I].OnEnter;FHotkeyExit[I]:=FHotkeyFields[I].OnExit;
+    FHotkeyFields[I].OnEnter:=@HotkeyFieldEnter;FHotkeyFields[I].OnExit:=@HotkeyFieldExit;
+  end;
+  OnActivate:=@HotkeyWindowActivated;OnDeactivate:=@HotkeyWindowDeactivated;
   FAboutScroll:=TV16ScrollBox.Create(Self);FAboutScroll.Parent:=About;FAboutScroll.Align:=alClient;FAboutScroll.BorderStyle:=bsNone;FAboutScroll.Color:=V16Background;FAboutScroll.HorzScrollBar.Visible:=False;
   Basic:=Card(FAboutScroll,'',0,64);Logo:=TPaintBox.Create(Self);Logo.Parent:=Basic;Logo.SetBounds(13,18,27,27);Logo.OnPaint:=@PaintLogo;
   with LabelAt(Basic,'桌面工具',49,10)do begin Font.Height:=-17;Font.Style:=[fsBold];end;Small(Basic,'截图 · 录屏 · 桌面直播 · 时钟',49,35);Small(Basic,'原生便携版',475,27);
@@ -202,7 +221,36 @@ begin
   AutoAdjustLayout(lapAutoAdjustForDPI,96,Screen.PixelsPerInch,1,1);
 end;
 procedure TClockSettingsForm.DiscardOnClose(Sender:TObject;var CanClose:Boolean);
-begin FCursors.CancelChanges;FClocks.CancelChanges;CanClose:=True;end;
+begin SetHotkeyEditing(False);FCursors.CancelChanges;FClocks.CancelChanges;CanClose:=True;end;
+procedure TClockSettingsForm.SetHotkeyEditing(Value:Boolean);
+begin
+ if FHotkeyEditing=Value then Exit;FHotkeyEditing:=Value;
+ if Assigned(FOnHotkeyEditingChanged)then FOnHotkeyEditingChanged(Self);
+end;
+procedure TClockSettingsForm.HotkeyFieldEnter(Sender:TObject);
+var I:Integer;
+begin
+ for I:=0 to High(FHotkeyFields)do if Sender=FHotkeyFields[I]then begin
+  if Assigned(FHotkeyEnter[I])then FHotkeyEnter[I](Sender);SetHotkeyEditing(True);Exit;
+ end;
+end;
+procedure TClockSettingsForm.HotkeyFieldExit(Sender:TObject);
+var I:Integer;
+begin
+ for I:=0 to High(FHotkeyFields)do if Sender=FHotkeyFields[I]then begin
+  if Assigned(FHotkeyExit[I])then FHotkeyExit[I](Sender);SetHotkeyEditing(False);Exit;
+ end;
+end;
+procedure TClockSettingsForm.HotkeyWindowActivated(Sender:TObject);
+var I:Integer;Editing:Boolean;
+begin
+ Editing:=False;for I:=0 to High(FHotkeyFields)do if(ActiveControl=FHotkeyFields[I])and FHotkeyFields[I].IsVisible then Editing:=True;
+ SetHotkeyEditing(Editing);
+end;
+procedure TClockSettingsForm.HotkeyWindowDeactivated(Sender:TObject);
+begin SetHotkeyEditing(False);end;
+procedure TClockSettingsForm.DoHide;
+begin SetHotkeyEditing(False);inherited DoHide;end;
 procedure TClockSettingsForm.BackToFiles(Sender:TObject);
 begin SelectToolPage(0);end;
 procedure TClockSettingsForm.AboutQuestion(Sender:TObject);
@@ -234,6 +282,7 @@ begin if FMedia<>nil then FHeadCount.Caption:=FMedia.CountCaption;end;
 Procedure TClockSettingsForm.NavigationChanged(Sender:TObject;User:Boolean);
 Begin
   If FNavigation.ItemIndex<0 Then Exit;
+  SetHotkeyEditing(False);
   If IsFileView Then
     Begin
       FPages.ActivePage := FMediaPage;

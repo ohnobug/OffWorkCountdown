@@ -50,7 +50,7 @@ var L:TLabel; Panel:TPanel; B:TButton;
   begin C:=FList.Columns.Add; C.Caption:=Caption; C.Width:=Width; end;
 begin
   inherited CreateNew(AOwner); Caption:='截图与录像'; Position:=poScreenCenter;
-  ClientWidth:=840; ClientHeight:=520; Color:=$00F8F7F4; Font.Name:='Microsoft YaHei UI'; Font.Size:=10;
+  ClientWidth:=840; ClientHeight:=520; Color:=V16Background; Font.Name:='Microsoft YaHei UI'; Font.Size:=10;
   Constraints.MinWidth:=720; Constraints.MinHeight:=400; OnClose:=@CloseList;
   FLibrary:=TRecordingLibrary.Create(ConfigFileName);
   Panel:=TPanel.Create(Self); Panel.Parent:=Self; Panel.Align:=alTop; Panel.Height:=100; Panel.BevelOuter:=bvNone;
@@ -65,7 +65,7 @@ begin
   B:=TV16Button.Create(Self); B.Parent:=Panel; B.Caption:='刷新'; B.SetBounds(258,10,51,31); B.OnClick:=@RefreshClicked;FRefresh:=B;
   FTabs:=TTabControl.Create(Self); FTabs.Parent:=Self; FTabs.Align:=alTop; FTabs.Height:=38;
   FTabs.Tabs.Add('截图'); FTabs.Tabs.Add('录像'); FTabs.TabIndex:=0; FTabs.OnChange:=@TabChanged;
-  FList:=TListView.Create(Self); FList.Parent:=Self; FList.Align:=alClient; FList.BorderSpacing.Around:=0;FList.Color:=clWhite;FList.BorderStyle:=bsNone;FList.Font.Name:='Microsoft YaHei UI';FList.Font.Height:=-12;
+  FList:=TV16ListView.Create(Self); FList.Parent:=Self; FList.Align:=alClient; FList.BorderSpacing.Around:=0;FList.Color:=V16Background;FList.BorderStyle:=bsNone;FList.Font.Name:='Microsoft YaHei UI';FList.Font.Height:=-12;
   FList.ShowColumnHeaders:=False;FList.OwnerDraw:=True;FList.OnDrawItem:=@DrawRow;
   FRowImages:=TImageList.Create(Self);FRowImages.Width:=1;FRowImages.Height:=34;FList.SmallImages:=FRowImages;
   FTableHeader:=TPaintBox.Create(Self);FTableHeader.Parent:=Self;FTableHeader.Align:=alTop;FTableHeader.Height:=35;FTableHeader.OnPaint:=@PaintTableHeader;
@@ -96,7 +96,7 @@ end;
 procedure TRecordingListForm.DrawRow(Sender:TCustomListView;Item:TListItem;R:TRect;State:TOwnerDrawState);
 var C:TCanvas;X,W,I:Integer;CellText:string;TextR:TRect;
 begin
-  C:=FList.Canvas;C.Brush.Color:=clWhite;if Item.Selected then C.Brush.Color:=$FFF3ED;C.FillRect(R);C.Font.Assign(FList.Font);C.Font.Color:=V16Text;X:=0;
+  C:=FList.Canvas;C.Brush.Color:=clWhite;if Item.Selected then C.Brush.Color:=$FFF3ED;C.FillRect(R);C.Font.Assign(FList.Font);C.Font.Height:=FList.Font.Height;C.Font.Color:=V16Text;X:=0;
   for I:=0 to FList.ColumnCount-1 do begin
     W:=FList.Column[I].Width;TextR:=Types.Rect(X+Scale96ToForm(10),R.Top,X+W-Scale96ToForm(8),R.Bottom);
     if I=0 then begin CellText:=Item.Caption;DrawV16Icon(C,Types.Rect(TextR.Left,R.Top+9,TextR.Left+16,R.Top+25),Ord(FTabs.TabIndex=0),V16Blue);Inc(TextR.Left,Scale96ToForm(24));end else CellText:=Item.SubItems[I-1];

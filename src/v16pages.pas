@@ -93,7 +93,7 @@ Type
       FWork,FWorld,FTimerPanel: TPanel;
       FTimerButton,FTimerReset,FAdjust,FAddButton,FRemoveButton: TButton;
       FSelected: TClockInstance;
-      FLoading: Boolean;
+      FLoading,FGridRefreshQueued: Boolean;
       FAccent: TColor;
       FHandColor: string;
       FUpdate: TTimer;
@@ -111,6 +111,8 @@ Type
       Procedure Tick(Sender:TObject);
       Procedure Adjust(Sender:TObject);
       Procedure BuildGrid;
+      Procedure QueueGridRefresh;
+      Procedure RefreshGrid(Data:PtrInt);
       Procedure Fill;
       Procedure PopulateInstances;
       Procedure ReadControls(Target:TClockInstance=Nil);
@@ -514,7 +516,7 @@ begin
  FLoading:=True;try LoadWorking;FAdjusted.Clear;Snapshot;PopulateInstances;finally FLoading:=False;end;BuildGrid;Fill;
 end;
 destructor TClockPage.Destroy;
-begin if FUpdate<>nil then FUpdate.Enabled:=False;FSnapshot.Free;FAdjusted.Free;FWorking.Free;inherited;end;
+begin Application.RemoveAsyncCalls(Self);if FUpdate<>nil then FUpdate.Enabled:=False;FSnapshot.Free;FAdjusted.Free;FWorking.Free;inherited;end;
 function TClockPage.BaseModel(TemplateIndex:Integer):TClockInstance;
 var I:Integer;
 begin Result:=nil;for I:=0 to FWorking.Count-1 do if FWorking.Item(I).TemplateIndex=TemplateIndex then Exit(FWorking.Item(I));end;
@@ -573,12 +575,23 @@ var I,J,Category,Index,CountEnabled,RowY,RowH:Integer;M:TClockInstance;Tile:TV16
     ScaleNew(Tile);Inc(J);if J mod 2=0 then begin Inc(RowY,RowH+5);RowH:=0;end;
   end;
 begin
+  if FGridRefreshQueued then begin Application.RemoveAsyncCalls(Self);FGridRefreshQueued:=False;end;
   FGrid.DisableAlign;try while FGrid.ControlCount>0 do FGrid.Controls[0].Free;J:=0;RowY:=0;RowH:=0;CountEnabled:=0;
     for I:=0 to FWorking.Count-1 do if FWorking.Item(I).Enabled then Inc(CountEnabled);
     FEnabledCount.Caption:='已启用 '+IntToStr(CountEnabled)+' 个';
     for I:=0 to 35 do AddTile(I,I,BaseModel(I));
     for I:=0 to FWorking.Count-1 do begin M:=FWorking.Item(I);if M<>BaseModel(M.TemplateIndex)then AddTile(1000+I,M.TemplateIndex,M);end;
   finally FGrid.EnableAlign;end;
+end;
+Procedure TClockPage.QueueGridRefresh;
+begin
+  if FGridRefreshQueued or(csDestroying in ComponentState)then Exit;
+  FGridRefreshQueued:=True;Application.QueueAsyncCall(@RefreshGrid,0);
+end;
+Procedure TClockPage.RefreshGrid(Data:PtrInt);
+begin
+  FGridRefreshQueued:=False;
+  if not(csDestroying in ComponentState)then BuildGrid;
 end;
 Procedure TClockPage.TilePaint(Sender:TObject);
 var P:TPaintBox;M:TClockInstance;Temp:Boolean;Index:Integer;F:TCustomForm;
@@ -588,16 +601,25 @@ begin
   try RenderWidget(P.Canvas,P.ClientRect,M,FWorking.Template(Index),UTCNow,False,False,wcLibrary,F.PixelsPerInch);finally if Temp then M.Free;end;
 end;
 Procedure TClockPage.TileClick(Sender:TObject);
-var M:TClockInstance;
+  var M:TClockInstance;TagValue:Integer;
 begin
-  M:=TileModel(TControl(Sender).Tag);if M=nil then M:=FWorking.Add(TControl(Sender).Tag);
-  SelectInstance(M);BuildGrid;
+  TagValue:=TControl(Sender).Tag;M:=TileModel(TagValue);
+  if M=nil then begin if(TagValue<0)or(TagValue>35)then Exit;M:=FWorking.Add(TagValue);end;
+  SelectInstance(M);QueueGridRefresh;
 end;
 Procedure TClockPage.ToggleTile(Sender:TObject);
-var M:TClockInstance;C:TCheckBox;
+  var M:TClockInstance;C:TCheckBox;EnabledValue:Boolean;TagValue:Integer;
 begin
-  C:=TCheckBox(Sender);M:=TileModel(C.Tag);if M=nil then M:=FWorking.Add(C.Tag);
-  if FSelected<>nil then ReadControls;M.Enabled:=C.Checked;SelectInstance(M);BuildGrid;
+  if FLoading then Exit;
+  C:=TCheckBox(Sender);EnabledValue:=C.Checked;TagValue:=C.Tag;M:=TileModel(TagValue);
+  if M=nil then begin if(TagValue<0)or(TagValue>35)then Exit;M:=FWorking.Add(TagValue);end;
+  // SelectInstance first commits the previous sidebar fields to their draft.
+  // Assigning Enabled before it would let that stale checkbox overwrite the
+  // user's new value when the card already represents FSelected.
+  SelectInstance(M);FSelected.Enabled:=EnabledValue;
+  FLoading:=True;try FEnabled.Checked:=EnabledValue;finally FLoading:=False;end;
+  // Keep Sender alive until its native BM_CLICK/BN_CLICKED stack has returned.
+  QueueGridRefresh;
 end;
 Procedure TClockPage.Filter(Sender:TObject);
 Begin

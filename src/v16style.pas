@@ -1,13 +1,23 @@
 unit V16Style;
 {$mode objfpc}{$H+}{$codepage utf8}
 interface
-uses Classes,SysUtils,Types,Math,Windows,Graphics,Controls,StdCtrls,ExtCtrls,LMessages,LCLType,Forms,Spin,ComCtrls;
+uses Classes,SysUtils,Types,Math,Windows,Graphics,Controls,StdCtrls,ExtCtrls,LMessages,LCLType,Forms,Spin,CommCtrl,ComCtrls;
 const
   V16Background=TColor($FBF8F6);V16Sidebar=TColor($F8F3F0);
   V16Border=TColor($EFE8E3);V16InputBorder=TColor($E9E1DB);
   V16Text=TColor($3B2B20);V16Muted=TColor($98877B);V16Blue=TColor($E97539);
   V16Selection=TColor($FCE9DF);V16SelectedInk=TColor($C95F24);
 type
+  TV16NumberEdit=class(TEdit)
+  private FMinimum,FMaximum:Integer;
+    function GetValue:Integer;
+  public property Value:Integer read GetValue;
+  end;
+  TV16ListView=class(TListView)
+  private FOldProc:Pointer;
+    procedure DrawBackground(DC:HDC);
+  protected procedure CreateWnd;override;procedure DestroyWnd;override;
+  end;
   TV16PageControl=class(TPageControl)
   private FOldProc:Pointer;procedure Draw(DC:HDC);procedure DrawFrame(DC:HDC);
   protected procedure CreateWnd;override;procedure DestroyWnd;override;
@@ -82,6 +92,7 @@ procedure DrawV16Icon(C:TCanvas;const R:TRect;Kind:Integer;Ink:TColor);
 function V16Card(Owner:TComponent;Parent:TWinControl;const Bounds:TRect;const Title:string=''):TV16Card;
 procedure V16Rule(Owner:TComponent;Parent:TWinControl;Y,Width:Integer);
 function V16Spin(Owner:TComponent;Parent:TWinControl;Value,MinValue,MaxValue,X,Y,W:Integer):TSpinEdit;
+function V16Number(Owner:TComponent;Parent:TWinControl;Value,MinValue,MaxValue,X,Y,W:Integer):TV16NumberEdit;
 function V16Edit(Owner:TComponent;Parent:TWinControl;const Value:string;X,Y,W:Integer):TEdit;
 procedure V16TextOut(C:TCanvas;const S:string;var R:TRect;Flags:Cardinal);
 implementation
@@ -94,19 +105,20 @@ begin
   finally RestoreDC(DC,State);end;
 end;
 function StyledProc(Wnd:HWND;Msg:UINT;WP:WPARAM;LP:LPARAM):LRESULT;stdcall;
-var C:TObject;Old:Pointer;DC:HDC;PS:Windows.TPaintStruct;Handled:Boolean;Track:TTrackMouseEvent;
+var C:TObject;Old:Pointer;DC:HDC;PS:Windows.TPaintStruct;Handled:Boolean;Track:Windows.TTrackMouseEvent;
 begin
   C:=TObject(GetPropW(Wnd,'OWC.V16.Style'));Old:=nil;Handled:=False;
-  if C is TV16Button then Old:=TV16Button(C).FOldProc else if C is TV16Combo then Old:=TV16Combo(C).FOldProc else if C is TV16Segments then Old:=TV16Segments(C).FOldProc else if C is TV16Slider then Old:=TV16Slider(C).FOldProc else if C is TV16PageControl then Old:=TV16PageControl(C).FOldProc else if C is TV16CheckBox then Old:=TV16CheckBox(C).FOldProc;
+  if C is TV16Button then Old:=TV16Button(C).FOldProc else if C is TV16Combo then Old:=TV16Combo(C).FOldProc else if C is TV16Segments then Old:=TV16Segments(C).FOldProc else if C is TV16Slider then Old:=TV16Slider(C).FOldProc else if C is TV16PageControl then Old:=TV16PageControl(C).FOldProc else if C is TV16CheckBox then Old:=TV16CheckBox(C).FOldProc else if C is TV16ListView then Old:=TV16ListView(C).FOldProc;
   if C is TV16Button then begin
-    if(Msg=WM_MOUSEMOVE)and not TV16Button(C).FHover then begin TV16Button(C).FHover:=True;FillChar(Track,SizeOf(Track),0);Track.cbSize:=SizeOf(Track);Track.dwFlags:=TME_LEAVE;Track.hwndTrack:=Wnd;TrackMouseEvent(Track);TV16Button(C).Invalidate;end;
+    if(Msg=WM_MOUSEMOVE)and not TV16Button(C).FHover then begin TV16Button(C).FHover:=True;FillChar(Track,SizeOf(Track),0);Track.cbSize:=SizeOf(Track);Track.dwFlags:=TME_LEAVE;Track.hwndTrack:=Wnd;Windows.TrackMouseEvent(Track);TV16Button(C).Invalidate;end;
     if Msg=WM_MOUSELEAVE then begin TV16Button(C).FHover:=False;TV16Button(C).Invalidate;end;
   end;
   if C is TV16CheckBox then begin
-    if(Msg=WM_MOUSEMOVE)and not TV16CheckBox(C).FHover then begin TV16CheckBox(C).FHover:=True;FillChar(Track,SizeOf(Track),0);Track.cbSize:=SizeOf(Track);Track.dwFlags:=TME_LEAVE;Track.hwndTrack:=Wnd;TrackMouseEvent(Track);TV16CheckBox(C).Invalidate;end;
+    if(Msg=WM_MOUSEMOVE)and not TV16CheckBox(C).FHover then begin TV16CheckBox(C).FHover:=True;FillChar(Track,SizeOf(Track),0);Track.cbSize:=SizeOf(Track);Track.dwFlags:=TME_LEAVE;Track.hwndTrack:=Wnd;Windows.TrackMouseEvent(Track);TV16CheckBox(C).Invalidate;end;
     if Msg=WM_MOUSELEAVE then begin TV16CheckBox(C).FHover:=False;TV16CheckBox(C).Invalidate;end;
   end;
   if(C is TV16PageControl)and(Msg=WM_ERASEBKGND)then begin TV16PageControl(C).Draw(HDC(WP));Exit(1);end;
+  if(C is TV16ListView)and(Msg=WM_ERASEBKGND)then begin TV16ListView(C).DrawBackground(HDC(WP));Exit(1);end;
   if(C is TV16PageControl)and(Msg=WM_PRINT)then begin Result:=CallWindowProcW(WNDPROC(Old),Wnd,Msg,WP,LP);TV16PageControl(C).DrawFrame(HDC(WP));Exit;end;
   if(Msg=WM_PAINT)or(Msg=WM_PRINTCLIENT)or((C is TV16CheckBox)and(Msg=WM_PRINT))then begin
     Handled:=(C is TV16CheckBox)or(C is TV16PageControl)or(C is TV16Button)or(C is TV16Segments)or(C is TV16Slider)or((C is TV16Combo)and(TV16Combo(C).Style=csDropDownList));
@@ -118,6 +130,25 @@ begin
   end;
   if Old<>nil then Result:=CallWindowProcW(WNDPROC(Old),Wnd,Msg,WP,LP)else Result:=DefWindowProcW(Wnd,Msg,WP,LP);
   if(C is TV16CheckBox)and(Msg in[BM_SETCHECK,BM_SETSTATE,WM_ENABLE,WM_SETFOCUS,WM_KILLFOCUS])then TV16CheckBox(C).Invalidate;
+end;
+procedure TV16ListView.CreateWnd;
+begin
+  inherited;
+  SetPropW(Handle,'OWC.V16.Style',THandle(Self));
+  FOldProc:=Pointer(SetWindowLongPtrW(Handle,GWLP_WNDPROC,PtrInt(@StyledProc)));
+  SendMessageW(Handle,LVM_SETBKCOLOR,0,ColorToRGB(Color));
+  SendMessageW(Handle,LVM_SETTEXTBKCOLOR,0,ColorToRGB(Color));
+end;
+procedure TV16ListView.DestroyWnd;
+begin
+  if HandleAllocated then begin SetWindowLongPtrW(Handle,GWLP_WNDPROC,PtrInt(FOldProc));RemovePropW(Handle,'OWC.V16.Style');end;
+  FOldProc:=nil;inherited;
+end;
+procedure TV16ListView.DrawBackground(DC:HDC);
+var R:TRect;B:HBRUSH;
+begin
+  if DC=0 then Exit;Windows.GetClientRect(Handle,R);B:=CreateSolidBrush(ColorToRGB(Color));
+  try Windows.FillRect(DC,R,B);finally DeleteObject(B);end;
 end;
 procedure TV16PageControl.CreateWnd;
 begin inherited;SetPropW(Handle,'OWC.V16.Style',THandle(Self));FOldProc:=Pointer(SetWindowLongPtrW(Handle,GWLP_WNDPROC,PtrInt(@StyledProc)));end;
@@ -265,6 +296,19 @@ var Frame:TV16Card;
 begin
   Frame:=TV16Card.Create(Owner);Frame.Parent:=Parent;Frame.InputFrame:=True;Frame.Radius:=5;Frame.SetBounds(X,Y,W,31);
   Result:=TEdit.Create(Owner);Result.Parent:=Frame;Result.BorderStyle:=bsNone;Result.AutoSize:=False;Result.SetBounds(9,6,W-18,19);Result.Text:=Value;Result.Color:=clWhite;Result.OnEnter:=@Frame.FieldEnter;Result.OnExit:=@Frame.FieldExit;
+end;
+function TV16NumberEdit.GetValue:Integer;
+begin
+  if not TryStrToInt(Trim(Text),Result)then raise EConvertError.Create('请输入整数');
+  if(Result<FMinimum)or(Result>FMaximum)then raise EConvertError.CreateFmt('数值范围为 %d 到 %d',[FMinimum,FMaximum]);
+end;
+function V16Number(Owner:TComponent;Parent:TWinControl;Value,MinValue,MaxValue,X,Y,W:Integer):TV16NumberEdit;
+var Frame:TV16Card;
+begin
+  Frame:=TV16Card.Create(Owner);Frame.Parent:=Parent;Frame.InputFrame:=True;Frame.Radius:=5;Frame.SetBounds(X,Y,W,31);
+  Result:=TV16NumberEdit.Create(Owner);Result.Parent:=Frame;Result.BorderStyle:=bsNone;Result.AutoSize:=False;
+  Result.SetBounds(9,6,W-18,19);Result.Color:=clWhite;Result.NumbersOnly:=True;Result.FMinimum:=MinValue;Result.FMaximum:=MaxValue;
+  Result.Text:=IntToStr(Value);Result.OnEnter:=@Frame.FieldEnter;Result.OnExit:=@Frame.FieldExit;
 end;
 procedure TV16Segments.CreateWnd;
 begin inherited;SetPropW(Handle,'OWC.V16.Style',THandle(Self));FOldProc:=Pointer(SetWindowLongPtrW(Handle,GWLP_WNDPROC,PtrInt(@StyledProc)));end;
