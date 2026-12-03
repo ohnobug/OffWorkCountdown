@@ -1,5 +1,7 @@
-param([string]$Version = '2.2.0', [string]$LazarusDir = 'D:\lazarus', [switch]$SkipBuild, [string]$BinaryPath='bin\OffWorkCountdown.exe')
+param([string]$Version = '2.2.0', [string]$LazarusDir = 'D:\lazarus', [switch]$SkipBuild, [string]$BinaryPath='bin\OffWorkCountdown.exe', [switch]$Lite, [switch]$FullRuntime)
 $ErrorActionPreference = 'Stop'
+if ($Lite -and $FullRuntime) { throw 'Choose Lite or FullRuntime, not both.' }
+$Lite = !$FullRuntime
 if ($Version -notmatch '^\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?$') { throw 'Invalid release version.' }
 Push-Location $PSScriptRoot
 try {
@@ -17,6 +19,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs') -Destination $stageDir -Recurse
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tools') -Destination $stageDir -Recurse
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'web') -Destination $stageDir -Recurse
+    if (!$Lite) {
     $liveDestination = Join-Path $stageDir 'runtime\live'
     New-Item -ItemType Directory -Path $liveDestination -Force | Out-Null
     foreach ($liveFile in @('lighttpd.exe','lighttpd-LICENSE.txt','mediamtx.exe','MediaMTX-LICENSE.txt')) {
@@ -27,14 +30,17 @@ try {
         New-Item -ItemType Directory -Path (Join-Path $stageDir 'runtime') -Force | Out-Null
         Copy-Item -LiteralPath $pythonRuntime -Destination (Join-Path $stageDir 'runtime\python') -Recurse
     }
+    } else { Set-Content -LiteralPath (Join-Path $stageDir 'portable.ini') -Value '[Portable]' -Encoding ascii }
     $exeHash = (Get-FileHash -LiteralPath (Join-Path $stageDir $binaryName) -Algorithm SHA256).Hash.ToLowerInvariant()
     Set-Content -LiteralPath (Join-Path $stageDir 'SHA256SUMS.txt') -Value ($exeHash + '  ' + $binaryName) -Encoding ascii
-    $zipName = $projectName + '-v' + $Version + '-windows-x64.zip'
+    $flavor = if ($Lite) { '-portable-lite-windows-x64.zip' } else { '-windows-x64.zip' }
+    $zipName = $projectName + '-v' + $Version + $flavor
     $zipPath = Join-Path $releaseDir $zipName
     Compress-Archive -Path (Join-Path $stageDir '*') -DestinationPath $zipPath -CompressionLevel Optimal -Force
     Copy-Item -LiteralPath (Join-Path $stageDir $binaryName) -Destination (Join-Path $releaseDir $binaryName) -Force
     $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    Set-Content -LiteralPath (Join-Path $releaseDir 'SHA256SUMS.txt') -Value @(
+    $checksumName = if ($Lite) { 'SHA256SUMS-lite.txt' } else { 'SHA256SUMS.txt' }
+    Set-Content -LiteralPath (Join-Path $releaseDir $checksumName) -Value @(
         ($exeHash + '  ' + $binaryName), ($zipHash + '  ' + $zipName)
     ) -Encoding ascii
     Write-Output ('Release files: ' + $releaseDir)

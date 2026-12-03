@@ -12,6 +12,7 @@ type
     FSubtitle,FEmpty:TLabel;
     FPlay,FShowFile:TButton;
     FTabs:TTabControl;
+    FHeader:TPanel;
     procedure RefreshClicked(Sender:TObject);
     procedure PlayClicked(Sender:TObject);
     procedure ShowFileClicked(Sender:TObject);
@@ -20,25 +21,28 @@ type
     procedure TabChanged(Sender:TObject);
     function SelectedFile:string;
   public
-    constructor CreateList;
+    constructor CreateList(AOwner:TComponent=nil);
     destructor Destroy; override;
     procedure Reload(const Folder,ExcludedFile,SelectedPath:string);
     procedure AddCompleted(const Path:string; DurationMS:QWord; ImageWidth,ImageHeight:Integer);
     procedure SelectKind(Kind:TMediaKind);
+    procedure EmbedIn(Host:TWinControl);
+    property CurrentFile:string read SelectedFile;
   end;
 implementation
 uses AppConfig, ToolsConfig;
-constructor TRecordingListForm.CreateList;
+constructor TRecordingListForm.CreateList(AOwner:TComponent);
 var L:TLabel; Panel:TPanel; B:TButton;
   procedure Column(const Caption:string; Width:Integer);
   var C:TListColumn;
   begin C:=FList.Columns.Add; C.Caption:=Caption; C.Width:=Width; end;
 begin
-  inherited CreateNew(nil); Caption:='截图与录像'; Position:=poScreenCenter;
+  inherited CreateNew(AOwner); Caption:='截图与录像'; Position:=poScreenCenter;
   ClientWidth:=840; ClientHeight:=520; Color:=$00F8F7F4; Font.Name:='Microsoft YaHei UI'; Font.Size:=10;
   Constraints.MinWidth:=720; Constraints.MinHeight:=400; OnClose:=@CloseList;
   FLibrary:=TRecordingLibrary.Create(ExtractFilePath(ConfigFileName)+'media-library.json');
   Panel:=TPanel.Create(Self); Panel.Parent:=Self; Panel.Align:=alTop; Panel.Height:=100; Panel.BevelOuter:=bvNone;
+  FHeader:=Panel;
   L:=TLabel.Create(Self); L.Parent:=Panel; L.Caption:='截图与录像'; L.Font.Size:=20; L.Font.Style:=[fsBold]; L.SetBounds(24,16,280,32);
   FSubtitle:=TLabel.Create(Self); FSubtitle.Parent:=Panel; FSubtitle.SetBounds(24,60,680,24); FSubtitle.Font.Color:=$00675B51; FSubtitle.AutoSize:=False;
   Panel:=TPanel.Create(Self); Panel.Parent:=Self; Panel.Align:=alBottom; Panel.Height:=72; Panel.BevelOuter:=bvNone;
@@ -50,12 +54,18 @@ begin
   FList:=TListView.Create(Self); FList.Parent:=Self; FList.Align:=alClient; FList.BorderSpacing.Around:=24;
   FList.ViewStyle:=vsReport; FList.RowSelect:=True; FList.ReadOnly:=True; FList.HideSelection:=False;
   FList.OnDblClick:=@PlayClicked; FList.OnSelectItem:=@SelectionChanged;
-  Column('文件名',285); Column('录制时间',160); Column('时长',85); Column('大小',90); Column('画面',105);
+  Column('文件名',220); Column('保存时间',150); Column('时长',70); Column('大小',75); Column('画面',95);
   FEmpty:=TLabel.Create(Self); FEmpty.Parent:=FList;
   FEmpty.SetBounds(24,72,600,30); FEmpty.Font.Color:=$00675B51;
 end;
 destructor TRecordingListForm.Destroy;
 begin FList.OnSelectItem:=nil; FList.Items.Clear; FLibrary.Free; inherited Destroy; end;
+procedure TRecordingListForm.EmbedIn(Host:TWinControl);
+begin
+  BorderStyle:=bsNone; Constraints.MinWidth:=0; Constraints.MinHeight:=0;
+  Position:=poDesigned; Parent:=Host; Align:=alClient; ShowInTaskbar:=stNever;
+  FHeader.Hide; FTabs.Hide; Show;
+end;
 function TRecordingListForm.SelectedFile:string;
 begin Result:=''; if FList.Selected<>nil then Result:=TRecordingEntry(FList.Selected.Data).FileName; end;
 procedure TRecordingListForm.SelectionChanged(Sender:TObject; Item:TListItem; Selected:Boolean);
@@ -71,6 +81,7 @@ begin if FFolder<>'' then Reload(FFolder,FExcluded,''); end;
 procedure TRecordingListForm.Reload(const Folder,ExcludedFile,SelectedPath:string);
 var I:Integer; E:TRecordingEntry; Item:TListItem; Seconds:QWord; Config:TDesktopToolsConfig;
 begin
+  FList.HandleNeeded;
   FFolder:=Folder; FExcluded:=ExcludedFile; FList.Items.Clear; FLibrary.Refresh(Folder,ExcludedFile);
   Config:=LoadToolsConfig; FLibrary.Refresh(Config.ScreenshotDir,ExcludedFile);
   FList.Items.BeginUpdate;
@@ -88,8 +99,8 @@ begin
     if (FList.Selected=nil)and(FList.Items.Count>0) then FList.Items[0].Selected:=True;
   finally FList.Items.EndUpdate; end;
   if FTabs.TabIndex=0 then
-  begin FEmpty.Caption:='还没有截图。按 F1 截图后会保存到这里。'; FPlay.Caption:='打开图片'; FSubtitle.Caption:=Format('%d 张截图  ·  %s',[FList.Items.Count,Config.ScreenshotDir]); end
-  else begin FEmpty.Caption:='还没有录像。按 F2 选好区域后开始录制。'; FPlay.Caption:='播放'; FSubtitle.Caption:=Format('%d 个录像  ·  %s',[FList.Items.Count,Folder]); end;
+  begin FEmpty.Caption:='暂无截屏文件'; FPlay.Caption:='打开图片'; FSubtitle.Caption:=Format('%d 张截图  ·  %s',[FList.Items.Count,Config.ScreenshotDir]); end
+  else begin FEmpty.Caption:='暂无录像文件'; FPlay.Caption:='播放'; FSubtitle.Caption:=Format('%d 个录像  ·  %s',[FList.Items.Count,Folder]); end;
   FEmpty.Visible:=FList.Items.Count=0; FPlay.Enabled:=SelectedFile<>''; FShowFile.Enabled:=FPlay.Enabled;
 end;
 procedure TRecordingListForm.RefreshClicked(Sender:TObject);

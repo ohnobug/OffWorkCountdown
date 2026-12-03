@@ -54,6 +54,14 @@ begin
     Result.LiveKey := I.ReadString('Live','Hotkey','F3');
     Result.ScreenshotDir := I.ReadString('Screenshot','Directory',Base + '\Pictures\OffWorkCountdown');
     Result.RecordDir := I.ReadString('Recording','Directory',Base + '\Videos\OffWorkCountdown');
+    if IsPortableMode then
+    begin
+      Base:=ExtractFilePath(ExpandFileName(ParamStr(0)));
+      Result.ScreenshotDir:=I.ReadString('Screenshot','Directory',Base+'screenshots');
+      Result.RecordDir:=I.ReadString('Recording','Directory',Base+'recordings');
+      if (Copy(Result.ScreenshotDir,2,1)<>':')and(Copy(Result.ScreenshotDir,1,1)<>'\') then Result.ScreenshotDir:=ExpandFileName(Base+Result.ScreenshotDir);
+      if (Copy(Result.RecordDir,2,1)<>':')and(Copy(Result.RecordDir,1,1)<>'\') then Result.RecordDir:=ExpandFileName(Base+Result.RecordDir);
+    end;
     Result.RecordFPS := I.ReadInteger('Recording','FPS',30);
     if (Result.RecordFPS < 1) or (Result.RecordFPS > 60) then Result.RecordFPS := 30;
     Result.RecordCursor := I.ReadBool('Recording','Cursor',True);
@@ -68,17 +76,23 @@ begin
   finally I.Free; end;
 end;
 procedure SaveToolsConfig(const C: TDesktopToolsConfig);
-var I: TMemIniFile; Path: string;
+var I: TMemIniFile; Path,ShotDir,RecordDir,Base: string;
 begin
   Path := ConfigPath;
+  ShotDir:=C.ScreenshotDir; RecordDir:=C.RecordDir; Base:=ExtractFilePath(ExpandFileName(ParamStr(0)));
+  if IsPortableMode then
+  begin
+    if SameText(Copy(ShotDir,1,Length(Base)),Base) then ShotDir:=ExtractRelativePath(Base,ShotDir);
+    if SameText(Copy(RecordDir,1,Length(Base)),Base) then RecordDir:=ExtractRelativePath(Base,RecordDir);
+  end;
   ForceDirectories(ExtractFileDir(Path));
   I := TMemIniFile.Create(Path + '.tmp');
   try
     I.WriteString('Screenshot','Hotkey',C.ScreenshotKey);
     I.WriteBool('Screenshot','SaveHistory',C.SaveScreenshotHistory);
-    I.WriteString('Screenshot','Directory',C.ScreenshotDir);
+    I.WriteString('Screenshot','Directory',ShotDir);
     I.WriteString('Recording','Hotkey',C.RecordKey);
-    I.WriteString('Recording','Directory',C.RecordDir);
+    I.WriteString('Recording','Directory',RecordDir);
     I.WriteInteger('Recording','FPS',C.RecordFPS);
     I.WriteBool('Recording','Cursor',C.RecordCursor);
     I.WriteString('Live','Hotkey',C.LiveKey);

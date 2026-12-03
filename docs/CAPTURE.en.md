@@ -18,7 +18,7 @@ Press F2 and select a region. A hollow, independent frame remains on the live de
 
 ## F3 live viewing
 
-Press F3 and select a region. An independent hollow frame leaves the desktop live and interactive. Drag the toolbar background to move it, and edges/corners to resize. Click **开始推流** inside it to start. Minimum frame size is 192 × 100 pixels. Capture bounds stay fixed while recording/streaming; stop to adjust again. Copy the full viewing URL and open it on another LAN device. **停止直播** stops streaming. **收起** hides the control window; F3 shows it again.
+Press F3 and select a region. An independent hollow frame leaves the desktop live and interactive. Drag the toolbar background to move it, and edges/corners to resize. Click **开始推流** on its attached toolbar to start. Minimum frame size is 192 × 100 pixels. Capture bounds stay fixed while recording/streaming; stop to adjust again. Copy the full viewing URL and open it on another LAN device. **停止直播** stops streaming. **收起** hides the control window; F3 shows it again.
 
 The DLL manages native lighttpd, FFmpeg H264 publishing and MediaMTX/WebRTC delivery. Each session has a new random viewing path. Old URLs stop working when streaming ends. Select the real LAN address rather than 127.0.0.1. Port 8765 is preferred; an available port is selected if it is already occupied. Windows may ask you to allow lighttpd and MediaMTX network access; the app does not change firewall rules. Web-page HTTP and WebRTC media are separate connections. No public Internet relay or remote-control feature is configured.
 
@@ -28,4 +28,4 @@ Defaults are 15 FPS, quality 75 and a 10-viewer cap. The cap can be set to 1–1
 
 The sidebar separates screenshot, recording, live, clock and shortcut settings. The central **快捷键** page and individual feature pages edit the same F1/F2/F3 values with two-way synchronization. Clock position adjustment is inside **时钟 → 外观**. F12 is reserved by Windows. If Snipaste owns F1/F3, exit it or choose different shortcuts.
 
-Double-click the tray icon to open **截图与录像**, with separate screenshot and video lists. Double-click an entry to open it; reveal it in Explorer or refresh the list. Screenshot originals are automatically archived by default; turn off **自动保存截图到列表** in screenshot settings to disable that. Manually saved edits are also indexed. Double-clicking a pinned screenshot copies it without darkening its content. Right-click the tray for settings or **调整下班倒计时位置**.
+Double-click the tray icon to open **截图与录像**, with separate screenshot and video lists. Double-click an entry to open it; reveal it in Explorer or refresh the list. Screenshot originals are automatically archived by default; turn off **自动保存截图到列表** in screenshot settings to disable that. Manually saved edits are also indexed. Double-clicking a pinned screenshot copies it without darkening its content. Right-click the tray for settings or **调整倒计时位置**.

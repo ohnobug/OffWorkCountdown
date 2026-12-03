@@ -5,7 +5,7 @@ unit SettingsDialog;
 interface
 
 uses Classes, SysUtils, Math, DateUtils, Windows, Forms, Controls, Graphics, StdCtrls,
-  ComCtrls, ExtCtrls, Spin, Types, Dialogs, ShellAPI, LCLType, AppConfig, WorkClock, CardRenderer, ToolsConfig;
+  ComCtrls, ExtCtrls, Spin, Types, Dialogs, ShellAPI, LCLType, AppConfig, WorkClock, CardRenderer, ToolsConfig, RecordingListForm, RecordingLibrary;
 
 type
   TClockSettingsForm = class(TForm)
@@ -31,6 +31,12 @@ type
     FNavigation:TListBox;
     FCategories:TPageControl;
     FPageTitle:TLabel;
+    FMediaPage:TTabSheet;
+    FMedia:TRecordingListForm;
+    FSaveButton,FCancelButton:TButton;
+    FOnApply,FOnAdjust,FOnCancel,FOnPageChanged:TNotifyEvent;
+    procedure RequestCancel(Sender:TObject);
+    procedure RequestAdjust(Sender:TObject);
     procedure NavigationChanged(Sender:TObject; User:Boolean);
     procedure DrawNavigation(Control:TWinControl; Index:Integer; ARect:TRect; State:TOwnerDrawState);
     procedure HotkeyChanged(Sender:TObject);
@@ -51,9 +57,18 @@ type
     constructor CreateSettings(AOwner: TComponent; const Config: TClockConfig);
     function Value: TClockConfig;
     function ToolsValue:TDesktopToolsConfig;
+    function MediaList:TRecordingListForm;
+    function IsFileView:Boolean;
+    procedure ShowFiles(Kind:TMediaKind; const Folder,Excluded,SelectedPath:string);
+    procedure SelectSettings;
+    property OnApply:TNotifyEvent read FOnApply write FOnApply;
+    property OnAdjust:TNotifyEvent read FOnAdjust write FOnAdjust;
+    property OnCancel:TNotifyEvent read FOnCancel write FOnCancel;
+    property OnPageChanged:TNotifyEvent read FOnPageChanged write FOnPageChanged;
   end;
 
 implementation
+uses CaptureIcons;
 
 
 function ParseTime(const Text: string; out Minute: Integer): Boolean;
@@ -192,7 +207,13 @@ begin
   if not Collect(C, Err) then begin FError.Caption := Err; Exit; end;
   Tools:=ToolsValue;
   if not ValidateToolsConfig(Tools,Err) then begin FError.Caption:=Err; Exit; end;
-  FValue := C; FTools:=Tools; ModalResult := mrOK;
+  FValue := C; FTools:=Tools;
+  if Assigned(FOnApply) then
+  begin
+    try FOnApply(Self); FError.Font.Color:=$003F6547; FError.Caption:='已保存';
+    except on E:Exception do begin FError.Font.Color:=clRed; FError.Caption:=E.Message; end; end;
+  end
+  else ModalResult := mrOK;
 end;
 
 function TClockSettingsForm.ToolsValue:TDesktopToolsConfig;
@@ -212,11 +233,12 @@ begin
     if TControl(Sender).Tag=0 then FShotDir.Text:=Path else FRecordDir.Text:=Path;
 end;
 procedure TClockSettingsForm.InstallComponents(Sender:TObject);
-var Path:string;
+var Path:string; Parameters:UnicodeString;
 begin
   Path:=ToolsRoot+'\Install-Components.cmd';
   if not FileExists(Path) then begin MessageDlg('找不到安装入口，请完整解压下载包后重试。',mtError,[mbOK],0); Exit; end;
-  if ShellExecuteW(Handle,'open',PWideChar(UTF8Decode(Path)),nil,
+  case TComponent(Sender).Tag of 1:Parameters:='Recording'; 2:Parameters:='Live'; else Parameters:='OCR'; end;
+  if ShellExecuteW(Handle,'open',PWideChar(UTF8Decode(Path)),PWideChar(Parameters),
     PWideChar(UTF8Decode(ToolsRoot)),SW_SHOWNORMAL)<=32 then
     MessageDlg('无法启动组件安装，请打开软件目录中的 Install-Components.cmd。',mtError,[mbOK],0);
 end;

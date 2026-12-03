@@ -6,7 +6,9 @@ uses Interfaces, Forms, Classes, SysUtils, Types, Windows, Graphics, Controls,
   AppConfig, ToolsConfig, CaptureIcons, LMessages;
 type TDriver=class
   Starts:Integer; Bounds:TRect;
+  LastCommand:TRegionCommand;
   procedure Start(Sender:TObject; const Region:TRect);
+  procedure Action(Sender:TObject; Command:TRegionCommand);
 end;
 var Count,I,J:Integer; Base,OldBase,OldProfile,Movie,Shot:string; L:TRecordingLibrary;
     F:TFileStream; Picker:TRegionPicker; Driver:TDriver; R,D:TRect; Region:HRGN;
@@ -17,6 +19,8 @@ procedure Check(OK:Boolean; const Name:string);
 begin Inc(Count); if not OK then begin WriteLn('FAIL: '+Name); Flush(Output); Halt(1); end; WriteLn('PASS: '+Name); end;
 procedure TDriver.Start(Sender:TObject; const Region:TRect);
 begin Inc(Starts); Bounds:=Region; end;
+procedure TDriver.Action(Sender:TObject; Command:TRegionCommand);
+begin LastCommand:=Command; end;
 procedure Touch(const Path:string);
 var V:Byte;
 begin F:=TFileStream.Create(Path,fmCreate); try V:=0; F.WriteBuffer(V,1); finally F.Free; end; end;
@@ -82,6 +86,14 @@ begin
       Check(not PtInRegion(Region,100,100),'region frame has a real input hole for live desktop'); DeleteObject(Region);
       Check(Driver.Starts=0,'preparing region does not start streaming'); Picker.Start;
       Check((Driver.Starts=1)and(Driver.Bounds.Left=100)and(Driver.Bounds.Right=500),'start uses selected screen coordinates');
+      Picker.OnAction:=@Driver.Action; Picker.UpdateSession('直播中','复制地址',True,True);
+      Check(Picker.Active and Picker.Visible,'active session keeps the outline and attached controls visible');
+      Picker.OnMouseDown(Picker,mbLeft,[],1,1); Picker.OnMouseMove(Picker,[ssLeft],30,30);
+      Check((Picker.Region.Left=100)and(Picker.Region.Right=500),'active region stays fixed to encoder coordinates');
+      Picker.Start; Check((Driver.Starts=1)and(Driver.LastCommand=rcCopyURL),'live primary control copies URL without restarting session');
+      Picker.PopupMenu.OnPopup(Picker.PopupMenu);
+      Check(not Picker.PopupMenu.Items[3].Enabled,'region reselection is disabled during active streaming');
+      Picker.HidePicker;
       D:=Types.Rect(-1920,-1080,1920,1080); R:=AdjustRegion(Types.Rect(-500,100,-100,400),D,9,-4000,4000);
       Check((R.Left=-1920)and(R.Bottom=1080)and(R.Right-R.Left=400),'moving clamps region across negative-coordinate desktop');
       for I:=1 to 8 do
@@ -96,7 +108,7 @@ begin
       for I:=0 to Settings.ComponentCount-1 do
       begin
         if Settings.Components[I] is TListBox then Nav:=TListBox(Settings.Components[I]);
-        if (Settings.Components[I] is TPageControl)and(TPageControl(Settings.Components[I]).PageCount=5) then Pages:=TPageControl(Settings.Components[I]);
+        if (Settings.Components[I] is TPageControl)and(TPageControl(Settings.Components[I]).PageCount=6) then Pages:=TPageControl(Settings.Components[I]);
         if Settings.Components[I] is TEdit then
         begin
           if TEdit(Settings.Components[I]).Parent is TTabSheet then
@@ -108,20 +120,27 @@ begin
         if (Settings.Components[I] is TButton)and(TButton(Settings.Components[I]).Caption='调整位置') then Adjust:=TButton(Settings.Components[I]);
       end;
       Check(Assigned(Nav)and Assigned(Pages)and not Pages.ShowTabs,'settings use sidebar without misaligned top tabs');
-      Check((Nav.Items.Count=5)and(Nav.Items[4]='快捷键'),'settings retain separate features plus shortcut page');
+      Check((Nav.Items.Count=7)and(Nav.Items[0]='录像列表')and(Nav.Items[6]='快捷键'),'one sidebar includes recordings, screenshots and configuration');
       Check(Assigned(KeyMain)and Assigned(KeyAll),'screenshot shortcut exists in both pages');
       KeyAll.Text:='Ctrl+Alt+A'; Check(KeyMain.Text=KeyAll.Text,'central shortcut change updates feature page');
       KeyMain.Text:='Ctrl+Alt+B'; Check(KeyAll.Text=KeyMain.Text,'feature shortcut change updates central page');
       Check(Settings.ToolsValue.ScreenshotKey='Ctrl+Alt+B','saving uses synchronized shortcut');
       KeyMain.Text:='F1';
       Check(Assigned(Adjust)and(Adjust.Parent is TTabSheet)and(TTabSheet(Adjust.Parent).Caption='外观'),'adjust position belongs to clock appearance page');
-      for I:=0 to 4 do
+      for I:=2 to 6 do
       begin
-        Nav.ItemIndex:=I; Nav.OnSelectionChange(Nav,True); Check(Pages.ActivePageIndex=I,'sidebar changes category '+IntToStr(I));
+        Nav.ItemIndex:=I; Nav.OnSelectionChange(Nav,True); Check(Pages.ActivePageIndex=I-1,'sidebar changes category '+IntToStr(I));
       end;
-      Nav.ItemIndex:=0; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-screenshot.png');
-      Nav.ItemIndex:=2; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-live.png');
-      Nav.ItemIndex:=4; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-hotkeys.png');
+      Settings.MediaList.AddCompleted(Movie,5123,320,180);
+      Settings.ShowFiles(mkRecording,Base,Base+'\saving.mp4',Movie);
+      WriteLn('MEDIA: nav=',Nav.ItemIndex,' page=',Pages.ActivePageIndex,' selected=',Settings.MediaList.CurrentFile,' wanted=',Movie);
+      Check((Nav.ItemIndex=0)and(Pages.ActivePageIndex=0)and SameText(Settings.MediaList.CurrentFile,Movie),'tray destination is recording list in the same right pane');
+      RenderSettings('workspace-recordings.png');
+      Settings.ShowFiles(mkScreenshot,Base,Base+'\saving.mp4',''); Check((Nav.ItemIndex=1)and(Settings.MediaList.Parent=Pages.ActivePage),'screenshot list shares the embedded media pane');
+      Settings.SelectSettings; Check((Nav.ItemIndex=2)and not Settings.IsFileView,'settings entry selects configuration in the same window');
+      Nav.ItemIndex:=2; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-screenshot.png');
+      Nav.ItemIndex:=4; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-live.png');
+      Nav.ItemIndex:=6; Nav.OnSelectionChange(Nav,True); RenderSettings('settings-hotkeys.png');
     finally Settings.Free; end;
     Touch(Shot); Media:=TRecordingListForm.CreateList;
     try

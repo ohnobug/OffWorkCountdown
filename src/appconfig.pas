@@ -19,6 +19,7 @@ type
   end;
 
 function ConfigFileName: string;
+function IsPortableMode:Boolean;
 function LoadConfig: TClockConfig;
 procedure SaveConfig(const Config: TClockConfig);
 function ConfigSchedule(const Config: TClockConfig): TWorkSchedule;
@@ -35,9 +36,12 @@ begin
   Result.DailyPayCents := Config.DailyPayCents;
 end;
 
+function IsPortableMode:Boolean;
+begin Result:=FileExists(ExtractFilePath(ExpandFileName(ParamStr(0)))+'portable.ini'); end;
 function ConfigFileName: string;
 var Base: string;
 begin
+  if IsPortableMode then Exit(ExtractFilePath(ExpandFileName(ParamStr(0)))+'data'+DirectorySeparator+'settings.ini');
   Base := SysUtils.GetEnvironmentVariable('LOCALAPPDATA');
   if Base = '' then Base := GetAppConfigDir(False);
   Result := IncludeTrailingPathDelimiter(Base) + 'OffWorkCountdown' +

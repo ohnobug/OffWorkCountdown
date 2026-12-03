@@ -1,9 +1,14 @@
-param([switch]$SkipOcr)
+param([ValidateSet('All','OCR','Recording','Live')][string]$Component='All',[switch]$SkipOcr)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $runtimeRoot = Join-Path $projectRoot 'runtime'
 $pythonRoot = Join-Path $runtimeRoot 'python'
+New-Item -ItemType Directory -Path $runtimeRoot -Force | Out-Null
+$needOcr = !$SkipOcr -and $Component -in @('All','OCR')
+$needEncoder = $Component -in @('All','Recording','Live')
+$needLive = $Component -in @('All','Live')
+if ($needOcr) {
 New-Item -ItemType Directory -Path $pythonRoot -Force | Out-Null
 $pythonExe = Join-Path $pythonRoot 'python.exe'
 if (!(Test-Path -LiteralPath $pythonExe)) {
@@ -13,7 +18,7 @@ if (!(Test-Path -LiteralPath $pythonExe)) {
     Expand-Archive -LiteralPath $pythonZip -DestinationPath $pythonRoot -Force
 }
 @('python312.zip', '.', 'Lib\site-packages', 'import site') | Set-Content -LiteralPath (Join-Path $pythonRoot 'python312._pth') -Encoding ascii
-if (!$SkipOcr) {
+if ($needOcr) {
     if (!(Test-Path -LiteralPath (Join-Path $pythonRoot 'Lib\site-packages\pip'))) {
         $pipScript = Join-Path $runtimeRoot 'get-pip.py'
         Invoke-WebRequest -Uri 'https://bootstrap.pypa.io/get-pip.py' -OutFile $pipScript
@@ -23,6 +28,8 @@ if (!$SkipOcr) {
     & $pythonExe -I -s -m pip --isolated install --disable-pip-version-check -r (Join-Path $PSScriptRoot 'requirements-ocr.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Offline PP-OCR dependencies failed to install.' }
 }
+}
+if ($needEncoder) {
 $installedFfmpeg = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
 if ($installedFfmpeg -and !(Test-Path -LiteralPath (Join-Path $runtimeRoot 'ffmpeg.exe'))) {
     Copy-Item -LiteralPath $installedFfmpeg.Source -Destination (Join-Path $runtimeRoot 'ffmpeg.exe')
@@ -45,13 +52,18 @@ if (!(Test-Path -LiteralPath (Join-Path $runtimeRoot 'ffmpeg.exe'))) {
     $ffprobeFile = Join-Path $ffmpegFile.DirectoryName 'ffprobe.exe'
     if (Test-Path -LiteralPath $ffprobeFile) { Copy-Item -LiteralPath $ffprobeFile -Destination (Join-Path $runtimeRoot 'ffprobe.exe') }
 }
+}
+if ($needLive) {
 $liveRoot = Join-Path $runtimeRoot 'live'
 if (!(Test-Path -LiteralPath (Join-Path $liveRoot 'lighttpd.exe')) -or !(Test-Path -LiteralPath (Join-Path $liveRoot 'mediamtx.exe'))) {
     $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'live-runtime.json') -Raw | ConvertFrom-Json
     $liveZip = Join-Path $runtimeRoot 'live-runtime-windows-x64.zip'
     Write-Output 'Downloading native lighttpd and MediaMTX components...'
-    Invoke-WebRequest -Uri $manifest.url -OutFile $liveZip
+    $offlineZip = @((Join-Path $projectRoot 'components\live-runtime-windows-x64.zip'),(Join-Path $projectRoot 'live-runtime-windows-x64.zip')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if ($offlineZip) { Copy-Item -LiteralPath $offlineZip -Destination $liveZip }
+    else { Invoke-WebRequest -Uri $manifest.url -OutFile $liveZip }
     if ((Get-FileHash -LiteralPath $liveZip -Algorithm SHA256).Hash -ne $manifest.sha256) { throw 'Live component archive checksum failed.' }
     Expand-Archive -LiteralPath $liveZip -DestinationPath $liveRoot -Force
+}
 }
 Write-Output ('Runtime ready: ' + $runtimeRoot)

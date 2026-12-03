@@ -2,7 +2,7 @@ constructor TClockSettingsForm.CreateSettings(AOwner:TComponent; const Config:TC
 const
   Weekdays:array[0..6]of string=('周一','周二','周三','周四','周五','周六','周日');
   Names:array[0..6]of string=('开始标签','结束标签','收入标签','金额前缀','标题','倒计时提示','角标文字');
-  Navs:array[0..4]of string=('截屏','录屏','直播','时钟','快捷键');
+  Navs:array[0..6]of string=('录像列表','截屏列表','截屏设置','录屏设置','桌面直播','时钟','快捷键');
 var Pages:TPageControl; Work,View,Words,Shot,RecordPage,Live,ClockPage,Keys:TTabSheet;
   Side:TPanel; B:TButton; I,X,Y,LunchMinutes:Integer; Values:array[0..6]of string;
   FixedKeys:TListView; Column:TListColumn; Item:TListItem;
@@ -14,18 +14,19 @@ var Pages:TPageControl; Work,View,Words,Shot,RecordPage,Live,ClockPage,Keys:TTab
   begin Item:=FixedKeys.Items.Add; Item.Caption:=Shortcut; Item.SubItems.Add(ActionText); end;
 begin
   inherited CreateNew(AOwner); FValue:=Config; FTools:=LoadToolsConfig;
-  Caption:='设置'; BorderStyle:=bsDialog; ShowInTaskbar:=stAlways; Position:=poScreenCenter;
+  Caption:='桌面工具'; BorderStyle:=bsDialog; ShowInTaskbar:=stAlways; Position:=poScreenCenter;
   Font.Name:='Microsoft YaHei UI'; Font.Size:=10; Font.Color:=$00362E27; Color:=$00F7F8F6;
-  ClientWidth:=820; ClientHeight:=624;
-  Side:=TPanel.Create(Self); Side.Parent:=Self; Side.SetBounds(0,0,168,624); Side.Color:=$00EDF2EF; Side.BevelOuter:=bvNone;
-  LabelAt(Side,'设置',20,24,20);
-  FNavigation:=TListBox.Create(Self); FNavigation.Parent:=Side; FNavigation.SetBounds(12,88,144,280);
+  ClientWidth:=900; ClientHeight:=624;
+  Side:=TPanel.Create(Self); Side.Parent:=Self; Side.SetBounds(0,0,168,624); Side.Color:=$002D2116; Side.BevelOuter:=bvNone;
+  with LabelAt(Side,'桌面工具',20,24,16) do Font.Color:=$00F3EDE5;
+  FNavigation:=TListBox.Create(Self); FNavigation.Parent:=Side; FNavigation.SetBounds(12,88,144,370);
   FNavigation.BorderStyle:=bsNone; FNavigation.Color:=Side.Color; FNavigation.Style:=lbOwnerDrawFixed; FNavigation.ItemHeight:=48;
   FNavigation.OnDrawItem:=@DrawNavigation; FNavigation.OnSelectionChange:=@NavigationChanged;
   for I:=0 to High(Navs) do FNavigation.Items.Add(Navs[I]);
   ButtonAt(Side,'帮助',20,566,124,@HelpClicked);
   FPageTitle:=LabelAt(Self,'倒计时设置',196,24,18);
-  FCategories:=TPageControl.Create(Self); FCategories.Parent:=Self; FCategories.SetBounds(196,72,600,468); FCategories.ShowTabs:=False;
+  FCategories:=TPageControl.Create(Self); FCategories.Parent:=Self; FCategories.SetBounds(196,72,680,468); FCategories.Style:=tsFlatButtons; FCategories.ShowTabs:=False;
+  FMediaPage:=Page('文件列表');
   Shot:=Page('截屏设置'); RecordPage:=Page('录屏设置'); Live:=Page('直播设置'); ClockPage:=Page('下班倒计时设置'); Keys:=Page('快捷键');
   LabelAt(Shot,'快捷键',24,24); FShotKey:=EditAt(Shot,FTools.ScreenshotKey,24,50,180);
   LabelAt(Shot,'保存目录',24,110); FShotDir:=EditAt(Shot,FTools.ScreenshotDir,24,136,440);
@@ -39,13 +40,13 @@ begin
   ButtonAt(RecordPage,'浏览',480,134,80,@BrowseFolder,1);
   LabelAt(RecordPage,'帧率',24,210); FRecordFPS:=HourSpin(RecordPage,24,236,60,FTools.RecordFPS); FRecordFPS.MinValue:=1; FRecordFPS.Width:=140;
   FRecordCursor:=CheckAt(RecordPage,'录制鼠标光标',240,238,FTools.RecordCursor);
-  ButtonAt(RecordPage,'安装 / 修复组件',24,310,160,@InstallComponents);
+  ButtonAt(RecordPage,'安装 / 修复组件',24,310,160,@InstallComponents,1);
   LabelAt(Live,'快捷键',24,24); FLiveKey:=EditAt(Live,FTools.LiveKey,24,50,180);
   LabelAt(Live,'端口',24,126); FLivePort:=HourSpin(Live,24,152,65535,FTools.LivePort); FLivePort.MinValue:=1024; FLivePort.Width:=140;
   LabelAt(Live,'帧率',216,126); FLiveFPS:=HourSpin(Live,216,152,30,FTools.LiveFPS); FLiveFPS.MinValue:=1; FLiveFPS.Width:=140;
   LabelAt(Live,'画质',408,126); FLiveQuality:=HourSpin(Live,408,152,95,FTools.LiveQuality); FLiveQuality.MinValue:=30; FLiveQuality.Width:=140;
   LabelAt(Live,'观看人数上限',24,228); FLiveMaxViewers:=HourSpin(Live,24,254,100,FTools.LiveMaxViewers); FLiveMaxViewers.MinValue:=1; FLiveMaxViewers.Width:=140;
-  ButtonAt(Live,'安装 / 修复组件',24,330,160,@InstallComponents);
+  ButtonAt(Live,'安装 / 修复组件',24,330,160,@InstallComponents,2);
   Pages:=TPageControl.Create(Self); Pages.Parent:=ClockPage; Pages.Align:=alClient;
   Work:=TTabSheet.Create(Self); Work.PageControl:=Pages; Work.Caption:='工作与收入'; Work.Color:=clWhite;
   View:=TTabSheet.Create(Self); View.PageControl:=Pages; View.Caption:='外观'; View.Color:=clWhite;
@@ -67,7 +68,7 @@ begin
   FLayout.SetBounds(24,50,520,32); FLayout.Items.Add('极简横条'); FLayout.Items.Add('信息卡片'); FLayout.Items.Add('圆钟布局'); FLayout.ItemIndex:=Config.LayoutStyle; FLayout.OnChange:=@Changed;
   FDigital:=CheckAt(View,'数码倒计时',24,108,Config.ShowDigital); FAnalog:=CheckAt(View,'圆形指针钟',300,108,Config.ShowAnalog);
   FIncome:=CheckAt(View,'收入',24,148,Config.ShowIncome); FProgress:=CheckAt(View,'工作进度',300,148,Config.ShowProgress); FTitle:=CheckAt(View,'标题',24,188,Config.ShowTitle);
-  ButtonAt(View,'调整位置',408,184,132,nil); B.ModalResult:=mrRetry;
+  ButtonAt(View,'调整位置',408,184,132,@RequestAdjust);
   FPreview:=TPaintBox.Create(Self); FPreview.Parent:=View; FPreview.SetBounds(24,234,520,168); FPreview.OnPaint:=@PaintPreview;
   Values[0]:=Config.StartLabel; Values[1]:=Config.EndLabel; Values[2]:=Config.IncomeLabel; Values[3]:=Config.CurrencyText; Values[4]:=Config.TitleText; Values[5]:=Config.HeadingText; Values[6]:=Config.BadgeText;
   for I:=0 to 6 do begin X:=24+(I mod 2)*276; Y:=24+(I div 2)*92; LabelAt(Words,Names[I],X,Y); FLabels[I]:=EditAt(Words,Values[I],X,Y+26,240); end;
@@ -82,24 +83,59 @@ begin
   FShotKey.OnChange:=@HotkeyChanged; FRecordKey.OnChange:=@HotkeyChanged; FLiveKey.OnChange:=@HotkeyChanged;
   FAllShotKey.OnChange:=@HotkeyChanged; FAllRecordKey.OnChange:=@HotkeyChanged; FAllLiveKey.OnChange:=@HotkeyChanged;
   FError:=LabelAt(Self,'',196,548,9); FError.Font.Color:=$003331B3; FError.AutoSize:=False; FError.Width:=600;
-  ButtonAt(Self,'取消',570,578,90,nil); B.ModalResult:=mrCancel; B.Cancel:=True;
-  ButtonAt(Self,'保存',672,578,124,@Accept); B.Default:=True;
-  FNavigation.ItemIndex:=3; NavigationChanged(FNavigation,False); FReady:=True; Changed(nil); ActiveControl:=FStart;
+  ButtonAt(Self,'取消',650,578,90,@RequestCancel); FCancelButton:=B; B.Cancel:=True;
+  ButtonAt(Self,'保存',752,578,124,@Accept); FSaveButton:=B; B.Default:=True;
+  FNavigation.ItemIndex:=5; NavigationChanged(FNavigation,False); FReady:=True; Changed(nil); ActiveControl:=FStart;
 end;
 procedure TClockSettingsForm.NavigationChanged(Sender:TObject; User:Boolean);
 begin
   if FCategories=nil then Exit;
   if FNavigation.ItemIndex<0 then Exit;
-  FCategories.ActivePageIndex:=FNavigation.ItemIndex;
+  if IsFileView then
+  begin
+    FCategories.ActivePage:=FMediaPage; FCategories.Height:=528;
+    MediaList.SelectKind(TMediaKind(1-FNavigation.ItemIndex));
+    MediaList.Reload(FTools.RecordDir,'','');
+  end
+  else begin FCategories.ActivePageIndex:=FNavigation.ItemIndex-1; FCategories.Height:=468; end;
   FPageTitle.Caption:=FNavigation.Items[FNavigation.ItemIndex];
+  FSaveButton.Visible:=not IsFileView; FCancelButton.Visible:=not IsFileView; FError.Visible:=not IsFileView;
+  if Assigned(FOnPageChanged) then FOnPageChanged(Self);
 end;
+function TClockSettingsForm.MediaList:TRecordingListForm;
+begin
+  if FMedia=nil then
+  begin FMedia:=TRecordingListForm.CreateList(Self); FMedia.EmbedIn(FMediaPage); end;
+  Result:=FMedia;
+end;
+function TClockSettingsForm.IsFileView:Boolean;
+begin Result:=(FNavigation.ItemIndex>=0)and(FNavigation.ItemIndex<=1); end;
+procedure TClockSettingsForm.ShowFiles(Kind:TMediaKind; const Folder,Excluded,SelectedPath:string);
+begin
+  FNavigation.OnSelectionChange:=nil; FNavigation.ItemIndex:=1-Ord(Kind); FNavigation.OnSelectionChange:=@NavigationChanged;
+  NavigationChanged(FNavigation,False); MediaList.Reload(Folder,Excluded,SelectedPath);
+end;
+procedure TClockSettingsForm.SelectSettings;
+begin FNavigation.ItemIndex:=2; NavigationChanged(FNavigation,False); end;
+procedure TClockSettingsForm.RequestCancel(Sender:TObject);
+begin if Assigned(FOnCancel) then FOnCancel(Self) else ModalResult:=mrCancel; end;
+procedure TClockSettingsForm.RequestAdjust(Sender:TObject);
+begin if Assigned(FOnAdjust) then FOnAdjust(Self) else ModalResult:=mrRetry; end;
 procedure TClockSettingsForm.DrawNavigation(Control:TWinControl; Index:Integer; ARect:TRect; State:TOwnerDrawState);
-var C:TCanvas;
+var C:TCanvas; Background,Ink:TColor; Kind:Integer;
 begin
   C:=FNavigation.Canvas; C.Brush.Color:=FNavigation.Color; C.FillRect(ARect);
-  if odSelected in State then begin C.Brush.Color:=$00DAE9DF; C.Pen.Style:=psClear; C.RoundRect(ARect.Left+2,ARect.Top+3,ARect.Right-2,ARect.Bottom-3,12,12); C.Font.Color:=$003F6547; C.Font.Style:=[fsBold]; end
-  else begin C.Font.Color:=$00675B51; C.Font.Style:=[]; end;
-  C.TextOut(ARect.Left+16,ARect.Top+14,FNavigation.Items[Index]);
+  Background:=FNavigation.Color; Ink:=$00C4B2A2;
+  if odSelected in State then
+  begin
+    Background:=$00543D2B; Ink:=$00F4EDE4; C.Brush.Color:=Background; C.Pen.Style:=psClear;
+    C.RoundRect(ARect.Left+2,ARect.Top+3,ARect.Right-2,ARect.Bottom-3,12,12);
+    C.Brush.Color:=$00B1E08D; C.FillRect(ARect.Left+2,ARect.Top+15,ARect.Left+5,ARect.Bottom-15); C.Font.Style:=[fsBold];
+  end
+  else C.Font.Style:=[];
+  case Index of 0,3:Kind:=12; 1,2:Kind:=13; 4:Kind:=14; 5:Kind:=15; else Kind:=16; end;
+  DrawCaptureIcon(C,Types.Rect(ARect.Left+15,ARect.Top+15,ARect.Left+33,ARect.Top+33),Kind,Ink,Background);
+  C.Brush.Color:=Background; C.Font.Color:=Ink; C.TextOut(ARect.Left+44,ARect.Top+14,FNavigation.Items[Index]);
 end;
 procedure TClockSettingsForm.HotkeyChanged(Sender:TObject);
 begin

@@ -20,6 +20,8 @@ F2/F3 松开框选后显示独立的中空区域框，桌面保持实时、可�
 
 截图支持柔和阴影、右键菜单、矩形/椭圆/箭头/画笔/荧光笔/马赛克/文字/橡皮擦、撤销重做和贴图。框选时按住 **Alt** 查看像素放大镜，**Shift** 切换 RGB/HEX，**C** 复制颜色。缩放与透明度只影响显示，保存保留源像素尺寸。
 
+轻量便携版不需要 WebView2；基础截屏和时钟直接使用，大组件按功能安装。详见 [便携版说明](docs/PORTABLE.md)。托盘双击默认进入录像列表，左侧选择菜单，右侧显示列表或配置。
+
 ## 下载与运行
 
 从 [Releases](https://github.com/ohnobug/OffWorkCountdown/releases) 下载并完整解压 Windows 的 `windows-x64.zip`。新工具需要 ZIP 中的辅助文件；首次录屏或直播请在设置中点击“安装 / 修复组件”，准备独立编码器。Mac 选择 Apple 芯片的 `macos-arm64.zip` 或 Intel 的 `macos-x64.zip`，需要 macOS 13 或更新版本。发布页附 SHA-256 校验文件。

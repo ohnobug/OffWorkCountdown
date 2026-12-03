@@ -29,6 +29,7 @@ type
     property Entries[Index:Integer]:TRecordingEntry read GetEntry; default;
   end;
 implementation
+uses AppConfig;
 function IsMedia(const Path:string):Boolean;
 var Ext:string;
 begin Ext:=LowerCase(ExtractFileExt(Path)); Result:=(Ext='.mp4')or(Ext='.png')or(Ext='.jpg')or(Ext='.jpeg')or(Ext='.bmp'); end;
@@ -57,7 +58,9 @@ begin
       begin
         if not(A[I] is TJSONObject) then Continue; O:=TJSONObject(A[I]);
         if not IsMedia(O.Get('path',''))or Assigned(Find(O.Get('path',''))) then Continue;
-        E:=TRecordingEntry.Create; E.FileName:=O.Get('path',''); E.Kind:=KindOfFile(E.FileName); E.DurationMS:=O.Get('durationMS',Int64(0));
+        E:=TRecordingEntry.Create; E.FileName:=O.Get('path','');
+        if (Copy(E.FileName,2,1)<>':')and(Copy(E.FileName,1,1)<>'\') then E.FileName:=ExpandFileName(ExtractFilePath(FPath)+E.FileName);
+        E.Kind:=KindOfFile(E.FileName); E.DurationMS:=O.Get('durationMS',Int64(0));
         E.Width:=O.Get('width',0); E.Height:=O.Get('height',0); FItems.Add(E);
       end;
     except
@@ -66,13 +69,15 @@ begin
   finally Data.Free; Lines.Free; end;
 end;
 procedure TRecordingLibrary.Save;
-var A:TJSONArray; O:TJSONObject; Lines:TStringList; I:Integer;
+var A:TJSONArray; O:TJSONObject; Lines:TStringList; I:Integer; SavedPath,PortableRoot:string;
 begin
   A:=TJSONArray.Create; Lines:=TStringList.Create;
   try
     for I:=0 to Min(Count,2000)-1 do
     begin
-      O:=TJSONObject.Create; O.Add('path',Entries[I].FileName); O.Add('durationMS',Int64(Entries[I].DurationMS));
+      SavedPath:=Entries[I].FileName; PortableRoot:=ExtractFilePath(ExpandFileName(ParamStr(0)));
+      if IsPortableMode and SameText(Copy(SavedPath,1,Length(PortableRoot)),PortableRoot) then SavedPath:=ExtractRelativePath(ExtractFilePath(FPath),SavedPath);
+      O:=TJSONObject.Create; O.Add('path',SavedPath); O.Add('durationMS',Int64(Entries[I].DurationMS));
       O.Add('width',Entries[I].Width); O.Add('height',Entries[I].Height); A.Add(O);
     end;
     ForceDirectories(ExtractFilePath(FPath)); Lines.Text:=A.AsJSON; Lines.SaveToFile(FPath+'.tmp');

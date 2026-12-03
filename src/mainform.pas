@@ -64,6 +64,7 @@ type
     procedure TrayMessage(const AText: string);
     procedure AddMenu(const AText: string; Handler: TNotifyEvent);
     procedure UpdateMenuCaptions(Sender:TObject);
+    procedure SettingsApplied(Sender:TObject);
   protected
     procedure WndProc(var Message:TLMessage); override;
   public
@@ -193,6 +194,7 @@ begin
   FTray.Hint := '双击打开截图与录像 · 右键设置';
   FTray.Visible := not (FindCmdLineSwitch('preview') or FindCmdLineSwitch('-preview'));
   FTools:=TDesktopTools.Create(Self,@TrayMessage);
+  FTools.OnSettingsChanged:=@SettingsApplied; FTools.OnAdjustPosition:=@BeginEdit;
   FTray.OnDblClick:=@FTools.ShowLibrary;
   AddMenu('截屏',@FTools.Capture); FShotMenu:=FMenu.Items[FMenu.Items.Count-1];
   AddMenu('录屏',@FTools.RecordVideo); FRecordMenu:=FMenu.Items[FMenu.Items.Count-1];
@@ -368,6 +370,7 @@ begin
       BeginEdit(nil);
       if not FConfig.HasPosition then OpenSettings(nil);
     end;
+    if FindCmdLineSwitch('library') then FTools.ShowLibrary(nil);
   end;
   FTools.Poll;
   if FPendingQuit and not FTools.BusySaving then begin QuitApp(nil); Exit; end;
@@ -603,48 +606,21 @@ begin
 end;
 
 procedure TCountdownForm.OpenSettings(Sender: TObject);
-var D: TClockSettingsForm; NewConfig: TClockConfig; DialogResult, X, Y: Integer;
 begin
-  if FSettingsOpen then Exit;
-  FAdjustPanel.Hide;
-  FSettingsOpen := True;
-  FTools.UnregisterKeys;
-  D := TClockSettingsForm.CreateSettings(Self, FConfig);
-  try
-    DialogResult := D.ShowModal;
-    if DialogResult = mrOK then
-    begin
-      NewConfig := D.Value;
-      try
-        SaveConfig(NewConfig);
-        SaveToolsConfig(D.ToolsValue);
-        FConfig := NewConfig;
-        if FEditing then
-        begin
-          X := Left; Y := Top;
-          KeepOnScreen(X, Y, CardWidth, CardHeight);
-          SetBounds(X, Y, CardWidth, CardHeight);
-          ApplyRegion;
-          UpdateButtons;
-        end
-        else if not AttachToDesktop then
-          BeginEdit(nil);
-        // Refresh without triggering a false shift-complete notification.
-        FClockTime := Now;
-        FInfo := CalculateSchedule(FClockTime, ConfigSchedule(FConfig));
-        RefreshClock;
-      except
-        on E: Exception do MessageDlg('时间保存失败', E.Message, mtError, [mbOK], 0);
-      end;
-    end;
-  finally
-    D.Free;
-    FSettingsOpen := False;
-    FTools.Reload;
-    UpdateMenuCaptions(nil);
-  end;
-  if DialogResult = mrRetry then BeginEdit(nil)
-  else if FEditing then ShowAdjustPanel(ClientToScreen(Point(CardWidth, 0)));
+  FAdjustPanel.Hide; FTools.ShowSettings(Sender);
+end;
+procedure TCountdownForm.SettingsApplied(Sender:TObject);
+var X,Y:Integer;
+begin
+  FConfig:=LoadConfig;
+  if FEditing then
+  begin
+    X:=Left; Y:=Top; KeepOnScreen(X,Y,CardWidth,CardHeight);
+    SetBounds(X,Y,CardWidth,CardHeight); ApplyRegion; UpdateButtons;
+  end
+  else if not AttachToDesktop then BeginEdit(nil);
+  FClockTime:=Now; FInfo:=CalculateSchedule(FClockTime,ConfigSchedule(FConfig));
+  RefreshClock; UpdateMenuCaptions(nil);
 end;
 
 procedure TCountdownForm.TrayMessage(const AText: string);

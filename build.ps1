@@ -38,7 +38,7 @@ try {
         & '.\bin\composition_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw 'DirectComposition 渲染测试失败' }
         $lclFlags = @('-Mobjfpc','-Sh','-Fusrc',"-Fu$LazarusDir\lcl\units\x86_64-win64", "-Fu$LazarusDir\lcl\units\x86_64-win64\win32", "-Fu$LazarusDir\components\lazutils\lib\x86_64-win64",'-FUlib\tests','-FEbin')
-        foreach ($nativeTest in @('imageeditor_tests','selector_tests','tools_ui_tests')) {
+        foreach ($nativeTest in @('imageeditor_tests','selector_tests','tools_ui_tests','workspace_tests')) {
             & (Join-Path $compilerBin 'fpc.exe') @lclFlags "tests\$nativeTest.lpr"
             if ($LASTEXITCODE -ne 0) { throw "$nativeTest 编译失败" }
             & ".\bin\$nativeTest.exe"

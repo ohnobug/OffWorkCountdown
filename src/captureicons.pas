@@ -56,6 +56,11 @@ begin
       9:begin C.Arc(5*4,7*4,21*4,21*4,20*4,18*4,6*4,9*4); Line(5,4,5,11); Line(5,11,12,11); end;
       10:begin C.Arc(3*4,7*4,19*4,21*4,18*4,9*4,4*4,18*4); Line(19,4,19,11); Line(19,11,12,11); end;
       11:begin C.Brush.Style:=bsSolid; C.Brush.Color:=$008DE0B1; C.Ellipse(4*4,4*4,20*4,20*4); end;
+      12:begin Box(3,5,17,19); Line(17,9,22,6); Line(22,6,22,18); Line(22,18,17,15); end;
+      13:begin Box(3,6,21,19); C.Ellipse(8*4,8*4,16*4,16*4); Line(6,6,8,3); Line(8,3,16,3); Line(16,3,18,6); end;
+      14:begin C.Ellipse(9*4,9*4,15*4,15*4); C.Arc(4*4,4*4,20*4,20*4,17*4,5*4,17*4,19*4); C.Arc(1*4,1*4,23*4,23*4,19*4,2*4,19*4,22*4); end;
+      15:begin C.Ellipse(3*4,3*4,21*4,21*4); Line(12,6,12,12); Line(12,12,17,15); end;
+      16:begin Box(2,5,22,19); Line(6,9,8,9); Line(11,9,13,9); Line(16,9,18,9); Line(6,13,8,13); Line(11,13,13,13); Line(16,13,18,13); Line(7,16,17,16); end;
     end;
     OldMode:=SetStretchBltMode(Target.Handle,HALFTONE);
     try Target.CopyRect(Bounds,C,Types.Rect(0,0,96,96)); finally SetStretchBltMode(Target.Handle,OldMode); end;
