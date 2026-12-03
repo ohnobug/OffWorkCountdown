@@ -133,6 +133,7 @@ begin
   Logo:=TPaintBox.Create(Self);Logo.Parent:=Side;Logo.SetBounds(9,8,27,27);Logo.OnPaint:=@PaintLogo;
   with LabelAt(Side,'桌面工具',41,14)do begin Font.Height:=-14;Font.Style:=[fsBold];end;
   FNavigation:=TListBox.Create(Self);FNavigation.Parent:=Side;FNavigation.SetBounds(5,51,116,411);FNavigation.BorderStyle:=bsNone;FNavigation.Color:=Side.Color;
+  FNavigation.Options:=FNavigation.Options-[lboDrawFocusRect];
   FNavigation.Style:=lbOwnerDrawVariable;FNavigation.OnMeasureItem:=@MeasureNavigation;FNavigation.OnDrawItem:=@DrawNavigation;FNavigation.OnSelectionChange:=@NavigationChanged;
   for I:=0 to 9 do FNavigation.Items.Add(Navs[I]);
   FTitle:=LabelAt(Self,'录像列表',137,43);FTitle.Font.Height:=-20;FTitle.Font.Style:=[fsBold];
@@ -190,7 +191,14 @@ begin
   FError:=LabelAt(FFooter,'',10,16);FError.AutoSize:=False;FError.Width:=350;FError.Font.Color:=V16Muted;
   FCancel:=ButtonAt(FFooter,'取消',484,9,46,@Cancel);FSave:=ButtonAt(FFooter,'保存',536,9,46,@Accept);TV16Button(FSave).Primary:=True;FSave.Default:=True;FCancel.Cancel:=True;
   FAboutBack:=ButtonAt(FFooter,'返回录像列表',484,9,98,@BackToFiles);
-  FShare.AttachFooter(FFooter);FNavigation.ItemIndex:=0;NavigationChanged(nil,False);AutoAdjustLayout(lapAutoAdjustForDPI,96,Screen.PixelsPerInch,1,1);
+  FShare.AttachFooter(FFooter);FNavigation.ItemIndex:=0;NavigationChanged(nil,False);
+  // A borderless tool window still needs a visible edge on white desktops.
+  // Thin HWND siblings remain above the title, sidebar and footer controls.
+  with TPanel.Create(Self)do begin Parent:=Self;BevelOuter:=bvNone;Color:=$D6C9BF;SetBounds(0,0,720,1);Anchors:=[akLeft,akTop,akRight];end;
+  with TPanel.Create(Self)do begin Parent:=Self;BevelOuter:=bvNone;Color:=$D6C9BF;SetBounds(0,539,720,1);Anchors:=[akLeft,akRight,akBottom];end;
+  with TPanel.Create(Self)do begin Parent:=Self;BevelOuter:=bvNone;Color:=$D6C9BF;SetBounds(0,0,1,540);Anchors:=[akLeft,akTop,akBottom];end;
+  with TPanel.Create(Self)do begin Parent:=Self;BevelOuter:=bvNone;Color:=$D6C9BF;SetBounds(719,0,1,540);Anchors:=[akRight,akTop,akBottom];end;
+  AutoAdjustLayout(lapAutoAdjustForDPI,96,Screen.PixelsPerInch,1,1);
 end;
 procedure TClockSettingsForm.DiscardOnClose(Sender:TObject;var CanClose:Boolean);
 begin FCursors.CancelChanges;FClocks.CancelChanges;CanClose:=True;end;
