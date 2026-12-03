@@ -41,7 +41,7 @@ Windows 10/11 x64 的便携小工具：截屏、录屏、本地文字识别、�
 
 工具条与区域框独立显示，支持尺寸、全屏、倒数、不透明度、置顶和绘图。准备时可拖拽调整；录制后区域固定，红框表示录制、黄框表示暂停。标注实际进入录像。
 
-直播使用系统 H.264 编码、原生 RTSP/RTP 发布与 lighttpd / MediaMTX 浏览器 WebRTC，DLL 统一启停，支持多人观看与人数上限。录屏和直播当前只采集画面，不采集声音。
+直播使用系统 H.264 编码、原生 RTMP 发布与 lighttpd / SRS 浏览器 WebRTC，DLL 统一启停，支持多人观看与人数上限。录屏和直播当前只采集画面，不采集声音。Windows 原生 SRS 当前固定为 `v8.0-d3`（8.0.74，开发版），无需 WSL、Docker 或系统 Python。
 
 普通 Windows 10/11 带有媒体组件；Windows N 版缺少时需在“可选功能”中安装 Media Feature Pack。系统组件动态加载，缺失不会阻止截屏、时钟等功能启动。
 
@@ -69,7 +69,7 @@ Windows 10/11 x64 的便携小工具：截屏、录屏、本地文字识别、�
 | --- | --- |
 | 截屏、贴图、录屏、文件共享、光标、时钟 | Windows 系统组件，无需额外编码器 |
 | 提取文本 | 可选便携 Python、PP-OCR 模型与推理库，全部本地运行 |
-| 桌面直播 | 可选 lighttpd、MediaMTX；系统负责 H.264 编码 |
+| 桌面直播 | 可选 lighttpd、SRS；系统负责 H.264 编码 |
 
 详见 [便携说明](docs/PORTABLE.md)。当前本地测试不发布；直播组件支持从 `components/live-runtime-windows-x64.zip` 离线安装。
 
@@ -82,6 +82,8 @@ Lazarus 4.8 / Free Pascal 3.2.2，Windows x64：
 .\package-release.ps1 -Version '2.2.0-v16-local'
 # 含 OCR / 直播组件的离线包：
 .\package-release.ps1 -Version '2.2.0-v16-local' -FullRuntime
+# 含 SRS 直播组件，不含 OCR 运行时：
+.\package-release.ps1 -Version '2.3.0-srs-dev' -NoOCR
 ```
 
 打开 `OffWorkCountdown.lpi` 也可开发。所有界面由代码创建，无 `.lfm` 或 WebView。测试涵盖截图编辑、区域框、原生媒体、文件共享、时钟、光标、持久化及 100/150/200% 布局；物理多显示器和不同驱动仍需各环境验收。详细记录见 [V16 迁移验收](docs/V16-MIGRATION.md)。

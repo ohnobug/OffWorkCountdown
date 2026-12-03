@@ -44,4 +44,4 @@
 
 截图编辑使用项目原生 `ImageEditor` 位图操作与撤销记录；`ImageShadow` 通过独立、可穿透的分层窗口绘制渐变边缘，源图位置与像素不增加留白。右键菜单管理显示与编辑命令，Alt 放大镜从框选前冻结的桌面像素中采样，颜色文字可用 C 复制、Shift 切换格式。这些实现依照用户提供的行为要求编写。
 
-PP-OCR 使用公开的 RapidOCR / PaddleOCR 模型；录屏调用独立 FFmpeg 进程；直播由 DLL 统一控制原生 lighttpd、FFmpeg 与 MediaMTX，通过 WebRTC 多端观看。详见 [实现计划](CAPTURE-PLAN.md) 和 [第三方组件说明](../THIRD_PARTY_NOTICES.md)。
+PP-OCR 使用公开的 RapidOCR / PaddleOCR 模型；录屏使用 Windows Media Foundation 编码；直播由 DLL 统一控制原生 lighttpd 与 SRS，使用原生 RTMP 发布和 WebRTC 多端观看。详见 [实现计划](CAPTURE-PLAN.md) 和 [第三方组件说明](../THIRD_PARTY_NOTICES.md)。

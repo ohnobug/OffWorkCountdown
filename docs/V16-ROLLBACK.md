@@ -1,5 +1,17 @@
 # V16 本地版本检查点与回退
 
+## dev SRS 直播后端替换
+
+改造前基线为 `d0e72e5`，标签 `checkpoint-2026-12-03-before-srs` 已推送后才开始修改。完成点由 `checkpoint-2026-12-03-dev-srs` 标记。此次只更新 `dev` 与本地便携测试包，不创建 GitHub Release，原线上发布版本不变。
+
+仅撤销 SRS、原生 RTMP、WHEP 接收及配套安装打包变更：
+
+```powershell
+git revert --no-edit checkpoint-2026-12-03-dev-srs
+```
+
+运行程序回退需同时替换主 EXE、`DesktopLive.dll`、`web`、`tools` 与匹配的直播运行组件，优先使用已验证的上一份完整测试包。不要删除 `data`、AppData 配置、截图、录像或接收文件。旧运行文件的校验值和本次正式 DLL 的校验值保存在本地 `lib/srs-migration/verification.txt`；SRS 测试 DLL 使用合成画面，不进入便携包。
+
 ## dev 直播控制与窗口收起修复
 
 修复前基线为 `efa6e90a6b133023f3a6d1b923c9ba42371311f9`，已在 `dev` 和 `checkpoint-2026-12-03-dev-fullscreen-clock-layout` 推送。完成点标记为 `checkpoint-2026-12-03-dev-live-controls`，取消独立直播弹窗、统一标题栏矢量图标并修复收起到托盘；复制地址和停止操作保留在直播框与直播设置页。

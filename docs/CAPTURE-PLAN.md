@@ -21,8 +21,8 @@
 
 - Lazarus 原生选区、工具栏、热键和独立设置；保留现有倒计时绘制与桌面合成。
 - RapidOCR + ONNX Runtime 执行 PP-OCR 中文模型，图片在本机识别。
-- FFmpeg 录制桌面，暂停通过分段合并去除暂停时间，保存为 MP4；本版先实现画面录制。
-- 原生 DesktopLive.dll 统一启停 lighttpd、MediaMTX 与 FFmpeg：选区 H264 编码 → RTSP 本机发布 → WebRTC 多端观看。lighttpd 提供观看页和 WHEP 代理，采用静态路径白名单；发布密钥与观看地址分开。
+- Windows Media Foundation 编码 H.264，原生保存为 MP4并排除暂停时长；当前只录制画面。
+- 原生 DesktopLive.dll 统一启停 lighttpd 与 SRS：选区系统 H.264 编码 → 原生 RTMP 本机发布 → WebRTC 多端观看。lighttpd 提供观看页和 WHEP 代理，采用静态路径白名单；发布密钥与观看地址分开。
 - 默认 10 人上限，可设置 1–100；单次采集和编码共享给多个接收端。Windows Job Object 在退出时清理后台组件。默认端口被占用时自动避让。
 - 依赖安装在项目 runtime 目录，不改系统 Python；本地分析与反编译输出保存在 lib，不纳入公开源码或发布包。
 

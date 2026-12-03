@@ -23,7 +23,7 @@ Adjust clock placement in a fullscreen wallpaper-only editor. Choose a monitor, 
 ![Recording frame](docs/screenshots/recording-frame-v5.png)
 ![Desktop clocks](docs/screenshots/v16-clock.png)
 
-Recording and streaming encode through **Windows Media Foundation**, without FFmpeg/ffprobe. Metadata uses the system SourceReader. Windows N editions may require the optional Media Feature Pack. LAN WebRTC distribution uses optional lighttpd/MediaMTX components, controlled by the native DLL. Local PP-OCR uses its optional portable Python/ONNX runtime. Recording and streaming currently capture video only.
+Recording and streaming encode through **Windows Media Foundation**, without external FFmpeg/ffprobe executables. Metadata uses the system SourceReader. Windows N editions may require the optional Media Feature Pack. Native RTMP publishing feeds SRS; optional lighttpd/SRS components provide browser WebRTC under native DLL control. SRS is pinned to the native Windows `v8.0-d3` (8.0.74 prerelease), with no WSL, Docker or system Python requirement. Local PP-OCR uses its optional portable Python/ONNX runtime. Recording and streaming currently capture video only.
 
 Portable packages include `portable.ini`: preferences live in `data`, with default `screenshots` and `recordings` folders beside the executable. Keep these folders when moving or upgrading. Existing installs without the marker retain their AppData preferences. See [portable details](docs/PORTABLE.md).
 
@@ -34,6 +34,8 @@ Build on Windows x64 with Lazarus 4.8 / FPC 3.2.2:
 .\package-release.ps1 -Version '2.2.0-v16-local'
 # Optional complete offline runtime:
 .\package-release.ps1 -Version '2.2.0-v16-local' -FullRuntime
+# SRS included, OCR runtime omitted:
+.\package-release.ps1 -Version '2.3.0-srs-dev' -NoOCR
 ```
 
 The separate [Mac basic edition](docs/macOS使用说明.md) remains under `macos/`; this V16 migration targets Windows first.

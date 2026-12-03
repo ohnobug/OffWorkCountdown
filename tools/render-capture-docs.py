@@ -63,9 +63,4 @@ if '截图、提取文本、录屏和直播</h2>' not in clock_html:
     clock_html = clock_html.replace('</body>', addition + '</body>')
 clock_html_path.write_text(clock_html, encoding='utf-8')
 
-reader = ROOT / 'web' / 'reader.js'
-text = reader.read_text(encoding='utf-8')
-if not text.startswith('/* MediaMTX'):
-    license_text = (ROOT / 'web' / 'MediaMTX-LICENSE').read_text(encoding='utf-8')
-    reader.write_text('/* MediaMTX reader.js, v1.22.0\n' + license_text + '\n*/\n' + text, encoding='utf-8')
-print('Offline guides and browser receiver license prepared.')
+print('Offline guides prepared. Browser receiver is project-owned WHEP code.')

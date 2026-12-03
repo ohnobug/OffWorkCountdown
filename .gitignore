@@ -10,3 +10,6 @@ macos/.swiftpm/
 *.compiled
 assets/preview*.png
 runtime/
+components/*.zip
+__pycache__/
+*.pyc

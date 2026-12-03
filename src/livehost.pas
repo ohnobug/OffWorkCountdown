@@ -7,8 +7,14 @@ procedure Live_Stop; stdcall;
 function Live_Poll:LongInt; stdcall;
 function Live_GetInfo(Buffer:PWideChar; Capacity:LongWord):LongWord; stdcall;
 implementation
-uses Classes, SysUtils, Process, fpjson, jsonparser, fphttpclient, SyncObjs, Winsock, NativeLivePublisher, Types;
+uses Classes, SysUtils, Process, fpjson, jsonparser, fphttpclient, SyncObjs, Winsock, NativeLivePublisher, Types, SRSBridge;
 type
+  TLiveHost=class;
+  TLiveLogPump=class(TThread)
+  private FOwner:TLiveHost;
+  protected procedure Execute;override;
+  public constructor Create(Owner:TLiveHost);
+  end;
   PPInAddr=^PInAddr;
   TBasicLimits=record
     ProcessTime,JobTime:Int64; Flags:DWORD;
@@ -20,9 +26,11 @@ type
     FJob:THandle;
     FProcesses:array[0..2]of TProcess;
     FPublisher:TNativeLivePublisher;
+    FBridge:TSRSBridge;
+    FLogPump:TLiveLogPump;FLogGuard:TCriticalSection;
     FLogs:array[0..2]of string;
-    FRoot,FSession,FToken,FPublishSecret,FError:string;
-    FState,FPort,FRTSPPort,FReadPort,FAPIPort,FUDPPort,FTCPPort,FViewers:Integer;
+    FRoot,FSession,FToken,FPublishSecret,FAPISecret,FError:string;
+    FState,FPort,FRTMPPort,FAPIPort,FUDPPort,FTCPPort,FViewers:Integer;
     FX,FY,FW,FH,FFPS,FQuality,FMaxViewers:Integer;
     FStarted,FNextProbe:QWord;
     FURLs:TStringList;
@@ -31,6 +39,7 @@ type
     procedure CreateConfigs;
     procedure Fail(const S:string);
     procedure Drain;
+    function LogText(Index:Integer=-1):string;
     function ReadHTTP(const URL:string; out Body:string):Boolean;
   public
     constructor Create;
@@ -101,13 +110,23 @@ procedure SaveText(const Path,Text:string);
 var S:TStringList;
 begin S:=TStringList.Create; try S.Text:=Text; S.SaveToFile(Path); finally S.Free; end; end;
 constructor TLiveHost.Create;
-begin inherited Create; FURLs:=TStringList.Create; end;
+begin inherited Create;FURLs:=TStringList.Create;FLogGuard:=TCriticalSection.Create;end;
 destructor TLiveHost.Destroy;
-begin Stop; FURLs.Free; inherited Destroy; end;
+begin Stop;FLogGuard.Free;FURLs.Free;inherited Destroy;end;
+constructor TLiveLogPump.Create(Owner:TLiveHost);
+begin inherited Create(True);FreeOnTerminate:=False;FOwner:=Owner;end;
+procedure TLiveLogPump.Execute;
+begin
+  while not Terminated do begin
+    try FOwner.Drain;except end;
+    Sleep(20);
+  end;
+end;
 procedure TLiveHost.Stop;
 var I:Integer;
 begin
   if FPublisher<>nil then begin FPublisher.Cancel;FPublisher.WaitFor;FreeAndNil(FPublisher);end;
+  if FLogPump<>nil then begin FLogPump.Terminate;FLogPump.WaitFor;FreeAndNil(FLogPump);end;
   if FJob<>0 then begin CloseHandle(FJob); FJob:=0; end;
   for I:=0 to 2 do
   begin
@@ -115,15 +134,31 @@ begin
     begin FProcesses[I].Terminate(0); FProcesses[I].WaitOnExit(1000); end;
     FreeAndNil(FProcesses[I]);
   end;
+  FreeAndNil(FBridge);
   FState:=0; FViewers:=0; FURLs.Clear;
 end;
 procedure TLiveHost.Fail(const S:string);
-begin Stop; FError:=StringReplace(S,FPublishSecret,'[redacted]',[rfReplaceAll]); FState:=-1; end;
+var MessageText:string;
+begin
+  MessageText:=S;if FPublishSecret<>''then MessageText:=StringReplace(MessageText,FPublishSecret,'[redacted]',[rfReplaceAll]);
+  if FAPISecret<>''then MessageText:=StringReplace(MessageText,FAPISecret,'[redacted]',[rfReplaceAll]);
+  if FBridge<>nil then MessageText:=StringReplace(MessageText,FBridge.HookSecret,'[redacted]',[rfReplaceAll]);
+  Stop;FError:=MessageText;FState:=-1;
+end;
 procedure TLiveHost.Launch(Index:Integer; const Exe:string; Args:TStrings);
+var I:Integer;Entry:string;
 begin
   if not FileExists(Exe) then raise Exception.Create('Missing component: '+Exe);
   FProcesses[Index]:=TProcess.Create(nil); FProcesses[Index].Executable:=Exe;
   FProcesses[Index].CurrentDirectory:=FSession; FProcesses[Index].Parameters.Assign(Args);
+  if Index=0 then begin
+    // SRS environment variables override its configuration file, including
+    // API binding/auth and ENV_ONLY. A portable helper must not inherit an
+    // unrelated SRS installation's settings or expose its private listeners.
+    for I:=1 to GetEnvironmentVariableCount do begin Entry:=GetEnvironmentString(I);
+      if Copy(UpperCase(Entry),1,4)<>'SRS_'then FProcesses[Index].Environment.Add(Entry);
+    end;
+  end;
   FProcesses[Index].Options:=[poUsePipes,poStderrToOutPut,poNoConsole,poRunSuspended];
   FProcesses[Index].Execute;
   if not NativeAssignJob(FJob,FProcesses[Index].ProcessHandle) then
@@ -133,6 +168,7 @@ end;
 procedure TLiveHost.Drain;
 var I,N:Integer; Buffer:array[0..4095]of Byte; S:RawByteString;
 begin
+  FLogGuard.Acquire;try
   for I:=0 to 2 do if Assigned(FProcesses[I]) then
     while FProcesses[I].Output.NumBytesAvailable>0 do
     begin
@@ -140,17 +176,20 @@ begin
       SetString(S,PAnsiChar(@Buffer[0]),N); FLogs[I]:=FLogs[I]+string(S);
       if Length(FLogs[I])>6000 then Delete(FLogs[I],1,Length(FLogs[I])-6000);
     end;
+  finally FLogGuard.Release;end;
 end;
+function TLiveHost.LogText(Index:Integer):string;
+var I:Integer;
+begin FLogGuard.Acquire;try Result:='';for I:=0 to 2 do if(Index<0)or(Index=I)then Result:=Result+FLogs[I];finally FLogGuard.Release;end;end;
 procedure TLiveHost.CreateConfigs;
-var L:TStringList; WebRoot,Config:string;
+var L:TStringList;WebRoot,Config,HookURL:string;
 begin
-  WebRoot:=FSession+'\web\'+FToken;
-  ForceDirectories(WebRoot);
+  WebRoot:=FSession+'\web\'+FToken;ForceDirectories(WebRoot);
   L:=TStringList.Create;
   try
-    L.LoadFromFile(FRoot+'\web\viewer.html'); L.SaveToFile(WebRoot+'\index.html');
-    L.LoadFromFile(FRoot+'\web\reader.js'); L.SaveToFile(WebRoot+'\reader.js');
-  finally L.Free; end;
+    L.LoadFromFile(FRoot+'\web\viewer.html');L.SaveToFile(WebRoot+'\index.html');
+    L.LoadFromFile(FRoot+'\web\reader.js');L.SaveToFile(WebRoot+'\reader.js');
+  finally L.Free;end;
   Config:='server.modules = ("mod_access", "mod_proxy", "mod_indexfile", "mod_staticfile")'+LineEnding+
     'server.document-root = "'+Slash(FSession+'/web')+'"'+LineEnding+
     'server.bind = "0.0.0.0"'+LineEnding+'server.port = '+IntToStr(FPort)+LineEnding+
@@ -160,28 +199,39 @@ begin
     '$HTTP["url"] == "/'+FToken+'/" { url.access-deny = () }'+LineEnding+
     '$HTTP["url"] == "/'+FToken+'/index.html" { url.access-deny = () }'+LineEnding+
     '$HTTP["url"] == "/'+FToken+'/reader.js" { url.access-deny = () }'+LineEnding+
-    '$HTTP["url"] =~ "^/'+FToken+'/whep" {'+LineEnding+
+    '$HTTP["url"] == "/'+FToken+'/whep" {'+LineEnding+
     '  url.access-deny = ()'+LineEnding+
-    '  proxy.server = ("" => (("host" => "127.0.0.1", "port" => '+IntToStr(FReadPort)+')))'+LineEnding+'}'+LineEnding;
+    '  proxy.server = ("" => (("host" => "127.0.0.1", "port" => '+IntToStr(FBridge.Port)+')))'+LineEnding+'}'+LineEnding+
+    // A literal prefix is optimized by lighttpd without a PCRE dependency.
+    // The bridge checks the complete 32-character lease and DELETE method.
+    '$HTTP["url"] =~ "^/'+FToken+'/session/" {'+LineEnding+
+    '  url.access-deny = ()'+LineEnding+
+    '  proxy.server = ("" => (("host" => "127.0.0.1", "port" => '+IntToStr(FBridge.Port)+')))'+LineEnding+'}'+LineEnding;
   SaveText(FSession+'\lighttpd.conf',Config);
-  Config:='logLevel: warn'+LineEnding+'logDestinations: [stdout]'+LineEnding+
-    'rtsp: true'+LineEnding+'rtspAddress: 127.0.0.1:'+IntToStr(FRTSPPort)+LineEnding+'rtspTransports: [tcp]'+LineEnding+
-    'rtmp: false'+LineEnding+'hls: false'+LineEnding+'srt: false'+LineEnding+'moq: false'+LineEnding+'playback: false'+LineEnding+
-    'webrtc: true'+LineEnding+'webrtcAddress: 127.0.0.1:'+IntToStr(FReadPort)+LineEnding+
-    'webrtcLocalUDPAddress: :'+IntToStr(FUDPPort)+LineEnding+'webrtcLocalTCPAddress: :'+IntToStr(FTCPPort)+LineEnding+
-    'api: true'+LineEnding+'apiAddress: 127.0.0.1:'+IntToStr(FAPIPort)+LineEnding+
-    'authInternalUsers:'+LineEnding+'  - user: publisher'+LineEnding+'    pass: '+FPublishSecret+LineEnding+
-    '    ips: [127.0.0.1]'+LineEnding+'    permissions:'+LineEnding+'      - action: publish'+LineEnding+'        path: '+FToken+LineEnding+
-    '  - user: any'+LineEnding+'    permissions:'+LineEnding+'      - action: read'+LineEnding+'        path: '+FToken+LineEnding+
-    '  - user: any'+LineEnding+'    ips: [127.0.0.1]'+LineEnding+'    permissions:'+LineEnding+'      - action: api'+LineEnding+
-    'paths:'+LineEnding+'  '+FToken+':'+LineEnding+'    source: publisher'+LineEnding+'    maxReaders: '+IntToStr(FMaxViewers)+LineEnding;
-  SaveText(FSession+'\mediamtx.yml',Config);
+  HookURL:='http://127.0.0.1:'+IntToStr(FBridge.Port)+'/hooks/'+FBridge.HookSecret;
+  Config:='daemon off;'+LineEnding+'pid ./srs.pid;'+LineEnding+'srs_log_tank console;'+LineEnding+
+    {$ifdef OWC_SYNTHETIC_CAPTURE}'srs_log_level trace;'+LineEnding+{$else}'srs_log_level warn;'+LineEnding+{$endif}
+    'max_connections 512;'+LineEnding+'rtmp { listen 127.0.0.1:'+IntToStr(FRTMPPort)+'; }'+LineEnding+
+    'http_server { enabled off; }'+LineEnding+'srt_server { enabled off; }'+LineEnding+'rtsp_server { enabled off; }'+LineEnding+
+    'http_api {'+LineEnding+'  enabled on; listen 127.0.0.1:'+IntToStr(FAPIPort)+'; crossdomain off;'+LineEnding+
+    '  raw_api { enabled off; }'+LineEnding+
+    '  auth { enabled on; type bearer; token '+FAPISecret+'; rtc_bearer_enabled on; }'+LineEnding+'}'+LineEnding+
+    'rtc_server {'+LineEnding+'  enabled on; listen '+IntToStr(FUDPPort)+'; candidate *;'+LineEnding+
+    '  tcp { enabled on; listen '+IntToStr(FTCPPort)+'; }'+LineEnding+
+    '  protocol all; ip_family ipv4; api_as_candidates off;'+LineEnding+'}'+LineEnding+
+    'vhost __defaultVhost__ {'+LineEnding+
+    '  rtc { enabled on; rtmp_to_rtc on; rtc_to_rtmp off; stun_timeout 15; }'+LineEnding+
+    '  hls { enabled off; }'+LineEnding+'  http_remux { enabled off; }'+LineEnding+
+    '  http_hooks {'+LineEnding+'    enabled on;'+LineEnding+
+    '    on_publish '+HookURL+';'+LineEnding+'    on_unpublish '+HookURL+';'+LineEnding+
+    '    on_play '+HookURL+';'+LineEnding+'    on_stop '+HookURL+';'+LineEnding+'  }'+LineEnding+'}'+LineEnding;
+  SaveText(FSession+'\srs.conf',Config);
 end;
 function TLiveHost.Start(const Config:string):Boolean;
 var Data:TJSONData; O:TJSONObject; Limits:TJobLimits; Args:TStringList;
     Name:array[0..255]of AnsiChar; H:PHostEnt; Address:PPInAddr; IP:string; I:Integer;
 begin
-  Stop; FError:=''; FPublishSecret:=''; Result:=False;
+  Stop; FError:=''; FPublishSecret:=''; FAPISecret:=''; Result:=False;
   try
     Data:=GetJSON(NormalizeUnicodeEscapes(Config));
     try
@@ -194,24 +244,29 @@ begin
       raise Exception.Create('Invalid stream settings');
     if (FRoot='')or(FSession='') then raise Exception.Create('Missing stream paths');
     if not ForceDirectories(FSession) then raise Exception.Create('Unable to create session folder');
-    FToken:=Token; FPublishSecret:=Token;
+    FToken:=Token;FPublishSecret:=Token;FAPISecret:=Token;
     FPort:=FreePort(SOCK_STREAM,FPort,True);
-    FRTSPPort:=FreePort(SOCK_STREAM); FReadPort:=FreePort(SOCK_STREAM); FAPIPort:=FreePort(SOCK_STREAM);
-    FUDPPort:=FreePort(SOCK_DGRAM,8189); FTCPPort:=FreePort(SOCK_STREAM,FUDPPort);
+    FRTMPPort:=FreePort(SOCK_STREAM);FAPIPort:=FreePort(SOCK_STREAM);
+    FUDPPort:=FreePort(SOCK_DGRAM,8189,True);FTCPPort:=FreePort(SOCK_STREAM,FUDPPort,True);
     FJob:=NativeCreateJob(nil,nil); if FJob=0 then RaiseLastOSError;
     FillChar(Limits,SizeOf(Limits),0); Limits.Basic.Flags:=$00002000;
     if not NativeSetJob(FJob,9,@Limits,SizeOf(Limits)) then RaiseLastOSError;
     for I:=0 to 2 do FLogs[I]:='';
+    FBridge:=TSRSBridge.Create(FAPIPort,FMaxViewers,FToken,FPublishSecret,FAPISecret);
     CreateConfigs;
     Args:=TStringList.Create;
     try
-      Args.Add('mediamtx.yml'); Launch(0,FRoot+'\runtime\live\mediamtx.exe',Args);
+      Args.Add('-c');Args.Add('srs.conf');Launch(0,FRoot+'\runtime\live\srs.exe',Args);
       // The native service C runtime may build narrow argv using the Windows
       // ANSI codepage before selecting UTF-8. Configuration paths are relative
       // to the Unicode working directory, so no filename crosses that boundary.
       Args.Clear; Args.Add('-D'); Args.Add('-f'); Args.Add('lighttpd.conf');
       Launch(1,FRoot+'\runtime\live\lighttpd.exe',Args);
     finally Args.Free; end;
+    // SRS can log a multi-kilobyte diagnostic inside an HTTP/DTLS operation.
+    // Its stdout must never depend on UI polling (or on the same HTTP call
+    // completing), otherwise a full anonymous pipe deadlocks the media server.
+    FLogPump:=TLiveLogPump.Create(Self);FLogPump.Start;
     FillChar(Name,SizeOf(Name),0);
     if gethostname(Name,SizeOf(Name)-1)=0 then
     begin
@@ -240,43 +295,41 @@ var C:TFPHTTPClient;
 begin
   Result:=False; Body:=''; C:=TFPHTTPClient.Create(nil);
   try
-    C.ConnectTimeout:=150; C.IOTimeout:=150; C.AllowRedirect:=False;
+    C.ConnectTimeout:=250;C.IOTimeout:=500;C.AllowRedirect:=False;
+    if Copy(URL,1,Length('http://127.0.0.1:'+IntToStr(FAPIPort)+'/'))='http://127.0.0.1:'+IntToStr(FAPIPort)+'/'then C.AddHeader('Authorization','Bearer '+FAPISecret);
     try Body:=C.Get(URL); Result:=C.ResponseStatusCode=200; except Result:=False; end;
   finally C.Free; end;
 end;
 procedure TLiveHost.StartPublisher;
 begin
-  FPublisher:=TNativeLivePublisher.Create(Types.Rect(FX,FY,FX+FW,FY+FH),FFPS,FQuality,FRTSPPort,FToken,FPublishSecret);FPublisher.Start;
+  FPublisher:=TNativeLivePublisher.Create(Types.Rect(FX,FY,FX+FW,FY+FH),FFPS,FQuality,FRTMPPort,'live/'+FToken,FPublishSecret);FPublisher.Start;
 end;
 function TLiveHost.Poll:Integer;
-var I:Integer; Body:string; Data:TJSONData; O:TJSONObject;
+var I:Integer;Body:string;Data,D:TJSONData;O,S:TJSONObject;A:TJSONArray;
 begin
-  Result:=FState; if FState<=0 then Exit;
-  Drain;
+  Result:=FState;if FState<=0 then Exit;Drain;
   if(FPublisher<>nil)and(FPublisher.ErrorText<>'')then begin Fail('Windows 原生直播编码失败：'+FPublisher.ErrorText);Exit(FState);end;
-  for I:=0 to 2 do if Assigned(FProcesses[I]) and not FProcesses[I].Running then
-  begin Fail('Live component exited ('+IntToStr(I)+'): '+FLogs[I]); Exit(FState); end;
-  if GetTickCount64<FNextProbe then Exit;
-  FNextProbe:=GetTickCount64+500;
-  if FState=1 then
-  begin
-    if (FPublisher=nil) and ReadHTTP('http://127.0.0.1:'+IntToStr(FPort)+'/'+FToken+'/',Body)
-      and (Pos('MediaMTXWebRTCReader',Body)>0) then
-    begin
-      try StartPublisher; except on E:Exception do begin Fail(E.Message); Exit(FState); end; end;
-    end;
-    if GetTickCount64-FStarted>30000 then begin Fail('Live startup timed out. '+FLogs[0]+FLogs[1]+FLogs[2]); Exit(FState); end;
+  for I:=0 to 2 do if Assigned(FProcesses[I])and not FProcesses[I].Running then begin Fail('Live component exited ('+IntToStr(I)+'): '+LogText(I));Exit(FState);end;
+  if GetTickCount64<FNextProbe then Exit;FNextProbe:=GetTickCount64+500;
+  if FState=1 then begin
+    if(FPublisher=nil)and ReadHTTP('http://127.0.0.1:'+IntToStr(FAPIPort)+'/api/v1/versions',Body)
+      and ReadHTTP('http://127.0.0.1:'+IntToStr(FPort)+'/'+FToken+'/',Body)and(Pos('DesktopWHEPReader',Body)>0)then
+      try StartPublisher;except on E:Exception do begin Fail(E.Message);Exit(FState);end;end;
+    if GetTickCount64-FStarted>30000 then begin Fail('Live startup timed out. '+LogText);Exit(FState);end;
   end;
-  if ReadHTTP('http://127.0.0.1:'+IntToStr(FAPIPort)+'/v3/paths/get/'+FToken,Body) then
-  begin
-    Data:=GetJSON(Body);
-    try
-      O:=TJSONObject(Data);
-      if O.Get('ready',False) then FState:=2;
-      if O.Find('readers')<>nil then FViewers:=O.Arrays['readers'].Count;
-    finally Data.Free; end;
+  if ReadHTTP('http://127.0.0.1:'+IntToStr(FAPIPort)+'/api/v1/streams/',Body)then begin
+    Data:=GetJSON(Body);try
+      if Data.JSONType=jtObject then begin O:=TJSONObject(Data);D:=O.Find('streams');if(D<>nil)and(D.JSONType=jtArray)then begin A:=TJSONArray(D);
+        for I:=0 to A.Count-1 do if A.Items[I].JSONType=jtObject then begin S:=TJSONObject(A.Items[I]);
+          if(S.Get('app','')='live')and(S.Get('name','')=FToken)and(S.Find('publish')<>nil)and(S.Find('publish').JSONType=jtObject)and TJSONObject(S.Find('publish')).Get('active',False)and(FPublisher<>nil)and FPublisher.Ready and FBridge.Published then FState:=2;
+        end;
+      end;end;
+    finally Data.Free;end;
   end;
-  Result:=FState;
+  if ReadHTTP('http://127.0.0.1:'+IntToStr(FAPIPort)+'/api/v1/clients/?start=0&count=1000',Body)then begin
+    Data:=GetJSON(Body);try if Data.JSONType=jtObject then begin D:=TJSONObject(Data).Find('clients');if(D<>nil)and(D.JSONType=jtArray)then FBridge.Reconcile(TJSONArray(D));end;finally Data.Free;end;
+  end;
+  FViewers:=FBridge.ViewerCount;Result:=FState;
 end;
 function TLiveHost.Info:string;
 var O:TJSONObject; A,P:TJSONArray; I:Integer;
@@ -285,7 +338,10 @@ begin
   try
     O.Add('state',FState); O.Add('error',FError); O.Add('viewers',FViewers); O.Add('maxViewers',FMaxViewers);
     O.Add('port',FPort); O.Add('mediaUDPPort',FUDPPort); O.Add('mediaTCPPort',FTCPPort);
-    O.Add('encoder','Windows Media Foundation');
+    O.Add('encoder','Windows Media Foundation');O.Add('server','SRS');O.Add('captureSource',NativeLiveCaptureSource);
+    {$ifdef OWC_SYNTHETIC_CAPTURE}
+    O.Add('testDiagnostics',StringReplace(StringReplace(LogText,FPublishSecret,'[redacted]',[rfReplaceAll]),FAPISecret,'[redacted]',[rfReplaceAll]));
+    {$endif}
     for I:=0 to FURLs.Count-1 do A.Add(FURLs[I]); O.Add('urls',A);
     for I:=0 to 2 do if Assigned(FProcesses[I]) then P.Add(FProcesses[I].ProcessID); O.Add('processes',P);
     Result:=O.AsJSON;

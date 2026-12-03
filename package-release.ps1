@@ -1,11 +1,13 @@
-param([string]$Version = '2.2.0', [string]$LazarusDir = 'D:\lazarus', [switch]$SkipBuild, [string]$BinaryPath='bin\OffWorkCountdown.exe', [switch]$Lite, [switch]$FullRuntime)
+param([string]$Version = '2.2.0', [string]$LazarusDir = 'D:\lazarus', [switch]$SkipBuild, [string]$BinaryPath='bin\OffWorkCountdown.exe', [switch]$Lite, [switch]$FullRuntime, [switch]$NoOCR)
 $ErrorActionPreference = 'Stop'
 if ($Lite -and $FullRuntime) { throw 'Choose Lite or FullRuntime, not both.' }
-$Lite = !$FullRuntime
+if ($Lite -and $NoOCR) { throw 'NoOCR includes live components; choose Lite or NoOCR.' }
+$Lite = !$FullRuntime -and !$NoOCR
 if ($Version -notmatch '^\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?$') { throw 'Invalid release version.' }
 Push-Location $PSScriptRoot
 try {
     if (!$SkipBuild) { .\build.ps1 -LazarusDir $LazarusDir -Test }
+    & (Join-Path $PSScriptRoot 'tools\package-live-runtime.ps1') -Version $Version -LighttpdOnly | Out-Null
     $projectName = 'OffWorkCountdown'
     $releaseDir = Join-Path $PSScriptRoot ('dist\v' + $Version)
     $stageDir = Join-Path $releaseDir ('package-' + [guid]::NewGuid().ToString('N'))
@@ -20,6 +22,8 @@ try {
     $developmentTools=@('generate-v16-cursors.cjs','finalize-v16-emoji.py','finalize-v16-hotspots.py','generate-v16-ui-icons.cjs','generate-share-page.ps1','render-v16-reference.ps1','render-clock-reference.ps1','compare-v16-design.py','render-v16-guide.py')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tools') -Destination $stageDir -Recurse -Exclude $developmentTools
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'web') -Destination $stageDir -Recurse
+    New-Item -ItemType Directory -Path (Join-Path $stageDir 'components') -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'components\lighttpd-native-windows-x64.zip') -Destination (Join-Path $stageDir 'components')
     $assetDir = Join-Path $stageDir 'assets'
     New-Item -ItemType Directory -Path $assetDir -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets\cursors') -Destination $assetDir -Recurse
@@ -30,11 +34,11 @@ try {
     New-Item -ItemType Directory -Path $runtimeDestination -Force | Out-Null
     $liveDestination = Join-Path $stageDir 'runtime\live'
     New-Item -ItemType Directory -Path $liveDestination -Force | Out-Null
-    foreach ($liveFile in @('lighttpd.exe','lighttpd-LICENSE.txt','mediamtx.exe','MediaMTX-LICENSE.txt')) {
+    foreach ($liveFile in @('lighttpd.exe','lighttpd-LICENSE.txt','srs.exe','SRS-LICENSE.txt')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot ('runtime\live\' + $liveFile)) -Destination $liveDestination
     }
     $pythonRuntime = Join-Path $PSScriptRoot 'runtime\python'
-    if (Test-Path -LiteralPath $pythonRuntime) {
+    if (!$NoOCR -and (Test-Path -LiteralPath $pythonRuntime)) {
         New-Item -ItemType Directory -Path (Join-Path $stageDir 'runtime') -Force | Out-Null
         # OCR uses image decoding only; recording/streaming use Windows media
         # APIs. Do not ship OpenCV's unused FFmpeg video plugin.
@@ -47,13 +51,13 @@ try {
     Set-Content -LiteralPath (Join-Path $stageDir 'SHA256SUMS.txt') -Value @(
         ($exeHash + '  ' + $binaryName), ($dllHash + '  DesktopLive.dll')
     ) -Encoding ascii
-    $flavor = if ($Lite) { '-portable-lite-windows-x64.zip' } else { '-windows-x64.zip' }
+    $flavor = if ($Lite) { '-portable-lite-windows-x64.zip' } elseif ($NoOCR) { '-no-ocr-windows-x64.zip' } else { '-windows-x64.zip' }
     $zipName = $projectName + '-v' + $Version + $flavor
     $zipPath = Join-Path $releaseDir $zipName
     Compress-Archive -Path (Join-Path $stageDir '*') -DestinationPath $zipPath -CompressionLevel Optimal -Force
     Copy-Item -LiteralPath (Join-Path $stageDir $binaryName) -Destination (Join-Path $releaseDir $binaryName) -Force
     $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    $checksumName = if ($Lite) { 'SHA256SUMS-lite.txt' } else { 'SHA256SUMS.txt' }
+    $checksumName = if ($Lite) { 'SHA256SUMS-lite.txt' } elseif ($NoOCR) { 'SHA256SUMS-no-ocr.txt' } else { 'SHA256SUMS.txt' }
     Set-Content -LiteralPath (Join-Path $releaseDir $checksumName) -Value @(
         ($exeHash + '  ' + $binaryName), ($dllHash + '  DesktopLive.dll'), ($zipHash + '  ' + $zipName)
     ) -Encoding ascii

@@ -1,12 +1,12 @@
 unit NativeLivePublisher;
 {$mode objfpc}{$H+}{$codepage utf8}
 interface
-uses Classes,SysUtils,Windows,Types,SyncObjs,NativeH264,NativeRTSP;
+uses Classes,SysUtils,Windows,Types,SyncObjs,NativeH264,NativeRTMP;
 type
   TNativeLivePublisher=class(TThread)
   private
     FBounds:TRect;FFPS,FBitrate,FPort:Integer;FPath,FSecret,FError:string;
-    FEncoder:TNativeH264Encoder;FPublisher:TNativeRTSP;FSPS,FPPS:RawByteString;
+    FEncoder:TNativeH264Encoder;FPublisher:TNativeRTMP;FSPS,FPPS:RawByteString;
     FGuard:TCriticalSection;FReady:Boolean;
     procedure Packet(const Data:RawByteString;Time100NS:Int64);
     procedure ReadParameters(const Data:RawByteString);
@@ -18,8 +18,11 @@ type
     function ErrorText:string;
     function Ready:Boolean;
   end;
+function NativeLiveCaptureSource:string;
 implementation
 uses WinMediaFoundation,Math;
+function NativeLiveCaptureSource:string;
+begin {$ifdef OWC_SYNTHETIC_CAPTURE}Result:='synthetic';{$else}Result:='desktop';{$endif}end;
 constructor TNativeLivePublisher.Create(const Bounds:TRect;FPS,Quality,Port:Integer;const Path,Secret:string);
 begin
   inherited Create(True);FreeOnTerminate:=False;FBounds:=Bounds;FFPS:=FPS;FPort:=Port;FPath:=Path;FSecret:=Secret;FGuard:=TCriticalSection.Create;
@@ -47,26 +50,36 @@ end;
 procedure TNativeLivePublisher.Execute;
 var Width,Height,RequestedW,RequestedH:Integer;ScreenDC,MemoryDC:HDC;Bitmap,OldBitmap:HBITMAP;BI:TBitmapInfo;RGB:Pointer;YUV:array of Byte;
   Started,NextFrame,NowTick:QWord;Frame,Time100NS:Int64;CI:TCursorInfo;II:TIconInfo;MFActive:Boolean;
+  {$ifdef OWC_SYNTHETIC_CAPTURE}X,Y:Integer;{$endif}
 begin
   ScreenDC:=0;MemoryDC:=0;Bitmap:=0;OldBitmap:=0;MFActive:=False;
   try
     MFThreadStartup;MFActive:=True;RequestedW:=FBounds.Right-FBounds.Left;RequestedH:=FBounds.Bottom-FBounds.Top;Width:=(RequestedW+1)and not 1;Height:=(RequestedH+1)and not 1;
     FEncoder:=TNativeH264Encoder.Create(Width,Height,FFPS,FBitrate,@Packet);ReadParameters(FEncoder.Header);
-    FGuard.Acquire;try FPublisher:=TNativeRTSP.Create(FPort,FPath,'publisher',FSecret);finally FGuard.Release;end;
+    FGuard.Acquire;try FPublisher:=TNativeRTMP.Create(FPort,FPath,'publisher',FSecret);finally FGuard.Release;end;
+    {$ifndef OWC_SYNTHETIC_CAPTURE}
     FillChar(BI,SizeOf(BI),0);BI.bmiHeader.biSize:=SizeOf(BI.bmiHeader);BI.bmiHeader.biWidth:=Width;BI.bmiHeader.biHeight:=-Height;BI.bmiHeader.biPlanes:=1;BI.bmiHeader.biBitCount:=32;BI.bmiHeader.biCompression:=BI_RGB;
     ScreenDC:=GetDC(0);MemoryDC:=CreateCompatibleDC(ScreenDC);Bitmap:=CreateDIBSection(ScreenDC,BI,DIB_RGB_COLORS,RGB,0,0);if Bitmap=0 then RaiseLastOSError;OldBitmap:=SelectObject(MemoryDC,Bitmap);FillChar(RGB^,Width*Height*4,0);SetLength(YUV,Width*Height*3 div 2);
+    {$else}
+    SetLength(YUV,Width*Height*3 div 2);FillChar(YUV[Width*Height],Width*Height div 2,128);
+    {$endif}
     Started:=GetTickCount64;NextFrame:=Started;Frame:=0;
     while not Terminated do begin
       NowTick:=GetTickCount64;if NowTick<NextFrame then begin Sleep(Min(QWord(5),NextFrame-NowTick));Continue;end;
       // Timestamp the actual monotonic capture time. Encoding is one producer
       // shared by every WebRTC viewer, never one encoder per connected browser.
       Time100NS:=Int64(NowTick-Started)*10000;
+      {$ifdef OWC_SYNTHETIC_CAPTURE}
+      for Y:=0 to Height-1 do for X:=0 to Width-1 do YUV[Y*Width+X]:=16+((X div 8+Y div 8+Frame*3)mod 220);
+      {$else}
       if not BitBlt(MemoryDC,0,0,RequestedW,RequestedH,ScreenDC,FBounds.Left,FBounds.Top,SRCCOPY or $40000000)then RaiseLastOSError;
       FillChar(CI,SizeOf(CI),0);CI.cbSize:=SizeOf(CI);
       if GetCursorInfo(CI)and((CI.flags and 1)<>0)and GetIconInfo(CI.hCursor,II)then
       try DrawIconEx(MemoryDC,CI.ptScreenPos.X-FBounds.Left-Integer(II.xHotspot),CI.ptScreenPos.Y-FBounds.Top-Integer(II.yHotspot),CI.hCursor,0,0,0,0,DI_NORMAL);
       finally if II.hbmMask<>0 then DeleteObject(II.hbmMask);if II.hbmColor<>0 then DeleteObject(II.hbmColor);end;
-      BGRAtoNV12(RGB,@YUV[0],Width,Height);FEncoder.EncodeNV12(@YUV[0],Length(YUV),Time100NS);
+      BGRAtoNV12(RGB,@YUV[0],Width,Height);
+      {$endif}
+      FEncoder.EncodeNV12(@YUV[0],Length(YUV),Time100NS);
       Inc(Frame);NextFrame:=NowTick+QWord(1000 div FFPS);
     end;
   except on E:Exception do if not Terminated then begin FGuard.Acquire;try FError:=E.Message;finally FGuard.Release;end;end;end;

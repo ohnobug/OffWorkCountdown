@@ -1,5 +1,24 @@
 {
-  "sha256": "5752d82ce7a9bfac31bd111a071d2cfff94004cc961f2727ed5bd4a01983b9ad",
-  "url": "https://github.com/ohnobug/OffWorkCountdown/releases/download/v2.2.0/live-runtime-windows-x64.zip",
-  "version": "2.2.0"
+  "version": "2.3.0-srs-dev",
+  "backend": "srs",
+  "lighttpd": {
+    "sourceCommit": "2ddc51389a139d2b08daf310596c951c1d53dc8d",
+    "exeSha256": "d4425a30d54eec7b2cb7208e571ffe11a15bf2778b4506594bcae01497d2e1a6",
+    "offlineFile": "lighttpd-native-windows-x64.zip",
+    "offlineSha256": "13acd6f6502f4b41899b9c757497c4bfcd3905372ce064b8716bf9c557ee69d5"
+  },
+  "srs": {
+    "version": "v8.0-d3",
+    "prerelease": true,
+    "url": "https://github.com/ossrs/srs/releases/download/v8.0-d3/SRS-Windows-x86_64-8.0-d3.zip",
+    "sha256": "1f0953ca21208ab903c4fa552764f2a798d4fc362da360add333e55cbd1bc46d",
+    "exeSha256": "55f519ad715035aee120e203058b19e5d27e7e7604e7ff8c31f7e344c0539116",
+    "licenseUrl": "https://raw.githubusercontent.com/ossrs/srs/v8.0-d3/LICENSE",
+    "licenseSha256": "31a0846e96dd64de65e386b48989a3c55994435cca89347d978e3e6bfa109631"
+  },
+  "offline": {
+    "filename": "live-runtime-windows-x64.zip",
+    "version": "2.3.0-srs-dev",
+    "sha256": "a1515b647e3f10a02746309de4e781a545059041ec50c261fe7e66da4fc89aa9"
+  }
 }

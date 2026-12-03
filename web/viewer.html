@@ -1,11 +1,52 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>区域直播</title>
-<style>body{margin:0;background:#101820;color:#eff8f5;font:15px system-ui}header{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid #2c4048}#status{color:#99e7c6}video{display:block;max-width:100%;max-height:calc(100vh - 70px);margin:auto;background:#071017}button{background:#263c44;color:#eff8f5;border:1px solid #58716e;border-radius:7px;padding:7px 14px;cursor:pointer}</style></head>
-<body><header><div><strong>区域直播</strong> · <span id="status">正在连接…</span></div><button id="fullscreen" type="button">全屏观看</button></header><video id="video" autoplay muted playsinline controls></video>
-<script src="reader.js"></script><script>
-const video=document.getElementById('video'),status=document.getElementById('status');
-const endpoint=new URL(location.href);endpoint.search='';endpoint.hash='';endpoint.pathname=endpoint.pathname.replace(/\/$/,'')+'/whep';
-const reader=new MediaMTXWebRTCReader({url:endpoint.href,onError:()=>{status.textContent='正在重新连接…';},onTrack:(event)=>{video.srcObject=event.streams[0];video.play().catch(()=>{});status.textContent='直播中';}});
-document.getElementById('fullscreen').addEventListener('click',()=>video.requestFullscreen?.());
-window.addEventListener('pagehide',()=>reader.close());
-</script></body></html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>桌面直播</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#101820;color:#eff8f5;font:14px system-ui,"Microsoft YaHei UI",sans-serif}
+header{min-height:66px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;border-bottom:1px solid #2c4048}
+.title{font-weight:600}.status{margin-left:12px;color:#a9c2be;font-size:13px}body[data-state="playing"] .status{color:#99e7c6}
+.actions{display:flex;gap:8px;flex-shrink:0}button{font:inherit;background:#263c44;color:#eff8f5;border:1px solid #58716e;border-radius:7px;padding:7px 12px;cursor:pointer}
+button:hover{background:#344e56}button:focus-visible{outline:2px solid #99e7c6;outline-offset:3px}button:disabled{opacity:.5;cursor:default}[hidden]{display:none!important}
+main{height:calc(100dvh - 66px);display:grid;place-items:center;overflow:hidden}video{display:block;max-width:100%;max-height:100%;background:#071017}
+@media(max-width:520px){header{padding:10px 12px;align-items:flex-start}.status{display:block;margin:4px 0 0}.actions{gap:5px}button{padding:7px 9px}main{height:calc(100dvh - 82px)}}
+</style>
+</head>
+<body data-state="connecting">
+<header><div><span class="title">桌面直播</span><span class="status" id="status" role="status" aria-live="polite">正在连接…</span></div>
+<div class="actions"><button id="retry" type="button" hidden>重新连接</button><button id="fullscreen" type="button">全屏观看</button></div></header>
+<main><video id="video" autoplay muted playsinline controls aria-label="桌面直播画面"></video></main>
+<script src="reader.js"></script>
+<script>
+"use strict";
+const video=document.getElementById("video"),status=document.getElementById("status"),retry=document.getElementById("retry"),fullscreen=document.getElementById("fullscreen");
+let reader;
+const setState=(state,text)=>{document.body.dataset.state=state;status.textContent=text;};
+function connect(){
+  try{
+    reader=new DesktopWHEPReader({url:DesktopWHEPReader.endpointFromPage(location.href),
+      onState:(state,detail)=>{
+        if(state==="connecting"){retry.hidden=true;video.srcObject=null;setState(state,"正在连接…");}
+        else if(state==="connected"){if(video.readyState<2)setState(state,"正在接收画面…");}
+        else if(state==="reconnecting"||state==="retrying")setState(state,"连接中断，正在重新连接…");
+        else if(state==="error"){retry.hidden=false;setState(state,detail);}
+      },
+      onError:(message,retryable)=>{if(!retryable){retry.hidden=false;setState("error",message);}},
+      onTrack:(event)=>{
+        if(event.track.kind!=="video")return;
+        video.srcObject=event.streams[0]||new MediaStream([event.track]);
+        video.play().catch(()=>setState("waiting","点击画面的播放按钮开始观看。"));
+      }
+    });
+  }catch(error){retry.hidden=false;setState("error",error.message);}
+}
+video.addEventListener("playing",()=>setState("playing","直播中"));
+retry.addEventListener("click",()=>{reader?reader.retry():connect();});
+fullscreen.disabled=!video.requestFullscreen&&!video.webkitEnterFullscreen;
+fullscreen.addEventListener("click",async()=>{try{if(video.requestFullscreen)await video.requestFullscreen();else video.webkitEnterFullscreen?.();}catch{setState("waiting","暂时无法进入全屏，请重试。");}});
+window.addEventListener("pagehide",()=>{reader?.close();video.srcObject=null;});
+window.addEventListener("pageshow",event=>{if(event.persisted){reader=null;connect();}});
+connect();
+</script>
+</body></html>
