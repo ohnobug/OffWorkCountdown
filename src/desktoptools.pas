@@ -18,10 +18,10 @@ type
     FCaptureRecordVisible,FCaptureLiveVisible:Boolean;
     FPreviousSelectorShow:TNotifyEvent;
     FHotkeyRoutes:array[0..5]of TGlobalActions;
-    FRecordBar,FLiveBar,FOcrWindow:TForm;
-    FRecordLabel,FLiveLabel:TLabel;
-    FPause,FStop,FStopLive,FCopyURL:TButton;
-    FURL:TComboBox;
+    FRecordBar,FOcrWindow:TForm;
+    FRecordLabel:TLabel;
+    FPause,FStop:TButton;
+    FLiveURL:string;
     FOcrMemo:TMemo;
     FRecordFrame,FLiveFrame:TRegionFrame;
     FRecordPicker,FLivePicker:TRegionPicker;
@@ -56,7 +56,6 @@ type
     procedure CopyText(Sender:TObject);
     procedure MoveBar(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
     procedure CloseBar(Sender:TObject; var Action:TCloseAction);
-    procedure HideLive(Sender:TObject);
     procedure StartLive(const Bounds:TRect);
     procedure StartPickedRecord(Sender:TObject; const Bounds:TRect);
     procedure StartPickedLive(Sender:TObject; const Bounds:TRect);
@@ -67,7 +66,6 @@ type
     procedure PollOCR;
     procedure PollLive;
     procedure SyncLiveUI(State:TLivePageState;const Status:string);
-    procedure LiveURLChanged(Sender:TObject);
     procedure ReselectLiveRegion;
     function MakeBar(const Title:string; Height:Integer):TForm;
   protected
@@ -113,7 +111,7 @@ type
   end;
 const HK_CAPTURE=31001;HK_RECORD=31002;HK_LIVE=31003;HK_RECORD_STOP=31004;HK_RECORD_PAUSE=31005;HK_LIVE_STOP=31006;
 implementation
-uses DesktopHost, AppConfig, ShellAPI, DesktopServices,WinMediaFoundation,V16Style;
+uses DesktopHost, AppConfig, ShellAPI, DesktopServices,WinMediaFoundation;
 function NativeSetWindowDisplayAffinity(Wnd:HWND; Affinity:DWORD):BOOL;
   stdcall; external 'user32.dll' name 'SetWindowDisplayAffinity';
 procedure SavePNG(Image:TBitmap; const Path:string);
@@ -148,19 +146,6 @@ begin
   FStop.SetBounds(106,42,118,30); FStop.OnClick:=@StopClicked;
   B:=TButton.Create(FRecordBar); B.Parent:=FRecordBar; B.Caption:='录像列表';
   B.SetBounds(236,42,130,30); B.OnClick:=@ShowRecordings;
-  FLiveBar:=MakeBar('区域直播',144);
-  FLiveLabel:=TLabel.Create(FLiveBar); FLiveLabel.Parent:=FLiveBar;
-  FLiveLabel.SetBounds(12,10,350,22); FLiveLabel.Caption:='正在启动直播…';
-  FLiveLabel.OnMouseDown:=@MoveBar;
-  FURL:=TV16Combo.Create(FLiveBar); FURL.Parent:=FLiveBar; FURL.Style:=csDropDownList;
-  FURL.SetBounds(12,40,356,28);
-  FURL.OnChange:=@LiveURLChanged;
-  FCopyURL:=TButton.Create(FLiveBar); FCopyURL.Parent:=FLiveBar;
-  FCopyURL.Caption:='复制观看地址'; FCopyURL.SetBounds(12,80,130,30); FCopyURL.OnClick:=@CopyURL;
-  FStopLive:=TButton.Create(FLiveBar); FStopLive.Parent:=FLiveBar;
-  FStopLive.Caption:='停止直播'; FStopLive.SetBounds(154,80,100,30); FStopLive.OnClick:=@StopLiveClicked;
-  B:=TButton.Create(FLiveBar); B.Parent:=FLiveBar; B.Caption:='收起';
-  B.SetBounds(268,80,100,30); B.OnClick:=@HideLive;
   FOcrWindow:=TForm.CreateNew(nil); FOcrWindow.Caption:='提取文本';
   FOcrWindow.Position:=poScreenCenter; FOcrWindow.SetBounds(0,0,600,440);
   FOcrWindow.Font.Name:='Microsoft YaHei UI'; FOcrWindow.OnClose:=@CloseBar;
@@ -186,7 +171,7 @@ begin
   if Assigned(FOcrProcess) and FOcrProcess.Running then FOcrProcess.Terminate(1);
   FLive.Free; FOcrProcess.Free; FRecorder.Free;
   FRecordFrame.Free; FLiveFrame.Free; FRecordPicker.Free; FLivePicker.Free; FWorkspace.Free;
-  FRecordBar.Free; FLiveBar.Free; FOcrWindow.Free; StopServices;
+  FRecordBar.Free; FOcrWindow.Free; StopServices;
   inherited Destroy;
 end;
 procedure TDesktopTools.Notify(const S:string);
@@ -432,7 +417,7 @@ var Picker:TRegionPicker;
 begin
   Picker:=TRegionPicker(Sender);
   if Picker=FRecordPicker then FRecordPicker:=nil;
-  if Picker=FLivePicker then begin FLivePicker:=nil;FLiveReady:=False;FURL.Clear;SyncLiveUI(lpsIdle,'');end;
+  if Picker=FLivePicker then begin FLivePicker:=nil;FLiveReady:=False;FLiveURL:='';SyncLiveUI(lpsIdle,'');end;
   Picker.HidePicker; Picker.Release;
 end;
 procedure TDesktopTools.RegionAction(Sender:TObject; Command:TRegionCommand);
@@ -550,15 +535,11 @@ begin
  if FLivePicker<>nil then begin if State=lpsRunning then FLivePicker.SetLiveURL(CurrentLiveURL)else FLivePicker.SetLiveURL('');end;
  if FWorkspace<>nil then FWorkspace.UpdateLiveState(State,CurrentLiveURL,Status);
 end;
-procedure TDesktopTools.LiveURLChanged(Sender:TObject);
-begin FCopyURL.Enabled:=CurrentLiveURL<>'';SyncLiveUI(FLivePageState,FLiveStatusText);end;
 procedure TDesktopTools.StartLive(const Bounds:TRect);
 begin
- FLiveReady:=False;FURL.Clear;FCopyURL.Enabled:=False;SyncLiveUI(lpsStarting,'');
+ FLiveReady:=False;FLiveURL:='';SyncLiveUI(lpsStarting,'');
  try StartLivePublisher(Bounds);except on E:Exception do begin SyncLiveUI(lpsFailed,E.Message);raise;end;end;
- FLiveLabel.Caption:='正在启动直播…';
  if Assigned(FLivePicker)then FLivePicker.UpdateSession('正在启动','',False,True);
- if InteractiveSessionWindows then begin FLiveBar.Show;FLiveBar.BringToFront;end;
 end;
 procedure TDesktopTools.PollLive;
 var State:Integer;O:TJSONObject;
@@ -568,23 +549,20 @@ begin
  O:=FLive.Info;try ApplyLiveStatus(State,O);finally O.Free;end;
 end;
 procedure TDesktopTools.ApplyLiveStatus(State:Integer;Info:TJSONObject);
-var A:TJSONData;I,Selected:Integer;Before,URL,Error:string;
+var A:TJSONData;I:Integer;Before,URL,Error,Status:string;
 begin
  if State<0 then begin Error:=Info.Get('error','未知错误');StopLiveClicked(nil);SyncLiveUI(lpsFailed,Error);Notify('直播失败：'+Error);Exit;end;
  if State<>2 then Exit;
- Before:=FURL.Text;A:=Info.Find('urls');FURL.Items.BeginUpdate;
- try
-  FURL.Clear;
-  if A is TJSONArray then for I:=0 to TJSONArray(A).Count-1 do begin
-   URL:=Trim(TJSONArray(A).Strings[I]);
-   if((Pos('http://',LowerCase(URL))=1)or(Pos('https://',LowerCase(URL))=1))and(FURL.Items.IndexOf(URL)<0)then FURL.Items.Add(URL);
-  end;
-  Selected:=FURL.Items.IndexOf(Before);if(Selected<0)and(FURL.Items.Count>0)then Selected:=0;FURL.ItemIndex:=Selected;
- finally FURL.Items.EndUpdate;end;
- FLiveReady:=FURL.Items.Count>0;FCopyURL.Enabled:=FLiveReady;
- FLiveLabel.Caption:=Format('直播中 · %d / %d 人观看',[Info.Get('viewers',0),Info.Get('maxViewers',10)]);
+ Before:=FLiveURL;FLiveURL:='';A:=Info.Find('urls');
+ if A is TJSONArray then for I:=0 to TJSONArray(A).Count-1 do begin
+  URL:=Trim(TJSONArray(A).Strings[I]);
+  if(Pos('http://',LowerCase(URL))<>1)and(Pos('https://',LowerCase(URL))<>1)then Continue;
+  if(FLiveURL='')or(URL=Before)then FLiveURL:=URL;
+ end;
+ FLiveReady:=FLiveURL<>'';
+ Status:=Format('直播中 · %d / %d 人观看',[Info.Get('viewers',0),Info.Get('maxViewers',10)]);
  if Assigned(FLivePicker)then FLivePicker.UpdateSession(Format('%d 人观看',[Info.Get('viewers',0)]),'',FLiveReady,True);
- if FLiveReady then SyncLiveUI(lpsRunning,FLiveLabel.Caption)else SyncLiveUI(lpsStarting,'正在生成观看地址…');
+ if FLiveReady then SyncLiveUI(lpsRunning,Status)else SyncLiveUI(lpsStarting,'正在生成观看地址…');
 end;
 procedure TDesktopTools.Poll;
 var S:string; Seconds:QWord;
@@ -628,15 +606,14 @@ procedure TDesktopTools.StopClicked(Sender:TObject);
 begin FRecorder.Stop; end;
 procedure TDesktopTools.StopLiveClicked(Sender:TObject);
 begin
- StopLivePublisher;FLiveReady:=False;FURL.Clear;FCopyURL.Enabled:=False;FLiveBar.Hide;FreeAndNil(FLiveFrame);
+ StopLivePublisher;FLiveReady:=False;FLiveURL:='';FreeAndNil(FLiveFrame);
  if Assigned(FLivePicker)and not FClosing then FLivePicker.ShowPicker;
  SyncLiveUI(lpsIdle,'');
 end;
 function TDesktopTools.CurrentLiveURL:string;
 begin
  Result:='';if not FLiveReady or not LivePublisherActive then Exit;
- if(FURL.ItemIndex>=0)and(FURL.ItemIndex<FURL.Items.Count)then Result:=Trim(FURL.Items[FURL.ItemIndex]);
- if(Result='')and(FURL.Items.Count>0)then Result:=Trim(FURL.Items[0]);
+ Result:=Trim(FLiveURL);
  if(Pos('http://',LowerCase(Result))<>1)and(Pos('https://',LowerCase(Result))<>1)then Result:='';
 end;
 function TDesktopTools.CopyLiveURL:Boolean;
@@ -660,8 +637,6 @@ begin
 end;
 procedure TDesktopTools.CloseBar(Sender:TObject; var Action:TCloseAction);
 begin Action:=caHide; end;
-procedure TDesktopTools.HideLive(Sender:TObject);
-begin FLiveBar.Hide; end;
 procedure TDesktopTools.PrepareQuit;
 begin
   FClosing:=True; if Assigned(FRecordPicker) then FRecordPicker.HidePicker;

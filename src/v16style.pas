@@ -8,6 +8,7 @@ const
   V16Text=TColor($3B2B20);V16Muted=TColor($98877B);V16Blue=TColor($E97539);
   V16Selection=TColor($FCE9DF);V16SelectedInk=TColor($C95F24);
 type
+  TV16WindowGlyph=(wgNone,wgMinimize,wgClose);
   TV16SpinEdit=class(TSpinEdit)
   private FOldProc:Pointer;
   protected procedure WndProc(var M:TLMessage);override;
@@ -29,9 +30,11 @@ type
   end;
   TV16Button=class(TButton)
   private FPrimary,FFlat,FSelected,FHover,FSwatch:Boolean;FOldProc:Pointer;
+    FWindowGlyph:TV16WindowGlyph;
     procedure Draw(DC:HDC);
   private FTextAlign:TAlignment;
     procedure SetPrimary(Value:Boolean);procedure SetSelected(Value:Boolean);
+    procedure SetWindowGlyph(Value:TV16WindowGlyph);
   protected procedure WndProc(var M:TLMessage);override;
     procedure CreateWnd;override;procedure DestroyWnd;override;
   public constructor Create(AOwner:TComponent);override;
@@ -40,6 +43,7 @@ type
     property Selected:Boolean read FSelected write SetSelected;
     property Swatch:Boolean read FSwatch write FSwatch;
     property TextAlign:TAlignment read FTextAlign write FTextAlign;
+    property WindowGlyph:TV16WindowGlyph read FWindowGlyph write SetWindowGlyph;
   end;
   TV16CheckBox=class(TCheckBox)
   private FOldProc:Pointer;FHover:Boolean;procedure Draw(DC:HDC);
@@ -270,18 +274,29 @@ constructor TV16Button.Create(AOwner:TComponent);
 begin inherited;FTextAlign:=taCenter;AutoSize:=False;Color:=clWhite;ParentFont:=True;DoubleBuffered:=True;end;
 procedure TV16Button.SetPrimary(Value:Boolean);begin FPrimary:=Value;Invalidate;end;
 procedure TV16Button.SetSelected(Value:Boolean);begin FSelected:=Value;Invalidate;end;
+procedure TV16Button.SetWindowGlyph(Value:TV16WindowGlyph);begin FWindowGlyph:=Value;Invalidate;end;
 procedure TV16Button.Draw(DC:HDC);
-var C:TCanvas;R:TRect;Back,Border,Ink:TColor;Rad:Integer;Flags:Cardinal;
+var C:TCanvas;R:TRect;Back,Border,Ink:TColor;Rad,GX,GY,Half:Integer;Flags:Cardinal;
 begin
   C:=TCanvas.Create;try C.Handle:=DC;R:=ClientRect;Back:=clWhite;Border:=V16InputBorder;Ink:=$6A5040;
     if FFlat then begin Back:=ParentInk(Self);Border:=Back;end;
     if FSelected then begin Back:=V16Selection;Border:=$F6C3A9;Ink:=V16SelectedInk;end;
     if FHover then Back:=$FFF3ED;
+    if(FWindowGlyph=wgClose)and FHover and Enabled then begin Back:=$3937DE;Border:=Back;Ink:=clWhite;end;
     if FPrimary then begin Back:=V16Blue;Border:=V16Blue;Ink:=clWhite;if FHover then begin Back:=$D86428;Border:=Back;end;end;
     if not Enabled then begin Back:=$FAF8F5;Ink:=$A59A8D;Border:=V16Border;if FFlat then begin Back:=ParentInk(Self);Border:=Back;end;end;
     C.Brush.Color:=ParentInk(Self);C.FillRect(R);C.Brush.Color:=Back;C.Pen.Color:=Border;Rad:=ScaleFor(Self,5);C.RoundRect(0,0,Width-1,Height-1,Rad*2,Rad*2);
     if Focused then begin C.Brush.Style:=bsClear;C.Pen.Color:=V16Blue;C.RoundRect(2,2,Width-3,Height-3,Rad*2,Rad*2);C.Brush.Style:=bsSolid;end;
-    C.Font.Assign(Font);C.Font.Height:=Font.Height;C.Font.Color:=Ink;Flags:=DT_CENTER;if FTextAlign=taLeftJustify then begin Flags:=DT_LEFT;Inc(R.Left,ScaleFor(Self,8));end else if FTextAlign=taRightJustify then begin Flags:=DT_RIGHT;Dec(R.Right,ScaleFor(Self,8));end;V16TextOut(C,Caption,R,Flags or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
+    if FWindowGlyph<>wgNone then begin
+      C.Pen.Color:=Ink;C.Pen.Width:=ScaleFor(Self,1);GX:=Width div 2;GY:=Height div 2;Half:=ScaleFor(Self,5);
+      if FWindowGlyph=wgMinimize then begin C.MoveTo(GX-Half,GY);C.LineTo(GX+Half+1,GY);end
+      else begin
+        C.MoveTo(GX-Half,GY-Half);C.LineTo(GX+Half+1,GY+Half+1);
+        C.MoveTo(GX-Half,GY+Half);C.LineTo(GX+Half+1,GY-Half-1);
+      end;
+    end else begin
+      C.Font.Assign(Font);C.Font.Height:=Font.Height;C.Font.Color:=Ink;Flags:=DT_CENTER;if FTextAlign=taLeftJustify then begin Flags:=DT_LEFT;Inc(R.Left,ScaleFor(Self,8));end else if FTextAlign=taRightJustify then begin Flags:=DT_RIGHT;Dec(R.Right,ScaleFor(Self,8));end;V16TextOut(C,Caption,R,Flags or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
+    end;
     if FSwatch then begin C.Brush.Color:=Color;C.Pen.Color:=$C2B7AA;C.Rectangle(4,4,Width-4,Height-4);end;
   finally C.Handle:=0;C.Free;end;
 end;

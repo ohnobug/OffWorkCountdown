@@ -1,5 +1,17 @@
 # V16 本地版本检查点与回退
 
+## dev 直播控制与窗口收起修复
+
+修复前基线为 `efa6e90a6b133023f3a6d1b923c9ba42371311f9`，已在 `dev` 和 `checkpoint-2026-12-03-dev-fullscreen-clock-layout` 推送。完成点标记为 `checkpoint-2026-12-03-dev-live-controls`，取消独立直播弹窗、统一标题栏矢量图标并修复收起到托盘；复制地址和停止操作保留在直播框与直播设置页。
+
+仅撤销这次修复：
+
+```powershell
+git revert --no-edit checkpoint-2026-12-03-dev-live-controls
+```
+
+未更新线上 Release。回退前退出测试程序，保留用户配置与媒体文件；详细构建版本和校验记录于本地 `lib/live-popup-fix/verification.txt`。
+
 ## dev 全屏时钟布局与尺寸调节
 
 本轮开发在 `dev` 分支进行。大改前基线提交为 `8470f7a1ebcdf26413c0b4a6a48097db6e8e9c72`，标签 `checkpoint-2026-12-03-before-fullscreen-clock-editor` 已推送后才开始改造。完成点使用 `checkpoint-2026-12-03-dev-fullscreen-clock-layout` 标记；未创建 GitHub Release，也未替换线上发布版本。

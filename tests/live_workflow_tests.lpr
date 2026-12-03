@@ -35,6 +35,12 @@ var Count,I,J:Integer;OldBase,Base:string;Owner,Probe:TForm;Routes:TRouteTools;F
  Draft:TEdit;R,Before:TRect;Key:Word;O:TJSONObject;
 procedure Check(OK:Boolean;const S:string);
 begin Inc(Count);if not OK then raise Exception.Create('FAIL '+S);WriteLn('PASS ',S);end;
+function LegacyLivePopupExists:Boolean;
+var K:Integer;
+begin
+ Result:=False;for K:=0 to Screen.FormCount-1 do
+  if(Screen.Forms[K].ClassType=TForm)and(Screen.Forms[K].Caption='区域直播')then Exit(True);
+end;
 function Available(K:UINT):Boolean;
 begin Result:=RegisterHotKey(Probe.Handle,49003,MOD_CONTROL or MOD_ALT or MOD_SHIFT,K);if Result then UnregisterHotKey(Probe.Handle,49003);end;
 procedure TRouteTools.ExecuteGlobalAction(Action:TGlobalAction);begin Inc(Hits[Action]);end;
@@ -96,12 +102,13 @@ begin
    Routes.HandleHotkey(HK_RECORD_STOP);Routes.HandleHotkey(HK_LIVE_STOP);Check((Routes.Hits[gaRecordStart]=2)and(Routes.Hits[gaLiveStart]=2),'deduplicated unused IDs cannot trigger actions');
    Routes.Free;Routes:=nil;
    for I:=0 to 5 do Check(Available(Keys[I]),'test routing cleanup releases chord '+IntToStr(I));
-   Flow:=TWorkflow.Create(Owner,nil);Workspace:=Flow.SettingsWorkspace;Workspace.SelectToolPage(4);StartButton:=FindButton(Workspace,'开始直播');CopyButton:=FindButton(Workspace,'复制');
+   Flow:=TWorkflow.Create(Owner,nil);Check(not LegacyLivePopupExists,'no redundant live control popup is created');Workspace:=Flow.SettingsWorkspace;Workspace.SelectToolPage(4);StartButton:=FindButton(Workspace,'开始直播');CopyButton:=FindButton(Workspace,'复制');
    Check((StartButton<>nil)and(CopyButton<>nil),'live page exposes actual start and copy controls');Check(not CopyButton.Enabled,'idle live page copy is disabled');
    Draft:=nil;for I:=0 to Workspace.ComponentCount-1 do if(Workspace.Components[I]is TEdit)and(TEdit(Workspace.Components[I]).Text=Config.ScreenshotDir)then Draft:=TEdit(Workspace.Components[I]);Check(Draft<>nil,'unrelated screenshot directory draft exists');Draft.Text:=Base+'\unsaved-other-page';
    StartButton.Click;Check((Flow.LivePicker<>nil)and(Flow.Starts=0),'settings start opens real prepared frame without pretending publisher is running');Check(StartButton.Caption='显示直播框','settings reflects prepared frame state');Saved:=LoadToolsConfig;Check(Saved.ScreenshotDir=Config.ScreenshotDir,'live-specific save does not commit unrelated page draft');
    FrameCopy:=FrameButton(Flow.LivePicker,-1,20);Check((FrameCopy<>nil)and(FrameCopy.Caption='复制直播地址')and not FrameCopy.Enabled,'frame has separate disabled copy URL command before readiness');
    Before:=Flow.LivePicker.Region;Flow.LivePicker.Start;Check((Flow.Starts=1)and Flow.LivePicker.Active,'frame start invokes publisher adapter and enters starting state');Check((StartButton.Caption='停止直播')and not CopyButton.Enabled,'starting state offers real stop but no premature copy');
+   Check(not LegacyLivePopupExists,'starting a stream keeps controls on the frame and settings page');
    Flow.Status(False);Check((Flow.CurrentLiveURL='')and not FrameCopy.Enabled and not CopyButton.Enabled,'empty readiness event cannot enable address copying');
    Flow.Status(True);Check((Flow.CurrentLiveURL='http://192.168.10.20:8765/view/fixture')and FrameCopy.Enabled and CopyButton.Enabled,'publisher URL event selects valid address and enables both copy controls');
    Flow.Failures:=2;Check(Flow.CopyLiveURL and(Flow.CopyAttempts=3)and(Flow.Copied=Flow.CurrentLiveURL),'copy retries busy mock clipboard and writes exact ready URL');Flow.Failures:=0;FrameCopy.Click;Check(Flow.CopyAttempts=4,'frame copy button routes to the same clipboard adapter');CopyButton.Click;Check(Flow.CopyAttempts=5,'live settings copy button routes to the same clipboard adapter');

@@ -5,7 +5,7 @@ Unit SettingsDialog;
 Interface
 
 Uses Classes,SysUtils,Math,Types,Windows,Forms,Controls,Graphics,StdCtrls,ComCtrls,ExtCtrls,Spin,Dialogs,
-ShellAPI,LCLType,
+ShellAPI,LCLType,LMessages,
 AppConfig,ToolsConfig,RecordingListForm,RecordingLibrary,V16Pages,DesktopServices,WidgetModel,V16Style,V16ScrollBox,ActionShortcuts;
 
 Type
@@ -84,6 +84,7 @@ Type
       Procedure Minimize(Sender:TObject);
     protected
       procedure DoHide;override;
+      procedure WndProc(var M:TLMessage);override;
     Public
       constructor CreateSettings(AOwner:TComponent;Const Config:TClockConfig);
       destructor Destroy;override;
@@ -210,9 +211,9 @@ begin
   Font.Name:='Microsoft YaHei UI';Font.Height:=-13;Font.Color:=V16Text;Color:=V16Background;ClientWidth:=720;ClientHeight:=540;DoubleBuffered:=True;OnCloseQuery:=@DiscardOnClose;
   Titlebar:=TPanel.Create(Self);Titlebar.Parent:=Self;Titlebar.SetBounds(0,0,720,31);Titlebar.BevelOuter:=bvNone;Titlebar.Color:=clWhite;Titlebar.OnMouseDown:=@MoveTitle;
   with LabelAt(Titlebar,'桌面工具',12,7)do begin Font.Height:=-12;OnMouseDown:=@MoveTitle;end;
-  with TV16Button(ButtonAt(Titlebar,'—',638,1,26,@Minimize))do begin Flat:=True;TabStop:=False;end;
-  with TV16Button(ButtonAt(Titlebar,'□',663,1,25,nil))do begin Flat:=True;TabStop:=False;Enabled:=False;end;
-  with TV16Button(ButtonAt(Titlebar,'×',688,1,30,@Cancel))do begin Flat:=True;TabStop:=False;end;
+  BorderIcons:=[biSystemMenu,biMinimize];
+  with TV16Button(ButtonAt(Titlebar,'最小化',638,1,40,@Minimize))do begin Name:='WindowMinimize';Height:=29;Flat:=True;TabStop:=False;WindowGlyph:=wgMinimize;Hint:='收起到托盘';ShowHint:=True;end;
+  with TV16Button(ButtonAt(Titlebar,'关闭',678,1,40,@Cancel))do begin Name:='WindowClose';Height:=29;Flat:=True;TabStop:=False;WindowGlyph:=wgClose;Hint:='关闭窗口';ShowHint:=True;end;
   Side:=TPanel.Create(Self);Side.Parent:=Self;Side.SetBounds(0,31,127,509);Side.BevelOuter:=bvNone;Side.Color:=V16Sidebar;
   Logo:=TPaintBox.Create(Self);Logo.Parent:=Side;Logo.SetBounds(9,8,27,27);Logo.OnPaint:=@PaintLogo;
   with LabelAt(Side,'桌面工具',41,14)do begin Font.Height:=-14;Font.Style:=[fsBold];end;
@@ -569,6 +570,14 @@ Begin
 End;
 Procedure TClockSettingsForm.Minimize(Sender:TObject);
 Begin
-  WindowState := wsMinimized;
+  Hide;
+End;
+procedure TClockSettingsForm.WndProc(var M:TLMessage);
+begin
+  if M.Msg=WM_SYSCOMMAND then case M.WParam and $FFF0 of
+    SC_MINIMIZE:begin Minimize(nil);M.Result:=0;Exit;end;
+    SC_MAXIMIZE:begin M.Result:=0;Exit;end;
+  end;
+  inherited WndProc(M);
 End;
 End.

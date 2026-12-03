@@ -5,6 +5,7 @@ uses Interfaces,Forms,Classes,SysUtils,Types,Windows,Controls,StdCtrls,
   SettingsDialog,AppConfig,V16Style,DesktopServices;
 var F:TClockSettingsForm;Base:string;Checks,I,J,N,ButtonCount,PPI:Integer;O:TComponent;
   Button:TButton;Number:TV16NumberEdit;Failed:Boolean;Saved:string;
+  MinButton,CloseButton:TV16Button;
 procedure Check(OK:Boolean;const S:string);
 begin Inc(Checks);if not OK then raise Exception.Create(S);WriteLn('PASS ',S);end;
 begin
@@ -18,6 +19,10 @@ begin
       F.Visible:=True;ShowWindow(F.Handle,SW_SHOWNOACTIVATE);Application.ProcessMessages;
       for J:=0 to 2 do begin
         PPI:=96+J*48;F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,PPI,1,1);N:=0;ButtonCount:=0;
+        MinButton:=TV16Button(F.FindComponent('WindowMinimize'));CloseButton:=TV16Button(F.FindComponent('WindowClose'));
+        Check((MinButton<>nil)and(CloseButton<>nil)and(MinButton.WindowGlyph=wgMinimize)and(CloseButton.WindowGlyph=wgClose),'title actions use vector glyphs at '+IntToStr(PPI));
+        Check((MinButton.Width=CloseButton.Width)and(MinButton.Height=CloseButton.Height)and(MinButton.Top=CloseButton.Top),'window icons share the same box and vertical alignment');
+        Check(not(biMaximize in F.BorderIcons),'fixed-size tool has no maximize action');
         for I:=0 to F.ComponentCount-1 do begin O:=F.Components[I];
           if(O is TButton)and(TButton(O).Caption=UTF8String('安装 / 修复组件'))then begin
             Button:=TButton(O);Inc(ButtonCount);
@@ -31,6 +36,10 @@ begin
           end;
         end;
         Check((ButtonCount=3)and(N=4),'three consistent component actions and four plain numeric fields');
+        SendMessageW(MinButton.Handle,BM_CLICK,0,0);Application.ProcessMessages;
+        Check(not F.Visible and not IsWindowVisible(F.Handle)and(F.WindowState=wsNormal),'minimize button hides the window to tray at '+IntToStr(PPI));
+        F.Visible:=True;ShowWindow(F.Handle,SW_SHOWNOACTIVATE);Application.ProcessMessages;
+        Check(F.Visible and IsWindowVisible(F.Handle)and(F.WindowState=wsNormal),'hidden workspace reopens at its normal size');
       end;
       Number:=nil;for I:=0 to F.ComponentCount-1 do if F.Components[I]is TV16NumberEdit then begin Number:=TV16NumberEdit(F.Components[I]);Break;end;
       Saved:=Number.Text;Number.Text:='18080';Check(Number.Value=18080,'numeric entry accepts a valid port exactly');
