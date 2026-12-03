@@ -12,7 +12,7 @@
 git revert --no-edit 7a280c52e2b5a2939c6bc9ed63a52e40362dc5df
 ```
 
-该命令不撤销之前的桌面倒计时、MIT/macOS 工作，不删除用户图片、录像，也不回滚 `%LOCALAPPDATA%\OffWorkCountdown` 的设置或素材索引。索引文件为 `media-library.json`，原文件仍在用户配置的图片和视频目录。
+该命令不撤销之前的桌面倒计时、MIT/macOS 工作，不删除用户图片、录像，也不回滚 `%LOCALAPPDATA%\OffWorkCountdown` 的设置或素材索引。新版索引保存在 `config.json` 的 `mediaLibrary` 分区（旧版为 `media-library.json`），原文件仍在用户配置的图片和视频目录。
 
 当前 GitHub 已发布版本仍为 [v2.1.1](https://github.com/ohnobug/OffWorkCountdown/releases/tag/v2.1.1)，此前记录的 Windows ZIP SHA-256 为 `8d0022aa02cd253ac93b04c3d1db3fab7da86abf1d069d898cca7c0c61a23f5c`。需要恢复运行版本时，退出测试程序后使用该已发布 ZIP，保留用户设置与媒体文件。
 

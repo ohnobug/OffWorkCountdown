@@ -15,6 +15,7 @@ type
   TRecordingLibrary=class
   private
     FPath:string;
+    FUnified:Boolean;
     FItems:TObjectList;
     procedure Load;
     procedure Save;
@@ -29,14 +30,20 @@ type
     property Entries[Index:Integer]:TRecordingEntry read GetEntry; default;
   end;
 implementation
-uses AppConfig;
+uses AppConfig, ConfigStore;
 function IsMedia(const Path:string):Boolean;
 var Ext:string;
 begin Ext:=LowerCase(ExtractFileExt(Path)); Result:=(Ext='.mp4')or(Ext='.png')or(Ext='.jpg')or(Ext='.jpeg')or(Ext='.bmp'); end;
 function KindOfFile(const Path:string):TMediaKind;
 begin if SameText(ExtractFileExt(Path),'.mp4') then Result:=mkRecording else Result:=mkScreenshot; end;
 constructor TRecordingLibrary.Create(const IndexPath:string);
-begin inherited Create; FPath:=IndexPath; FItems:=TObjectList.Create(True); Load; end;
+begin
+  inherited Create;
+  FPath:=ExpandFileName(IndexPath);
+  FUnified:=SameText(FPath,ExpandFileName(UnifiedConfigFileName));
+  FItems:=TObjectList.Create(True);
+  Load;
+end;
 destructor TRecordingLibrary.Destroy;
 begin FItems.Free; inherited Destroy; end;
 function TRecordingLibrary.Count:Integer;
@@ -47,19 +54,25 @@ function TRecordingLibrary.Find(const Path:string):TRecordingEntry;
 var I:Integer;
 begin Result:=nil; for I:=0 to Count-1 do if SameText(Entries[I].FileName,Path) then Exit(Entries[I]); end;
 procedure TRecordingLibrary.Load;
-var Lines:TStringList; Data:TJSONData; A:TJSONArray; O:TJSONObject; I:Integer; E:TRecordingEntry;
+var Lines:TStringList; Data:TJSONData; A:TJSONArray; O:TJSONObject; I:Integer; E:TRecordingEntry; MediaPath:string;
 begin
-  if not FileExists(FPath) then Exit; Lines:=TStringList.Create; Data:=nil;
+  Lines:=nil; Data:=nil;
   try
     try
-      Lines.LoadFromFile(FPath); Data:=GetJSON(Lines.Text);
+      if FUnified then Data:=LoadConfigValue('mediaLibrary')
+      else begin
+        if not FileExists(FPath) then Exit;
+        Lines:=TStringList.Create; Lines.LoadFromFile(FPath); Data:=GetJSON(Lines.Text);
+      end;
       if not(Data is TJSONArray) then Exit; A:=TJSONArray(Data);
       for I:=0 to Min(A.Count,2000)-1 do
       begin
         if not(A[I] is TJSONObject) then Continue; O:=TJSONObject(A[I]);
-        if not IsMedia(O.Get('path',''))or Assigned(Find(O.Get('path',''))) then Continue;
-        E:=TRecordingEntry.Create; E.FileName:=O.Get('path','');
-        if (Copy(E.FileName,2,1)<>':')and(Copy(E.FileName,1,1)<>'\') then E.FileName:=ExpandFileName(ExtractFilePath(FPath)+E.FileName);
+        MediaPath:=O.Get('path','');
+        if not IsMedia(MediaPath) then Continue;
+        if (Copy(MediaPath,2,1)<>':')and(Copy(MediaPath,1,1)<>'\') then MediaPath:=ExpandFileName(ExtractFilePath(FPath)+MediaPath);
+        if Assigned(Find(MediaPath)) then Continue;
+        E:=TRecordingEntry.Create; E.FileName:=MediaPath;
         E.Kind:=KindOfFile(E.FileName); E.DurationMS:=O.Get('durationMS',Int64(0));
         E.Width:=O.Get('width',0); E.Height:=O.Get('height',0); FItems.Add(E);
       end;
@@ -75,14 +88,20 @@ begin
   try
     for I:=0 to Min(Count,2000)-1 do
     begin
-      SavedPath:=Entries[I].FileName; PortableRoot:=ExtractFilePath(ExpandFileName(ParamStr(0)));
-      if IsPortableMode and SameText(Copy(SavedPath,1,Length(PortableRoot)),PortableRoot) then SavedPath:=ExtractRelativePath(ExtractFilePath(FPath),SavedPath);
+      SavedPath:=Entries[I].FileName;
+      if IsPortableMode then begin
+        PortableRoot:=ExtractFilePath(ExtractFileDir(UnifiedConfigFileName));
+        if SameText(Copy(SavedPath,1,Length(PortableRoot)),PortableRoot) then SavedPath:=ExtractRelativePath(ExtractFilePath(FPath),SavedPath);
+      end;
       O:=TJSONObject.Create; O.Add('path',SavedPath); O.Add('durationMS',Int64(Entries[I].DurationMS));
       O.Add('width',Entries[I].Width); O.Add('height',Entries[I].Height); A.Add(O);
     end;
-    ForceDirectories(ExtractFilePath(FPath)); Lines.Text:=A.AsJSON; Lines.SaveToFile(FPath+'.tmp');
-    if not MoveFileExW(PWideChar(UTF8Decode(FPath+'.tmp')),PWideChar(UTF8Decode(FPath)),MOVEFILE_REPLACE_EXISTING or $8) then
-      raise Exception.Create('无法保存录像列表。');
+    if FUnified then SaveConfigValue('mediaLibrary',A)
+    else begin
+      ForceDirectories(ExtractFilePath(FPath)); Lines.Text:=A.AsJSON; Lines.SaveToFile(FPath+'.tmp');
+      if not MoveFileExW(PWideChar(UTF8Decode(FPath+'.tmp')),PWideChar(UTF8Decode(FPath)),MOVEFILE_REPLACE_EXISTING or $8) then
+        raise Exception.Create('无法保存录像列表。');
+    end;
   finally Lines.Free; A.Free; end;
 end;
 procedure TRecordingLibrary.Add(const Path:string; DurationMS:QWord; Width,Height:Integer);

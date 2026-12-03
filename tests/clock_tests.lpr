@@ -2,10 +2,10 @@ program ClockTests;
 
 {$mode objfpc}{$H+}{$codepage utf8}
 
-uses SysUtils, DateUtils, Math, Windows, WorkClock, AppConfig;
+uses SysUtils, DateUtils, Math, Windows, fpjson, ConfigStore, WorkClock, AppConfig;
 
 var Count: Integer = 0; I: TShiftInfo; C, Loaded: TClockConfig;
-  Rejected: Boolean; TestDir: string;
+  Rejected: Boolean; TestDir: string; G:TGUID;O,Future:TJSONObject;
 
 procedure Check(Condition: Boolean; const Name: string);
 begin
@@ -19,6 +19,7 @@ begin
 end;
 
 begin
+  SetMultiByteConversionCodePage(CP_UTF8);SetMultiByteRTLFileSystemCodePage(CP_UTF8);DefaultSystemCodePage:=CP_UTF8;
   I := CalculateShift(At(8, 0, 0), 540, 1080);
   Check(I.State = ssBefore, 'before work');
   Check(I.RemainingSeconds = 36000, 'before work target is today end');
@@ -60,10 +61,13 @@ begin
   except on E: EArgumentException do Rejected := True; end;
   Check(Rejected, 'reject identical times');
   // Isolate persistence checks from the real user's settings.
-  TestDir := GetTempDir + 'OffWorkCountdown-tests-' + IntToStr(GetCurrentProcessId);
-  SetEnvironmentVariable('LOCALAPPDATA', PChar(TestDir));
+  CreateGUID(G);TestDir:=GetTempDir+'OffWorkCountdown-tests-'+GUIDToString(G);
+  SetEnvironmentVariableW('LOCALAPPDATA',PWideChar(UTF8Decode(TestDir)));
   C := LoadConfig;
   Check((C.StartMinute = 540) and not C.HasPosition, 'first-run defaults');
+  Check(not FileExists(ConfigFileName),'default reads leave config absent');
+  Check(ExtractFileName(ConfigFileName)='config.json','clock uses unified JSON filename');
+  O:=LoadConfigObject('app');try Future:=TJSONObject.Create;Future.Add('keep','未来文字');O.Add('FutureGroup',Future);SaveConfigValue('app',O);finally O.Free;end;
   Check(not C.ShowTitle and not C.ShowProgress, 'title and progress hidden by default');
   Check(C.OpacityPercent = 90, 'default opacity');
   Check(C.CurrencyText = '', 'currency prefix hidden by default');
@@ -93,12 +97,15 @@ begin
   Loaded := LoadConfig;
   Check(not Loaded.ShowTitle and not Loaded.ShowProgress, 'persist disabled display options');
   Check(Loaded.CurrencyText = '', 'currency prefix can be cleared');
+  O:=LoadConfigObject('app');try Check((O.Find('FutureGroup')is TJSONObject)and(O.Objects['FutureGroup'].Get('keep','')='未来文字'),'typed clock writes preserve unknown JSON groups');finally O.Free;end;
   C.StartMinute := 2000;
   C.OpacityPercent := 999;
   SaveConfig(C);
   Loaded := LoadConfig;
   Check((Loaded.StartMinute = 540) and (Loaded.EndMinute = 1080), 'invalid schedule recovery');
   Check(Loaded.OpacityPercent = 90, 'invalid opacity recovery');
+  Check(not FileExists(ExtractFilePath(ConfigFileName)+'settings.ini'),'no legacy clock INI is written');
+  SysUtils.DeleteFile(ConfigFileName+'.bak');
   SysUtils.DeleteFile(ConfigFileName);
   RemoveDir(ExtractFileDir(ConfigFileName));
   RemoveDir(TestDir);

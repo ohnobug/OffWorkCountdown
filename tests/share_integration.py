@@ -3,6 +3,7 @@ import concurrent.futures
 import hashlib
 import http.client
 import json
+import os
 from pathlib import Path
 import re
 import socket
@@ -13,6 +14,10 @@ import urllib.parse
 import uuid
 
 root = Path(__file__).resolve().parents[1]
+default_probe = root / 'lib' / 'test-bin' / 'share_state_tests.exe'
+if not default_probe.exists():
+    default_probe = root / 'bin' / 'share_state_tests.exe'
+probe_path = Path(os.environ.get('SHARE_STATE_TEST_EXE', default_probe))
 folder = root / 'lib' / 'tests' / ('share-http-' + uuid.uuid4().hex)
 folder.mkdir(parents=True)
 probe = None
@@ -20,7 +25,7 @@ u = None
 
 def launch():
     global probe, u
-    probe = subprocess.Popen([str(root / 'bin' / 'share_state_tests.exe'), 'serve', str(folder)],
+    probe = subprocess.Popen([str(probe_path), 'serve', str(folder)],
                              cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              text=True, encoding='utf-8')
     line = probe.stdout.readline().strip()
@@ -103,6 +108,9 @@ try:
     assert not (folder / 'aborted.txt').exists()
     print('PASS interrupted upload deletes its partial file', flush=True)
 
+    # Start the capacity case without a just-completed response worker still
+    # occupying one slot; all eight slow peers must actually be accepted.
+    command('restart')
     peers = []
     jobs = []
     def drip(s):
@@ -122,7 +130,8 @@ try:
             t.start()
             jobs.append(t)
         time.sleep(.1)
-        assert req('GET')[0] == 503
+        status, _ = req('GET')
+        assert status == 503, f'Expected a full eight-client listener, received {status}'
         for t in jobs:
             t.join(5)
         assert req('GET')[0] == 200
@@ -133,6 +142,7 @@ try:
             t.join(2)
     print('PASS slow headers expire despite continuous bytes; overload returns 503 and recovers', flush=True)
 
+    headers = auth()
     switching = partial_upload(headers, 'switch-canceled.txt')
     switched_at = time.monotonic()
     command('upload-off')
@@ -180,8 +190,11 @@ try:
     launch()
     assert not any(p.exists() for p in owned)
     assert ordinary.read_bytes() == b'not owned by this service'
-    journal = json.loads((folder / 'state/OffWorkCountdown/share-uploads.json').read_text(encoding='utf-8'))
+    config = json.loads((folder / 'state/OffWorkCountdown/config.json').read_text(encoding='utf-8'))
+    journal = config['share-uploads']
     assert journal['files'] == []
+    assert config['share']['upload'] is True
+    assert not (folder / 'state/OffWorkCountdown/share-uploads.json').exists()
     assert req('GET', path) == (200, data)
     print('PASS crash recovery deletes journal-owned partial only; unrelated same-pattern file survives', flush=True)
 finally:

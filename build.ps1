@@ -7,7 +7,7 @@ try {
     if (!(Test-Path -LiteralPath 'assets\clock.ico')) {
         & (Join-Path $PSScriptRoot 'assets\generate-icon.ps1')
     }
-    New-Item -ItemType Directory -Force -Path 'bin', 'lib', 'lib\tests', 'lib\live-dll' | Out-Null
+    New-Item -ItemType Directory -Force -Path 'bin', 'lib', 'lib\tests', 'lib\live-dll', 'lib\test-bin' | Out-Null
     if (!$SkipLiveDll) {
         & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\live-dll' '-FEbin' 'native\DesktopLive.lpr'
         if ($LASTEXITCODE -ne 0) { throw '直播控制 DLL 编译失败' }
@@ -17,35 +17,35 @@ try {
     & (Join-Path $LazarusDir 'lazbuild.exe') "--lazarusdir=$LazarusDir" '--ws=win32' '--build-mode=Release' "--opt=-obin/$OutputName.exe" 'OffWorkCountdown.lpi'
     if ($LASTEXITCODE -ne 0) { throw '项目编译失败' }
     if ($Test) {
-        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FEbin' 'tests\clock_tests.lpr'
+        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FElib\test-bin' 'tests\clock_tests.lpr'
         if ($LASTEXITCODE -ne 0) { throw '测试编译失败' }
-        & '.\bin\clock_tests.exe'
+        & '.\lib\test-bin\clock_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw '测试失败' }
-        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FEbin' 'tests\income_tests.lpr'
+        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FElib\test-bin' 'tests\income_tests.lpr'
         if ($LASTEXITCODE -ne 0) { throw '收入测试编译失败' }
-        & '.\bin\income_tests.exe'
+        & '.\lib\test-bin\income_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw '收入与工作制测试失败' }
-        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FEbin' 'tests\popup_tests.lpr'
+        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FElib\test-bin' 'tests\popup_tests.lpr'
         if ($LASTEXITCODE -ne 0) { throw '浮动面板测试编译失败' }
-        & '.\bin\popup_tests.exe'
+        & '.\lib\test-bin\popup_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw '浮动面板边界检查失败' }
-        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FEbin' 'tests\tools_tests.lpr'
+        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FElib\test-bin' 'tests\tools_tests.lpr'
         if ($LASTEXITCODE -ne 0) { throw '工具配置测试编译失败' }
-        & '.\bin\tools_tests.exe'
+        & '.\lib\test-bin\tools_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw '工具配置和热键检查失败' }
-        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FEbin' 'tests\composition_tests.lpr'
+        & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FElib\test-bin' 'tests\composition_tests.lpr'
         if ($LASTEXITCODE -ne 0) { throw '渲染测试编译失败' }
-        & '.\bin\composition_tests.exe'
+        & '.\lib\test-bin\composition_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw 'DirectComposition 渲染测试失败' }
-        $lclFlags = @('-Mobjfpc','-Sh','-Fusrc',"-Fu$LazarusDir\lcl\units\x86_64-win64", "-Fu$LazarusDir\lcl\units\x86_64-win64\win32", "-Fu$LazarusDir\components\lazutils\lib\x86_64-win64",'-FUlib\tests','-FEbin')
-        foreach ($nativeTest in @('imageeditor_tests','selector_tests','tools_ui_tests','workspace_tests','native_recorder_tests','native_h264_tests','recording_frame_v5_tests','widget_tests','alpha_widget_tests','clock_design_tests','cursor_tests','v16_probe','v16_settings_tests','v16_checkbox_tests','share_state_tests')) {
+        $lclFlags = @('-Mobjfpc','-Sh','-Fusrc',"-Fu$LazarusDir\lcl\units\x86_64-win64", "-Fu$LazarusDir\lcl\units\x86_64-win64\win32", "-Fu$LazarusDir\components\lazutils\lib\x86_64-win64",'-FUlib\tests','-FElib\test-bin')
+        foreach ($nativeTest in @('imageeditor_tests','selector_tests','tools_ui_tests','workspace_tests','native_recorder_tests','native_h264_tests','recording_frame_v5_tests','widget_tests','alpha_widget_tests','clock_design_tests','cursor_tests','v16_probe','v16_settings_tests','v16_checkbox_tests','configstore_tests','config_adapter_tests','media_library_config_tests','hotkey_registration_tests','share_state_tests')) {
             & (Join-Path $compilerBin 'fpc.exe') @lclFlags "tests\$nativeTest.lpr"
             if ($LASTEXITCODE -ne 0) { throw "$nativeTest 编译失败" }
-            & ".\bin\$nativeTest.exe"
+            & ".\lib\test-bin\$nativeTest.exe"
             if ($LASTEXITCODE -ne 0) { throw "$nativeTest 验证失败" }
         }
         foreach ($dpi in @(144,192)) {
-            & '.\bin\v16_probe.exe' $dpi
+            & '.\lib\test-bin\v16_probe.exe' $dpi
             if ($LASTEXITCODE -ne 0) { throw "V16 DPI $dpi 验证失败" }
         }
     }

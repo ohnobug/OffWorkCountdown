@@ -1,5 +1,7 @@
 # OffWorkCountdown · Native desktop tools
 
+Settings and the media index share one `config.json`. Existing settings migrate automatically with backups. F1/F2/F3 are customizable defaults.
+
 By **ohnobug** · [https://github.com/ohnobug/OffWorkCountdown](https://github.com/ohnobug/OffWorkCountdown)
 
 V16 is a **local Windows test build, not a published release**. It uses Lazarus / Free Pascal, native LCL controls and Canvas in a compact 720 × 540 logical-pixel window. No WebView2 or Electron is required. The UI and the current [illustrated V16 guide](docs/V16使用说明.md) are Chinese; the guide also has an offline HTML version in the ZIP.

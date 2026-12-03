@@ -36,7 +36,9 @@ try {
     $pythonRuntime = Join-Path $PSScriptRoot 'runtime\python'
     if (Test-Path -LiteralPath $pythonRuntime) {
         New-Item -ItemType Directory -Path (Join-Path $stageDir 'runtime') -Force | Out-Null
-        Copy-Item -LiteralPath $pythonRuntime -Destination (Join-Path $stageDir 'runtime\python') -Recurse
+        # OCR uses image decoding only; recording/streaming use Windows media
+        # APIs. Do not ship OpenCV's unused FFmpeg video plugin.
+        Copy-Item -LiteralPath $pythonRuntime -Destination (Join-Path $stageDir 'runtime\python') -Recurse -Exclude @('*ffmpeg*','*ffprobe*')
     }
     }
     Set-Content -LiteralPath (Join-Path $stageDir 'portable.ini') -Value '[Portable]' -Encoding ascii

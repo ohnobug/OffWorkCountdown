@@ -4,6 +4,7 @@ interface
 uses Classes,SysUtils,Types,Windows,Graphics;
 function TryDrawV16Icon(Canvas:TCanvas;const Bounds:TRect;Kind:Integer;Ink:TColor):Boolean;
 implementation
+uses ToolsConfig;
 var Images:array[0..8,0..3]of TPortableNetworkGraphic;Attempted:array[0..8,0..3]of Boolean;
 function TryDrawV16Icon(Canvas:TCanvas;const Bounds:TRect;Kind:Integer;Ink:TColor):Boolean;
 const Names:array[0..3]of string=('normal','selected','blue','white');
@@ -14,8 +15,7 @@ begin
  if(Ink<>RGB($53,$61,$75))and(Ink<>RGB($24,$5F,$C9))and(Ink<>RGB($39,$75,$E9))and(Ink<>clWhite)then Exit;
  if Ink=RGB($24,$5F,$C9)then State:=1 else if Ink=RGB($39,$75,$E9)then State:=2 else if Ink=clWhite then State:=3;
  if not Attempted[Kind,State]then begin
-   Attempted[Kind,State]:=True;Base:=ExtractFilePath(ParamStr(0));
-   if not DirectoryExists(Base+'assets')then Base:=ExpandFileName(Base+'..')+PathDelim;
+   Attempted[Kind,State]:=True;Base:=IncludeTrailingPathDelimiter(ToolsRoot);
    Path:=Base+'assets'+PathDelim+'ui'+PathDelim+'nav-'+IntToStr(Kind)+'-'+Names[State]+'.png';
    if FileExists(Path)then begin Images[Kind,State]:=TPortableNetworkGraphic.Create;try Images[Kind,State].LoadFromFile(Path);except FreeAndNil(Images[Kind,State]);end;end;
  end;

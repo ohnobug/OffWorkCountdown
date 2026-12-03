@@ -1,7 +1,7 @@
 unit ToolsConfig;
 {$mode objfpc}{$H+}{$codepage utf8}
 interface
-uses Classes, SysUtils, IniFiles, Windows, AppConfig;
+uses Classes, SysUtils, Windows, AppConfig, ConfigStore;
 type
   TDesktopToolsConfig = record
     ScreenshotKey, RecordKey, LiveKey, ScreenshotDir, RecordDir: string;
@@ -18,14 +18,33 @@ function PythonPath: string;
 function HelperPath: string;
 function OcrComponentsReady:Boolean;
 implementation
+function UTF8Value(const Value:UnicodeString):string;
+var Encoded:UTF8String;
+begin Encoded:=UTF8Encode(Value);SetLength(Result,Length(Encoded));if Length(Encoded)>0 then Move(Encoded[1],Result[1],Length(Encoded));SetCodePage(RawByteString(Result),CP_UTF8,False);end;
+function ExecutableDirectory:string;
+var Path:UnicodeString;N:DWORD;
+begin
+  SetLength(Path,32768);N:=GetModuleFileNameW(0,PWideChar(Path),Length(Path));
+  if(N=0)or(N>=DWORD(Length(Path)))then RaiseLastOSError;SetLength(Path,N);
+  Result:=ExtractFilePath(UTF8Value(Path));
+end;
+function UTF8FileExists(const Path:string):Boolean;
+var W:UnicodeString;A:DWORD;
+begin W:=UTF8Decode(Path);A:=GetFileAttributesW(PWideChar(W));Result:=(A<>INVALID_FILE_ATTRIBUTES)and((A and FILE_ATTRIBUTE_DIRECTORY)=0);end;
+function UserProfileDirectory:string;
+var Value:UnicodeString;N:DWORD;
+begin N:=GetEnvironmentVariableW('USERPROFILE',nil,0);if N=0 then Exit('');SetLength(Value,N);N:=GetEnvironmentVariableW('USERPROFILE',PWideChar(Value),Length(Value));SetLength(Value,N);Result:=UTF8Value(Value);end;
+function AbsoluteUTF8Path(const Path:string):string;
+var W,Full:UnicodeString;N:DWORD;Part:PWideChar;
+begin W:=UTF8Decode(Path);Part:=nil;N:=GetFullPathNameW(PWideChar(W),0,nil,Part);if N=0 then RaiseLastOSError;SetLength(Full,N);N:=GetFullPathNameW(PWideChar(W),Length(Full),PWideChar(Full),Part);if N=0 then RaiseLastOSError;SetLength(Full,N);Result:=UTF8Value(Full);end;
 function ToolsRoot: string;
 var Candidate,Parent:string; I:Integer;
 begin
-  Result := ExcludeTrailingPathDelimiter(ExtractFilePath(ExpandFileName(ParamStr(0))));
+  Result := ExcludeTrailingPathDelimiter(ExecutableDirectory);
   Candidate:=Result;
   for I:=0 to 3 do
   begin
-    if FileExists(Candidate+'\tools\desktop_worker.py') then Exit(Candidate);
+    if UTF8FileExists(Candidate+'\tools\desktop_worker.py') then Exit(Candidate);
     Parent:=ExtractFileDir(Candidate); if Parent=Candidate then Break; Candidate:=Parent;
   end;
 end;
@@ -35,15 +54,13 @@ function HelperPath: string;
 begin Result := ToolsRoot + '\tools\desktop_worker.py'; end;
 function OcrComponentsReady:Boolean;
 begin
-  Result:=FileExists(PythonPath) and FileExists(ToolsRoot+'\runtime\python\Lib\site-packages\rapidocr_onnxruntime\models\ch_PP-OCRv4_rec_infer.onnx');
+  Result:=UTF8FileExists(PythonPath) and UTF8FileExists(ToolsRoot+'\runtime\python\Lib\site-packages\rapidocr_onnxruntime\models\ch_PP-OCRv4_rec_infer.onnx');
 end;
-function ConfigPath: string;
-begin Result := ExtractFilePath(ConfigFileName) + 'tools.ini'; end;
 function LoadToolsConfig: TDesktopToolsConfig;
-var I: TMemIniFile; Base: string;
+var I: TJsonSettings; Base: string;
 begin
-  Base := SysUtils.GetEnvironmentVariable('USERPROFILE');
-  I := TMemIniFile.Create(ConfigPath);
+  Base := UserProfileDirectory;
+  I := TJsonSettings.Create('tools');
   try
     Result.ScreenshotKey := I.ReadString('Screenshot','Hotkey','F1');
     Result.SaveScreenshotHistory:=I.ReadBool('Screenshot','SaveHistory',True);
@@ -53,11 +70,11 @@ begin
     Result.RecordDir := I.ReadString('Recording','Directory',Base + '\Videos\OffWorkCountdown');
     if IsPortableMode then
     begin
-      Base:=ExtractFilePath(ExpandFileName(ParamStr(0)));
+      Base:=ExtractFilePath(ExtractFileDir(ConfigFileName));
       Result.ScreenshotDir:=I.ReadString('Screenshot','Directory',Base+'screenshots');
       Result.RecordDir:=I.ReadString('Recording','Directory',Base+'recordings');
-      if (Copy(Result.ScreenshotDir,2,1)<>':')and(Copy(Result.ScreenshotDir,1,1)<>'\') then Result.ScreenshotDir:=ExpandFileName(Base+Result.ScreenshotDir);
-      if (Copy(Result.RecordDir,2,1)<>':')and(Copy(Result.RecordDir,1,1)<>'\') then Result.RecordDir:=ExpandFileName(Base+Result.RecordDir);
+      if (Copy(Result.ScreenshotDir,2,1)<>':')and(Copy(Result.ScreenshotDir,1,1)<>'\') then Result.ScreenshotDir:=AbsoluteUTF8Path(Base+Result.ScreenshotDir);
+      if (Copy(Result.RecordDir,2,1)<>':')and(Copy(Result.RecordDir,1,1)<>'\') then Result.RecordDir:=AbsoluteUTF8Path(Base+Result.RecordDir);
     end;
     Result.RecordFPS := I.ReadInteger('Recording','FPS',30);
     if (Result.RecordFPS < 1) or (Result.RecordFPS > 60) then Result.RecordFPS := 30;
@@ -73,17 +90,15 @@ begin
   finally I.Free; end;
 end;
 procedure SaveToolsConfig(const C: TDesktopToolsConfig);
-var I: TMemIniFile; Path,ShotDir,RecordDir,Base: string;
+var I: TJsonSettings; ShotDir,RecordDir,Base: string;
 begin
-  Path := ConfigPath;
-  ShotDir:=C.ScreenshotDir; RecordDir:=C.RecordDir; Base:=ExtractFilePath(ExpandFileName(ParamStr(0)));
+  ShotDir:=C.ScreenshotDir; RecordDir:=C.RecordDir; Base:=ExtractFilePath(ExtractFileDir(ConfigFileName));
   if IsPortableMode then
   begin
     if SameText(Copy(ShotDir,1,Length(Base)),Base) then ShotDir:=ExtractRelativePath(Base,ShotDir);
     if SameText(Copy(RecordDir,1,Length(Base)),Base) then RecordDir:=ExtractRelativePath(Base,RecordDir);
   end;
-  ForceDirectories(ExtractFileDir(Path));
-  I := TMemIniFile.Create(Path + '.tmp');
+  I := TJsonSettings.Create('tools');
   try
     I.WriteString('Screenshot','Hotkey',C.ScreenshotKey);
     I.WriteBool('Screenshot','SaveHistory',C.SaveScreenshotHistory);
@@ -99,8 +114,6 @@ begin
     I.WriteInteger('Live','MaxViewers',C.LiveMaxViewers);
     I.UpdateFile;
   finally I.Free; end;
-  if not MoveFileExW(PWideChar(UTF8Decode(Path + '.tmp')), PWideChar(UTF8Decode(Path)),
-    MOVEFILE_REPLACE_EXISTING or $00000008) then RaiseLastOSError;
 end;
 function ParseHotkey(const Text: string; out Modifiers, Key: UINT): Boolean;
 var Parts: TStringList; S: string; I, N: Integer; Flag: UINT;

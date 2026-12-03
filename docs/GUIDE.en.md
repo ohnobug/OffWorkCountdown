@@ -65,7 +65,7 @@ The Mac schedule repeats daily, including weekends. It has no persistent Dock ic
 
 ## Settings, updates and common questions
 
-Windows settings: `%LOCALAPPDATA%\OffWorkCountdown\settings.ini`. Mac settings use standard per-user application preferences. Exit from the tray/menu-bar clock before replacing an executable or app. Keep settings to retain preferences.
+Windows settings: `%LOCALAPPDATA%\OffWorkCountdown\config.json`. Mac settings use standard per-user application preferences. Exit from the tray/menu-bar clock before replacing an executable or app. Keep settings to retain preferences.
 
 Income stays at zero: check daily pay, start time and selected working days. Income pauses during lunch and changes only after enough time has accrued for another cent.
 

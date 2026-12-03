@@ -1,5 +1,7 @@
 # OffWorkCountdown · 原生桌面工具
 
+所有设置和媒体索引统一保存在一个 `config.json`；旧配置首次启动自动迁移并保留备份。F1/F2/F3 只是默认值，可在设置中自由修改。
+
 作者 **ohnobug** · [https://github.com/ohnobug/OffWorkCountdown](https://github.com/ohnobug/OffWorkCountdown)
 
 Windows 10/11 x64 的便携小工具：截屏、录屏、本地文字识别、桌面直播、文件共享、鼠标主题和桌面时钟。使用 Lazarus / Free Pascal、LCL 与 Canvas，主窗口 **720 × 540 逻辑像素**，不依赖 WebView2、Electron 或浏览器。

@@ -52,7 +52,7 @@ begin
   inherited CreateNew(AOwner); Caption:='截图与录像'; Position:=poScreenCenter;
   ClientWidth:=840; ClientHeight:=520; Color:=$00F8F7F4; Font.Name:='Microsoft YaHei UI'; Font.Size:=10;
   Constraints.MinWidth:=720; Constraints.MinHeight:=400; OnClose:=@CloseList;
-  FLibrary:=TRecordingLibrary.Create(ExtractFilePath(ConfigFileName)+'media-library.json');
+  FLibrary:=TRecordingLibrary.Create(ConfigFileName);
   Panel:=TPanel.Create(Self); Panel.Parent:=Self; Panel.Align:=alTop; Panel.Height:=100; Panel.BevelOuter:=bvNone;
   FHeader:=Panel;
   L:=TLabel.Create(Self); L.Parent:=Panel; L.Caption:='截图与录像'; L.Font.Size:=20; L.Font.Style:=[fsBold]; L.SetBounds(24,16,280,32);

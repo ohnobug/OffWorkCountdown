@@ -4,7 +4,7 @@ unit AppConfig;
 
 interface
 
-uses SysUtils, IniFiles, Windows, WorkClock;
+uses SysUtils, WorkClock, ConfigStore;
 
 type
   TClockConfig = record
@@ -37,19 +37,12 @@ begin
 end;
 
 function IsPortableMode:Boolean;
-begin Result:=FileExists(ExtractFilePath(ExpandFileName(ParamStr(0)))+'portable.ini'); end;
-function ConfigFileName: string;
-var Base: string;
-begin
-  if IsPortableMode then Exit(ExtractFilePath(ExpandFileName(ParamStr(0)))+'data'+DirectorySeparator+'settings.ini');
-  Base := SysUtils.GetEnvironmentVariable('LOCALAPPDATA');
-  if Base = '' then Base := GetAppConfigDir(False);
-  Result := IncludeTrailingPathDelimiter(Base) + 'OffWorkCountdown' +
-    DirectorySeparator + 'settings.ini';
-end;
+begin Result:=PortableConfigMode;end;
+function ConfigFileName:string;
+begin Result:=UnifiedConfigFileName;end;
 
 function LoadConfig: TClockConfig;
-var Ini: TMemIniFile; ErrorText: string;
+var Ini: TJsonSettings; ErrorText: string;
 begin
   Result.StartMinute := 9 * 60;
   Result.EndMinute := 18 * 60;
@@ -60,7 +53,7 @@ begin
   Result.ShowTitle := False;
   Result.ShowProgress := False;
   Result.OpacityPercent := 90;
-  Ini := TMemIniFile.Create(ConfigFileName);
+  Ini := TJsonSettings.Create('app');
   try
     Result.StartMinute := Ini.ReadInteger('Schedule', 'StartMinute', 540);
     Result.EndMinute := Ini.ReadInteger('Schedule', 'EndMinute', 1080);
@@ -110,13 +103,9 @@ begin
 end;
 
 procedure SaveConfig(const Config: TClockConfig);
-var Ini: TMemIniFile; Path, Temp: string;
+var Ini: TJsonSettings;
 begin
-  Path := ConfigFileName;
-  if not ForceDirectories(ExtractFileDir(Path)) then
-    raise Exception.Create('无法创建设置目录。');
-  Temp := Path + '.tmp';
-  Ini := TMemIniFile.Create(Temp);
+  Ini:=TJsonSettings.Create('app');
   try
     Ini.WriteInteger('Schedule', 'StartMinute', Config.StartMinute);
     Ini.WriteInteger('Schedule', 'EndMinute', Config.EndMinute);
@@ -146,9 +135,6 @@ begin
   finally
     Ini.Free;
   end;
-  if not MoveFileExW(PWideChar(UTF8Decode(Temp)), PWideChar(UTF8Decode(Path)),
-    MOVEFILE_REPLACE_EXISTING or $00000008 {MOVEFILE_WRITE_THROUGH}) then
-    RaiseLastOSError;
 end;
 
 end.

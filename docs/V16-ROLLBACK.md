@@ -1,5 +1,15 @@
 # V16 本地版本检查点与回退
 
+## 单文件配置改造
+
+基线为 `a2eb1438`，已推送标签 `checkpoint-2026-12-03-before-single-json-config`。本地完成点由 `checkpoint-2026-12-03-after-single-json-local` 标记：
+
+```powershell
+git revert --no-edit checkpoint-2026-12-03-after-single-json-local
+```
+
+该命令只回退本次代码和说明，不删除 `config.json`、图片、录像或共享接收文件。旧版不读取统一格式；迁移前原件保留在配置目录的 `legacy-config-*` 备份中。需要恢复旧配置时由用户明确决定，不自动覆盖新版本保存的数据。
+
 ## 本次设计还原修正
 
 大改前基线为 `cfcc506`，标签 `checkpoint-2026-12-03-before-v16-design-parity` 已推送。完成后的独立本地提交由 `checkpoint-2026-12-03-after-v16-parity-local` 标记，不创建 Release。
