@@ -16,6 +16,7 @@ type
     FTimer: TTimer;
     FTray: TTrayIcon;
     FMenu: TPopupMenu;
+    FShotMenu,FRecordMenu:TMenuItem;
     FSave, FSettings, FCancel: TButton;
     FAdjustPanel: TForm;
     FTools:TDesktopTools;
@@ -62,6 +63,7 @@ type
     function AttachToDesktop: Boolean;
     procedure TrayMessage(const AText: string);
     procedure AddMenu(const AText: string; Handler: TNotifyEvent);
+    procedure UpdateMenuCaptions(Sender:TObject);
   protected
     procedure WndProc(var Message:TLMessage); override;
   public
@@ -118,7 +120,7 @@ begin
   SetBounds(FConfig.X, FConfig.Y, CardWidth, CardHeight);
   FMenu := TPopupMenu.Create(Self);
   AddMenu('设置…', @OpenSettings);
-  AddMenu('调整下班倒计时位置', @BeginEdit);
+  AddMenu('调整倒计时位置', @BeginEdit);
   AddMenu('-', nil);
   FAdjustPanel := TForm.CreateNew(Self);
   FAdjustPanel.Caption := '调整位置';
@@ -192,12 +194,13 @@ begin
   FTray.Visible := not (FindCmdLineSwitch('preview') or FindCmdLineSwitch('-preview'));
   FTools:=TDesktopTools.Create(Self,@TrayMessage);
   FTray.OnDblClick:=@FTools.ShowLibrary;
-  AddMenu('截图',@FTools.Capture);
-  AddMenu('录屏 / 暂停 / 继续',@FTools.RecordVideo);
+  AddMenu('截屏',@FTools.Capture); FShotMenu:=FMenu.Items[FMenu.Items.Count-1];
+  AddMenu('录屏',@FTools.RecordVideo); FRecordMenu:=FMenu.Items[FMenu.Items.Count-1];
   AddMenu('截图与录像',@FTools.ShowLibrary);
-  AddMenu('区域直播',@FTools.LiveVideo);
+  AddMenu('桌面直播',@FTools.LiveVideo);
   AddMenu('-',nil);
   AddMenu('退出', @QuitApp);
+  FMenu.OnPopup:=@UpdateMenuCaptions; UpdateMenuCaptions(nil);
   FBoot := True;
   FTimer := TTimer.Create(Self);
   FTimer.Interval := 100;
@@ -222,6 +225,13 @@ begin
   Item.Caption := AText;
   Item.OnClick := Handler;
   FMenu.Items.Add(Item);
+end;
+procedure TCountdownForm.UpdateMenuCaptions(Sender:TObject);
+var Tools:TDesktopToolsConfig;
+begin
+  Tools:=LoadToolsConfig;
+  FShotMenu.Caption:=HotkeyMenuCaption('截屏',Tools.ScreenshotKey);
+  FRecordMenu.Caption:=HotkeyMenuCaption('录屏',Tools.RecordKey);
 end;
 
 procedure TCountdownForm.ApplyRegion;
@@ -631,6 +641,7 @@ begin
     D.Free;
     FSettingsOpen := False;
     FTools.Reload;
+    UpdateMenuCaptions(nil);
   end;
   if DialogResult = mrRetry then BeginEdit(nil)
   else if FEditing then ShowAdjustPanel(ClientToScreen(Point(CardWidth, 0)));

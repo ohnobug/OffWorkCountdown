@@ -11,6 +11,7 @@ type
 function LoadToolsConfig: TDesktopToolsConfig;
 procedure SaveToolsConfig(const C: TDesktopToolsConfig);
 function ParseHotkey(const Text: string; out Modifiers, Key: UINT): Boolean;
+function HotkeyMenuCaption(const Title,Hotkey:string):string;
 function ValidateToolsConfig(const C: TDesktopToolsConfig; out ErrorText: string): Boolean;
 function ToolsRoot: string;
 function PythonPath: string;
@@ -116,6 +117,21 @@ begin
     end;
     Result := Key <> 0;
   finally Parts.Free; end;
+end;
+function HotkeyMenuCaption(const Title,Hotkey:string):string;
+var Modifiers,Key:UINT; DisplayKey:string;
+begin
+  Result:=Title;
+  if not ParseHotkey(Hotkey,Modifiers,Key) then Exit;
+  DisplayKey:='';
+  if (Modifiers and MOD_CONTROL)<>0 then DisplayKey:=DisplayKey+'Ctrl+';
+  if (Modifiers and MOD_ALT)<>0 then DisplayKey:=DisplayKey+'Alt+';
+  if (Modifiers and MOD_SHIFT)<>0 then DisplayKey:=DisplayKey+'Shift+';
+  if (Modifiers and MOD_WIN)<>0 then DisplayKey:=DisplayKey+'Win+';
+  if (Key>=VK_F1)and(Key<=VK_F24) then DisplayKey:=DisplayKey+'F'+IntToStr(Key-VK_F1+1)
+  else if Key=VK_SNAPSHOT then DisplayKey:=DisplayKey+'PrintScreen'
+  else DisplayKey:=DisplayKey+Chr(Key);
+  Result:=Title+#9+DisplayKey;
 end;
 function ValidateToolsConfig(const C: TDesktopToolsConfig; out ErrorText: string): Boolean;
 var M, K: array[0..2] of UINT; I, J: Integer; Keys: array[0..2] of string;
