@@ -6,6 +6,11 @@ Interface
 Uses Classes,SysUtils,Math,Types,Windows,Forms,Controls,Graphics,Buttons,StdCtrls,ComCtrls,Contnrs,Dialogs,CaptureIcons;
 
 Type
+  TV5Range=class(TCustomControl)
+  private FPosition:Integer;FOnChange:TNotifyEvent;procedure SetPosition(V:Integer);procedure UpdateAt(X:Integer);
+  protected procedure Paint;override;procedure MouseDown(Button:TMouseButton;Shift:TShiftState;X,Y:Integer);override;procedure MouseMove(Shift:TShiftState;X,Y:Integer);override;procedure MouseUp(Button:TMouseButton;Shift:TShiftState;X,Y:Integer);override;procedure KeyDown(var Key:Word;Shift:TShiftState);override;
+  public property Position:Integer read FPosition write SetPosition;property OnChange:TNotifyEvent read FOnChange write FOnChange;
+  end;
   TDrawCommand = Class
     Mode,Width: Integer;
     Color: TColor;
@@ -19,7 +24,7 @@ Type
       FMode,FWidth,FNumber: Integer;
       FColor: TColor;
       FTools: TForm;
-      FRange: TTrackBar;
+      FRange: TV5Range;
       FToolDPI: Integer;
       FLastPixels: array Of DWORD;
       Procedure Command(Sender:TObject);
@@ -28,6 +33,7 @@ Type
       Procedure MoveAt(Sender:TObject;Shift:TShiftState;X,Y:Integer);
       Procedure UpAt(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
       Procedure Render;
+      procedure DragTools(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
     Public
       constructor CreateOverlay;
       destructor Destroy;
@@ -42,6 +48,15 @@ Type
 Implementation
 
 Uses V16Storage,fpjson,MultiMon;
+procedure TV5Range.SetPosition(V:Integer);begin V:=EnsureRange(V,1,15);if FPosition=V then Exit;FPosition:=V;Invalidate;if Assigned(FOnChange)then FOnChange(Self);end;
+procedure TV5Range.UpdateAt(X:Integer);begin Position:=Round(1+EnsureRange((X-Width*7/58)/(Width*44/58),0.0,1.0)*14);end;
+procedure TV5Range.Paint;
+var S,Thumb,X,Y:Integer;
+begin Canvas.Brush.Color:=$362c23;Canvas.FillRect(ClientRect);S:=Max(1,Round(Width/58));Thumb:=14*S;X:=Round(7*S+(Width-14*S)*(FPosition-1)/14);Y:=Height div 2;Canvas.Pen.Color:=$bdbdbd;Canvas.Brush.Color:=$efefef;Canvas.RoundRect(2*S,Y-4*S,Width-2*S,Y+4*S,8*S,8*S);Canvas.Pen.Style:=psClear;Canvas.Brush.Color:=$ff7500;Canvas.RoundRect(2*S,Y-4*S,X,Y+4*S,8*S,8*S);FillRecordingCircle(Canvas,Types.Rect(X-Thumb div 2,Y-Thumb div 2,X+Thumb div 2,Y+Thumb div 2),$ff7500);Canvas.Pen.Style:=psSolid;end;
+procedure TV5Range.MouseDown(Button:TMouseButton;Shift:TShiftState;X,Y:Integer);begin inherited;if Button=mbLeft then begin MouseCapture:=True;UpdateAt(X);end;end;
+procedure TV5Range.MouseMove(Shift:TShiftState;X,Y:Integer);begin inherited;if MouseCapture then UpdateAt(X);end;
+procedure TV5Range.MouseUp(Button:TMouseButton;Shift:TShiftState;X,Y:Integer);begin inherited;if Button=mbLeft then MouseCapture:=False;end;
+procedure TV5Range.KeyDown(var Key:Word;Shift:TShiftState);begin if Key=VK_LEFT then begin Position:=FPosition-1;Key:=0;end else if Key=VK_RIGHT then begin Position:=FPosition+1;Key:=0;end;inherited;end;
 
 Type TPixel = packed Record
   B,G,R,A: Byte;
@@ -55,6 +70,8 @@ external 'user32.dll' name 'UpdateLayeredWindow';
 Function GetMonitorDPI(M:HMONITOR;Kind:Integer;out X,Y:UINT): HRESULT;
 stdcall;
 external 'shcore.dll' name 'GetDpiForMonitor';
+procedure TRecordOverlay.DragTools(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
+begin if Button=mbLeft then begin Windows.ReleaseCapture;SendMessage(FTools.Handle,WM_NCLBUTTONDOWN,HTCAPTION,0);end;end;
 constructor TRecordOverlay.CreateOverlay;
 
 Const Icons: array[0..12] Of Integer = (29,4,5,26,3,1,2,27,7,8,28,9,24);
@@ -98,42 +115,13 @@ FTools.Scaled := False;
 FTools.FormStyle := fsStayOnTop;
 FTools.Color := $362c23;
 FTools.ClientWidth := 66;
-FTools.ClientHeight := 302;
-For I:=0 To High(Icons) Do
-  Begin
-    B := TCaptureIconButton.Create(FTools);
-    B.Parent := FTools;
-    B.SetBounds(4+(I Mod 2)*29,4+(I Div 2)*29,27,27);
-    B.Kind := Icons[I];
-    B.BaseColor := $362c23;
-    B.Tag := I;
-    B.Hint := Hints[I];
-    B.ShowHint := True;
-    B.OnClick := @Command;
-    if I<=9 then begin B.GroupIndex:=1;B.Down:=I=FMode;end;
-  End;
-For I:=0 To 8 Do
-  Begin
-    B := TCaptureIconButton.Create(FTools);
-    B.Parent := FTools;
-    B.SetBounds(5+(I Mod 3)*19,211+(I Div 3)*19,16,16);
-    B.Kind := 11;
-    B.BaseColor := $362c23;
-    B.Font.Color := Colors[I];
-    B.Tag := 100+I;
-    B.Hint := IntToHex(Colors[I],6);
-    B.OnClick := @Command;
-    B.GroupIndex:=2;B.Down:=Colors[I]=FColor;
-  End;
-FRange := TTrackBar.Create(FTools);
-FRange.Parent := FTools;
-FRange.SetBounds(2,270,62,28);
-FRange.Min := 1;
-FRange.Max := 15;
-FRange.Position := FWidth;
-FRange.ShowSelRange := False;
-FRange.OnChange := @WidthChanged;
-End;
+FTools.ClientHeight := 319;
+B:=TCaptureIconButton.Create(FTools);B.Parent:=FTools;B.RecordingStyle:=True;B.SetBounds(4,4,26,26);B.Kind:=25;B.Tag:=-1;B.Hint:='绘图工具栏';B.ShowHint:=True;B.OnMouseDown:=@DragTools;
+B:=TCaptureIconButton.Create(FTools);B.Parent:=FTools;B.RecordingStyle:=True;B.SetBounds(35,4,26,26);B.Kind:=24;B.Tag:=12;B.Hint:='关闭绘图';B.ShowHint:=True;B.OnClick:=@Command;
+for I:=0 to 10 do begin B:=TCaptureIconButton.Create(FTools);B.Parent:=FTools;B.RecordingStyle:=True;B.SetBounds(4+Round((I mod 2)*30.5),33+(I div 2)*29,26,26);B.Kind:=Icons[I];B.Tag:=I;B.Hint:=Hints[I];B.ShowHint:=True;B.OnClick:=@Command;if I<=9 then B.GroupIndex:=1;end;
+for I:=0 to 8 do begin B:=TCaptureIconButton.Create(FTools);B.Parent:=FTools;B.RecordingStyle:=True;B.SetBounds(4+Round((I mod 3)*20.667),207+(I div 3)*20,16,16);B.Kind:=11;B.Font.Color:=Colors[I];B.Tag:=100+I;B.Hint:=IntToHex(Colors[I],6);B.ShowHint:=True;B.OnClick:=@Command;end;
+FRange:=TV5Range.Create(FTools);FRange.Parent:=FTools;FRange.SetBounds(4,266,58,20);FRange.Position:=FWidth;FRange.TabStop:=True;FRange.Hint:='线宽';FRange.ShowHint:=True;FRange.OnChange:=@WidthChanged;
+for I:=0 to 1 do begin B:=TCaptureIconButton.Create(FTools);B.Parent:=FTools;B.RecordingStyle:=True;B.SetBounds(4+Round(I*30.5),289,26,26);if I=0 then begin B.Kind:=9;B.Tag:=11;B.Hint:='撤销';end else begin B.Kind:=24;B.Tag:=12;B.Hint:='关闭';end;B.ShowHint:=True;B.OnClick:=@Command;end;End;
 destructor TRecordOverlay.Destroy;
 
 Var O: TJSONObject;
@@ -153,7 +141,7 @@ inherited;
 End;
 Procedure TRecordOverlay.Place(Const Region:TRect;BarY:Integer);
 
-Var R: TRect;
+  Var R: TRect;
   X,ToolW,ToolH: Integer;
   DX,DY: UINT;
   M: HMONITOR;
@@ -171,10 +159,11 @@ Begin
       FToolDPI := DX;
     End;
   ToolW := MulDiv(66,FToolDPI,96);
-  ToolH := MulDiv(302,FToolDPI,96);
+  ToolH := MulDiv(319,FToolDPI,96);
   X := Region.Right+MulDiv(5,FToolDPI,96);
   If X+ToolW>R.Right Then X := Max(R.Left,Region.Left-ToolW-MulDiv(5,FToolDPI,96));
   FTools.SetBounds(X,EnsureRange(BarY,R.Top,Max(R.Top,R.Bottom-ToolH)),ToolW,ToolH);
+  SetWindowRgn(FTools.Handle,CreateRoundRectRgn(0,0,FTools.Width+1,FTools.Height+1,MulDiv(8,FToolDPI,96),MulDiv(8,FToolDPI,96)),True);
   Render;
 End;
 Procedure TRecordOverlay.Toggle;
@@ -329,7 +318,7 @@ Begin
                                          Dest^[J].A := 1;
     SetBkMode(MaskDC,TRANSPARENT);
     SetTextColor(MaskDC,$FFFFFF);
-    NativeFont := CreateFontW(-22,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,'Microsoft YaHei UI');
+    NativeFont := CreateFontW(-20,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,'Arial');
     OldFont := SelectObject(MaskDC,NativeFont);
     OldBrush := SelectObject(MaskDC,GetStockObject(NULL_BRUSH));
     Try
@@ -343,8 +332,8 @@ Begin
             End;
           FillChar(Mask^[0],Width*Height*4,0);
           LineWidth := C.Width;
-          If C.Mode=2 Then LineWidth := LineWidth*4;
-          If C.Mode=9 Then LineWidth := Max(16,LineWidth*5);
+
+
           Pen := CreatePen(PS_SOLID,LineWidth,$FFFFFF);
           OldPen := SelectObject(MaskDC,Pen);
           A := C.Points[0];
@@ -370,31 +359,8 @@ Begin
           Bounds.Right := EnsureRange(Bounds.Right,0,Width);
           Bounds.Top := EnsureRange(Bounds.Top,0,Height);
           Bounds.Bottom := EnsureRange(Bounds.Bottom,0,Height);
-          Case C.Mode Of
-            1,2,9: For J:=1 To High(C.Points) Do
-                     LineTo(MaskDC,C.Points[J].X,C.Points[J].Y);
-            3,4:
-                 Begin
-                   LineTo(MaskDC,Z.X,Z.Y);
-                   If C.Mode=4 Then
-                     Begin
-                       Angle := ArcTan2(Z.Y-A.Y,Z.X-A.X);
-                       For J:=0 To 1 Do
-                         Begin
-                           MoveToEx(MaskDC,Z.X,Z.Y,Nil);
-                           LineTo(MaskDC,Z.X-Round(14*Cos(Angle-0.5+J)),Z.Y-Round(14*Sin(Angle-0.5+J)));
-                         End;
-                     End;
-                 End;
-            5: Windows.Rectangle(MaskDC,Min(A.X,Z.X),Min(A.Y,Z.Y),Max(A.X,Z.X),Max(A.Y,Z.Y));
-            6: Windows.Ellipse(MaskDC,Min(A.X,Z.X),Min(A.Y,Z.Y),Max(A.X,Z.X),Max(A.Y,Z.Y));
-            7:
-               Begin
-                 Windows.Ellipse(MaskDC,A.X-16,A.Y-16,A.X+16,A.Y+16);
-                 TextOutW(MaskDC,A.X-7,A.Y-13,PWideChar(UTF8Decode(C.Text)),Length(UTF8Decode(C.Text)));
-               End;
-            8: TextOutW(MaskDC,A.X,A.Y,PWideChar(UTF8Decode(C.Text)),Length(UTF8Decode(C.Text)));
-          End;
+          if C.Mode in[1..6,9]then DrawRecordingStroke(MaskDC,C.Mode,LineWidth,C.Points)
+          else if C.Mode in[7,8]then TextOutW(MaskDC,A.X,A.Y-18,PWideChar(UTF8Decode(C.Text)),Length(UTF8Decode(C.Text)));
           GdiFlush;
           SelectObject(MaskDC,OldPen);
           DeleteObject(Pen);
@@ -412,7 +378,7 @@ Begin
                     Continue;
                   End;
                 Alpha := Mask^[J].B;
-                If C.Mode=2 Then Alpha := Alpha*90 Div 255;
+                If C.Mode=2 Then Alpha := Alpha*89 Div 255;
                 Inv := 255-Alpha;
                 Dest^[J].R := (R*Alpha+Dest^[J].R*Inv)Div 255;
                 Dest^[J].G := (G*Alpha+Dest^[J].G*Inv)Div 255;

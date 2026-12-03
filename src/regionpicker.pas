@@ -3,7 +3,7 @@ Unit RegionPicker;
 
 Interface
 
-Uses Classes,SysUtils,Types,Math,Windows,Forms,Controls,Graphics,StdCtrls,Menus,Dialogs,ExtCtrls,LMessages,CaptureIcons,
+Uses Classes,SysUtils,Types,Math,Windows,Forms,Controls,Graphics,StdCtrls,Menus,Dialogs,ExtCtrls,LMessages,LCLType,LCLProc,CaptureIcons,
 RecordOverlay;
 
 Type
@@ -17,11 +17,12 @@ Type
       FDown: TPoint;
       FHit: Integer;
       FDragging: Boolean;
-      FHeader: TForm;
+      FHeader,FGrip: TForm;
       FSize: TLabel;
       FStartButton,FCancelButton,FStopButton,FMenuButton,FRegionButton,FPresetButton,FAlphaButton,FFullButton,
       FShotButton,FDrawButton: TCaptureIconButton;
       FMenu,FSizeMenu,FAlphaMenu: TPopupMenu;
+      FCanvasMenu:TForm;
       FStartItem,FStopItem,FResizeItem,FTopItem,FSizeItem,FShowItem,FHideItem,FDelayItem,FAdjustItem: TMenuItem;
       FActive,FIsLive,FPaused,FHeaderHidden,FHideWorkspace,FStartRequested,FOffscreenPreview: Boolean;
       FStartCaption,FStatus: string;
@@ -45,6 +46,7 @@ Type
       Procedure BuildMenu;
       Procedure MenuClicked(Sender:TObject);
       Procedure OpenMenu(Sender:TObject);
+      procedure ContextMenu(Sender:TObject;MousePos:TPoint;var Handled:Boolean);
       Procedure PrepareMenu(Sender:TObject);
       Procedure LayoutBar;
       Procedure ExecuteStart;
@@ -73,17 +75,52 @@ Type
       property OnStart: TRegionStartEvent read FOnStart write FOnStart;
       property OnCancel: TNotifyEvent read FOnCancel write FOnCancel;
       property Toolbar: TForm read FHeader;
+      property ResizeGrip:TForm read FGrip;
       property Overlay: TRecordOverlay read FOverlay;
+      property MenuCanvas:TForm read FCanvasMenu;
+      procedure PaintMenuShadow(Target:TCanvas);
   End;
 Function AdjustRegion(Const Original,Desktop:TRect;Grip,DX,DY:Integer): TRect;
 
 Implementation
 
 Uses DesktopHost,V16Storage,fpjson,MultiMon;
+type
+  TRecordingMenuWindow=class(TForm)
+  private
+    FRoot:TMenuItem;FItems:array of TMenuItem;FHot,FDPI,FScroll:Integer;
+    FParentPopup,FChild:TRecordingMenuWindow;FWatch:TTimer;FOwnerBar,FShadow:HWND;FWasDown,FPreview:Boolean;
+    FShadowDC:HDC;FShadowBitmap,FShadowOld:HBITMAP;
+    procedure BuildShadow;procedure ShowShadow;
+    function D(V:Integer):Integer;
+    function RowTop(Index:Integer):Integer;
+    function RowHeight(Index:Integer):Integer;
+    procedure Watch(Sender:TObject);
+    procedure CloseTree;
+    function Hit(X,Y:Integer):Integer;
+    procedure Select(Index:Integer);
+    function ContainsPoint(P:TPoint):Boolean;
+    function OwnsFocus(Wnd:HWND):Boolean;
+  protected
+    procedure CreateParams(var Params:TCreateParams);override;
+    procedure Paint;override;
+    procedure MouseMove(Shift:TShiftState;X,Y:Integer);override;
+    procedure MouseLeave;override;
+    procedure MouseDown(Button:TMouseButton;Shift:TShiftState;X,Y:Integer);override;
+    procedure KeyDown(var Key:Word;Shift:TShiftState);override;
+    function DoMouseWheel(Shift:TShiftState;WheelDelta:Integer;MousePos:TPoint):Boolean;override;
+  public
+    constructor CreatePopup;
+    destructor Destroy;override;
+    procedure OpenAt(Root:TMenuItem;X,Y,LogicalWidth,DPI:Integer;OwnerBar:HWND;Preview:Boolean=False);
+    procedure CloseAll;
+    procedure PaintShadow(Target:TCanvas);
+    property Root:TMenuItem read FRoot;
+  end;
 
-Const FrameMargin = 3;
-  MinimumWidth = 192;
-  MinimumHeight = 100;
+Const FrameMargin = 2;
+  MinimumWidth = 316;
+  MinimumHeight = 126;
 Function SetCaptureAffinity(Wnd:HWND;Affinity:DWORD): BOOL;
 stdcall;
 external 'user32.dll' name 'SetWindowDisplayAffinity';
@@ -134,6 +171,7 @@ Begin
   Result.Kind := Kind;
   Result.Tag := Tag;
   Result.BaseColor := $362c23;
+  Result.RecordingStyle:=True;
   Result.Hint := Hint;
   Result.ShowHint := True;
   Result.OnClick := Handler;
@@ -154,7 +192,7 @@ Begin
   FOffscreenPreview := OffscreenPreview;
   O := LoadState(StateName);
   Try
-    FOpacity := EnsureRange(O.Get('opacity',100),20,100);
+    FOpacity := EnsureRange(O.Get('opacity',100),10,100);
     FDelay := EnsureRange(O.Get('delay',0),0,10);
     FHideWorkspace := O.Get('hideWorkspace',False);
     FRatio := O.Get('ratio',0.0);
@@ -182,11 +220,12 @@ FHeader.Font.Size := 9;
 FHeader.KeyPreview := True;
 FHeader.OnKeyDown := @KeyPressed;
 FHeader.OnMouseDown := @PointerDown;
+FGrip:=TForm.CreateNew(nil);FGrip.BorderStyle:=bsNone;FGrip.ShowInTaskbar:=stNever;FGrip.FormStyle:=FormStyle;FGrip.Position:=poDesigned;FGrip.Scaled:=False;FGrip.Color:=$9e7447;FGrip.Cursor:=crSizeNWSE;FGrip.OnMouseDown:=@PointerDown;FGrip.OnMouseMove:=@PointerMove;FGrip.OnMouseUp:=@PointerUp;
 FMenuButton := Icon(17,0,'菜单',@OpenMenu);
 FRegionButton := Icon(18,10,'重新选择区域',@MenuClicked);
 FPresetButton := Icon(19,1,'尺寸',@OpenMenu);
 FAlphaButton := Icon(20,2,'工具条不透明度',@OpenMenu);
-FFullButton := Icon(25,30,'全屏幕',@MenuClicked);
+FFullButton := Icon(-1,30,'全屏幕',@MenuClicked);
 FFullButton.TextButton := True;
 FFullButton.Caption := '全屏幕';
 FSize := TLabel.Create(FHeader);
@@ -209,8 +248,10 @@ FCountdownTimer.Enabled := False;
 FCountdownTimer.Interval := 100;
 FCountdownTimer.OnTimer := @CountdownTick;
 BuildMenu;
+FCanvasMenu:=TRecordingMenuWindow.CreatePopup;
 PopupMenu := FMenu;
 FHeader.PopupMenu := FMenu;
+OnContextPopup:=@ContextMenu;FHeader.OnContextPopup:=@ContextMenu;
 SetRegion(Bounds);
 End;
 destructor TRegionPicker.Destroy;
@@ -218,7 +259,9 @@ Begin
   if FCountdownTimer<>nil then FCountdownTimer.Enabled := False;
   try SavePreferences;except on Exception do ;end;
   FOverlay.Free;
+  FCanvasMenu.Free;
   FHeader.Free;
+  FGrip.Free;
   inherited;
 End;
 Procedure TRegionPicker.SavePreferences;
@@ -290,67 +333,36 @@ Begin
   LayoutBar;
   SetCaptureAffinity(Handle,$11);
   SetCaptureAffinity(FHeader.Handle,$11);
+  FGrip.SetBounds(Min(FRegion.Right-D(5),Desktop.Right-D(10)),Min(FRegion.Bottom-D(5),Desktop.Bottom-D(10)),D(10),D(10));SetCaptureAffinity(FGrip.Handle,$11);
   ApplyOpacity;
   Invalidate;
 End;
 Procedure TRegionPicker.LayoutBar;
-
-Var Area: TRect;
-  W,H,BarW,BarX,BarY,L,R,BW: Integer;
-Procedure LeftIcon(B:TCaptureIconButton;ShowIt:Boolean;LogicalWidth:Integer=26);
-Begin
-  B.Visible := ShowIt;
-  If Not ShowIt Then Exit;
-  B.SetBounds(L,D(2),D(LogicalWidth),D(26));
-  Inc(L,D(LogicalWidth+2));
-End;
-Procedure RightIcon(B:TCaptureIconButton;ShowIt:Boolean;LogicalWidth:Integer=26);
-Begin
-  B.Visible := ShowIt;
-  If Not ShowIt Then Exit;
-  Dec(R,D(LogicalWidth));
-  B.SetBounds(R,D(2),D(LogicalWidth),D(26));
-  Dec(R,D(2));
-End;
-Begin
-  W := FRegion.Right-FRegion.Left;
-  H := FRegion.Bottom-FRegion.Top;
-  Area := WorkAreaAt(Types.Point(FRegion.Left+W Div 2,FRegion.Top+H Div 2));
-  BarW := Min(Max(W+FrameMargin*2,D(192)),Area.Right-Area.Left);
-  BarX := EnsureRange(Left,Area.Left,Area.Right-BarW);
-  BarY := Top-D(30);
-  If BarY<Area.Top Then BarY := FRegion.Bottom+FrameMargin;
-  If BarY+D(30)>Area.Bottom Then BarY := Max(Area.Top,FRegion.Top+4);
-  FHeader.SetBounds(BarX,BarY,BarW,D(30));
-  FHeader.Font.PixelsPerInch := FDPI;
-  L := D(3);
-  R := BarW-D(3);
-  BW := MulDiv(BarW,96,FDPI);
-  RightIcon(FCancelButton,True);
-  RightIcon(FDrawButton,BW>=340);
-  RightIcon(FShotButton,BW>=310);
-  If FIsLive Then RightIcon(FStartButton,True,100)
-  Else If FActive Then RightIcon(FStartButton,True,92)
-  Else RightIcon(FStartButton,True,60);
-  RightIcon(FStopButton,FActive And(BW>=255));
-  LeftIcon(FMenuButton,True);
-  LeftIcon(FRegionButton,BW>=310);
-  LeftIcon(FPresetButton,BW>=420);
-  LeftIcon(FAlphaButton,BW>=460);
-  LeftIcon(FFullButton,BW>=520,76);
-  FSize.SetBounds(L,D(7),Max(1,R-L),D(19));
-  FSize.Visible := (R-L)>D(45);
-  FSize.Caption := Format('%d×%d',[W,H]);
-  FSize.Hint := FSize.Caption+' '+FStatus;
-  FRegionButton.Enabled := Not FActive And Not FStartRequested;
-  FPresetButton.Enabled := FRegionButton.Enabled;
-  FFullButton.Enabled := FRegionButton.Enabled;
-  If FOverlay<>Nil Then
-    Begin
-      FOverlay.Place(FRegion,BarY);
-      If FOverlay.Tools.Visible Then FOverlay.Tools.BringToFront;
-    End;
-End;
+var Area:TRect;W,H,BarW,BarX,BarY,L,R,SizeW,FullW,RecW,Required:Integer;
+  procedure LeftButton(B:TCaptureIconButton;ButtonWidth:Integer);
+  begin B.Visible:=True;B.SetBounds(L,D(2),ButtonWidth,D(26));Inc(L,ButtonWidth+D(2));end;
+  procedure RightButton(B:TCaptureIconButton;ButtonWidth:Integer);
+  begin B.Visible:=True;Dec(R,ButtonWidth);B.SetBounds(R,D(2),ButtonWidth,D(26));Dec(R,D(2));end;
+begin
+  W:=FRegion.Right-FRegion.Left;H:=FRegion.Bottom-FRegion.Top;
+  FSize.Caption:=Format('%d×%d',[W,H]);FSize.Font.Name:='Segoe UI';FSize.Font.Height:=-D(12);
+  FHeader.Canvas.Font.Name:='Segoe UI';FHeader.Canvas.Font.Height:=-D(12);SizeW:=Round(((Length(IntToStr(W))+Length(IntToStr(H)))*6.46875+8.21875)*FDPI/96);
+  FHeader.Canvas.Font.Height:=-D(13);FullW:=D(51);
+  RecW:=Max(D(52),FHeader.Canvas.TextWidth(FStartButton.Caption)+D(26));
+  Required:=D(4+28*3)+SizeW+D(2+28)+FullW+D(2+28*4)+RecW+D(6);
+  Area:=WorkAreaAt(Types.Point(FRegion.Left+W div 2,FRegion.Top+H div 2));
+  BarW:=Min(Max(W+FrameMargin*2,Required),Area.Right-Area.Left);BarX:=EnsureRange(Left,Area.Left,Area.Right-BarW);
+  BarY:=Top-D(28);if BarY<Area.Top then BarY:=FRegion.Bottom+FrameMargin;
+  if BarY+D(30)>Area.Bottom then BarY:=Max(Area.Top,FRegion.Top+FrameMargin);
+  FHeader.SetBounds(BarX,BarY,BarW,D(30));FHeader.Font.Height:=-D(13);FSize.Font.Height:=-D(12);
+  L:=D(4);R:=BarW-D(4);
+  LeftButton(FMenuButton,D(26));LeftButton(FRegionButton,D(26));LeftButton(FPresetButton,D(26));
+  FSize.Visible:=True;FSize.SetBounds(L,D(7),SizeW,D(16));Inc(L,SizeW+D(2));LeftButton(FAlphaButton,D(26));LeftButton(FFullButton,FullW);
+  RightButton(FCancelButton,D(26));RightButton(FDrawButton,D(26));RightButton(FShotButton,D(26));RightButton(FStartButton,RecW);RightButton(FStopButton,D(26));
+  FSize.Hint:=FSize.Caption+' '+FStatus;
+  FRegionButton.Enabled:=not FActive and not FStartRequested;FPresetButton.Enabled:=FRegionButton.Enabled;FFullButton.Enabled:=FRegionButton.Enabled;
+    if FOverlay<>nil then begin FOverlay.Place(FRegion,BarY);if FOverlay.Tools.Visible then FOverlay.Tools.BringToFront;end;
+end;
 Procedure TRegionPicker.ShowPicker;
 Begin
   FCountdownTimer.Enabled := False;
@@ -363,12 +375,14 @@ Begin
   FStartButton.Caption := 'REC';
   If FIsLive Then FStartButton.Caption := '开始推流';
   FStartButton.Enabled := True;
+  FStopButton.Enabled:=True;
   FHeaderHidden := False;
   SetRegion(FRegion);
   If Not FOffscreenPreview Then
     Begin
       Show;
       FHeader.Show;
+  FGrip.Show;
       FHeader.BringToFront;
     End;
 End;
@@ -392,10 +406,10 @@ End;
 Procedure TRegionPicker.UpdateSession(Const StatusText,ActionCaption:String;ActionEnabled,StopEnabled:Boolean);
 
 Var WasActive: Boolean;
-  P: Integer;
+  P,OldLength: Integer;
 Begin
-  WasActive := FActive;
-  FActive := True;
+  OldLength:=Length(FStartButton.Caption);WasActive := FActive;
+  FActive := True;FGrip.Hide;
   FStatus := StatusText;
   FPaused := (Not FIsLive)And(ActionCaption='继续');
   FStopButton.Enabled := ActionEnabled;
@@ -407,7 +421,7 @@ Begin
       P := LastDelimiter(' ',StatusText);
       If P>0 Then FStartButton.Caption := Copy(StatusText,P+1,MaxInt);
     End;
-  If FPaused Then FStopButton.Kind := 22
+  If FPaused Then FStopButton.Kind := 21
   Else FStopButton.Kind := 21;
   If FIsLive Then
     Begin
@@ -416,7 +430,7 @@ Begin
       FStartButton.Caption := '停止直播';
       FStartButton.GlyphInk := $98dcaf;
     End;
-  If Not WasActive Then SetRegion(FRegion);
+  if not WasActive then SetRegion(FRegion)else if Length(FStartButton.Caption)<>OldLength then LayoutBar;
   If Not FOffscreenPreview Then
     Begin
       If Not Visible Then Show;
@@ -432,9 +446,10 @@ Begin
 End;
 Procedure TRegionPicker.HidePicker;
 Begin
+  if FCanvasMenu<>nil then TRecordingMenuWindow(FCanvasMenu).CloseAll;
   FCountdownTimer.Enabled := False;
   FCountdown := 0;
-  FHeader.Hide;
+  FHeader.Hide;FGrip.Hide;
   If FOverlay<>Nil Then
     Begin
       FOverlay.HideTools;
@@ -466,13 +481,6 @@ Begin
     End
   Else Canvas.Brush.Color := $9e7447;
   Canvas.FillRect(ClientRect);
-  If FActive Then Exit;
-  Canvas.Brush.Color := clWhite;
-  Canvas.Pen.Color := $9e7447;
-  For X:=0 To 2 Do
-    For Y:=0 To 2 Do
-      If Not((X=1)And(Y=1))Then Canvas.Rectangle(X*(Width-6)div 2,Y*(Height-6)div 2,X*(Width-6)div 2+6,Y*(Height-6)div 2
-        +6);
 End;
 Procedure TRegionPicker.PointerDown(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
 Begin
@@ -480,7 +488,7 @@ Begin
   FOriginal := FRegion;
   GetCursorPos(FDown);
   If Sender=Self Then FHit := GripAt(X,Y)
-  Else FHit := 9;
+  Else if Sender=FGrip then FHit:=3 else FHit := 9;
   FDragging := True;
   MouseCapture := True;
 End;
@@ -584,15 +592,15 @@ Procedure TRegionPicker.ToggleDraw;
 Begin
   If FOverlay=Nil Then
     Begin
-      FOverlay := TRecordOverlay.CreateOverlay;
+      FOverlay := TRecordOverlay.CreateOverlay;FOverlay.FormStyle:=FormStyle;FOverlay.Tools.FormStyle:=FormStyle;
       try
         FOverlay.Place(FRegion,FHeader.Top);
         SetCaptureAffinity(FOverlay.Tools.Handle,$11);
         ApplyOpacity;
       except FreeAndNil(FOverlay);raise;end;
     End;
-  FOverlay.Toggle;
-  FDrawButton.Down := FOverlay.Tools.Visible;
+  if not FOffscreenPreview then FOverlay.Toggle;
+  FDrawButton.Down := False;
 End;
 Procedure TRegionPicker.KeyPressed(Sender:TObject;Var Key:Word;Shift:TShiftState);
 

@@ -229,8 +229,8 @@ Type
           Attach;
           FBitmap.SetSize(FWidth,FHeight);
           FreeAndNil(FAlphaRaster);
-          if Model.TemplateIndex=33 then FAlphaRaster:=TAlphaWidgetRaster.Create(FWidth,FHeight);
-          FRenderer := TCompositionRenderer.Create(FWindow,FWidth,FHeight,Model.TemplateIndex=33);
+          FAlphaRaster:=TAlphaWidgetRaster.Create(FWidth,FHeight);
+          FRenderer := TCompositionRenderer.Create(FWindow,FWidth,FHeight,True);
         End;
       Draw;
       MaintainDesktopOrder(FWindow,FHost);
@@ -238,8 +238,8 @@ Type
     Procedure TDesktopWidget.Draw;
     Begin
       If (FRenderer=Nil)Or Not Model.Enabled Then Exit;
-      if Model.TemplateIndex=33 then begin
-        FAlphaRaster.Render(Model,FManager.Collection.Template(33),UTCNow,FAdjusting);
+      if FAlphaRaster<>nil then begin
+        FAlphaRaster.Render(Model,FManager.Collection.Template(Model.TemplateIndex),UTCNow,FAdjusting);
         FRenderer.PresentAlpha(FAlphaRaster.Pixels,FWidth*4);
         Windows.SetProp(FWindow,'OffWorkCountdown.CommittedFrames',THandle(FRenderer.Frames));
         Windows.SetProp(FWindow,'OffWorkCountdown.AlphaSurface',1);
@@ -348,7 +348,12 @@ Procedure TWidgetManager.Tick(Sender:TObject);
 Var I: Integer;
   W: TDesktopWidget;
   Health: Boolean;
+  Interval: QWord;
 Begin
+  // Rendering must not keep a WM_TIMER continuously pending. In particular,
+  // high-DPI supersampling can take longer than one nominal 33ms frame.
+  FTimer.Enabled:=False;
+  try
   Health := GetTickCount64>=FNextHealth;
   If Health Then
     Begin
@@ -365,9 +370,9 @@ Begin
           Save;
         End;
       If GetTickCount64<W.FNextFrame Then Continue;
-      If (W.Model.TemplateIndex In[8,14..19])Then W.FNextFrame := GetTickCount64+33
-      Else If W.Model.Seconds Then W.FNextFrame := GetTickCount64+100
-      Else W.FNextFrame := GetTickCount64+1000;
+      If (W.Model.TemplateIndex In[8,14..19])Then Interval:=33
+      Else If W.Model.Seconds Then Interval:=100
+      Else Interval:=1000;
       Try
         If Health Then W.Update
         Else W.Draw;
@@ -378,7 +383,11 @@ Begin
                 FreeAndNil(W.FRenderer);
               End;
     End;
+      W.FNextFrame:=GetTickCount64+Interval;
 End;
+  finally
+    FTimer.Enabled:=True;
+  end;
 End;
 Procedure TWidgetManager.Save;
 Begin

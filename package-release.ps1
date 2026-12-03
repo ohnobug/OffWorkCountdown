@@ -17,11 +17,13 @@ try {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $docName) -Destination $stageDir
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs') -Destination $stageDir -Recurse
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tools') -Destination $stageDir -Recurse
+    $developmentTools=@('generate-v16-cursors.cjs','finalize-v16-emoji.py','finalize-v16-hotspots.py','generate-v16-ui-icons.cjs','render-v16-reference.ps1','render-clock-reference.ps1','compare-v16-design.py','render-v16-guide.py')
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tools') -Destination $stageDir -Recurse -Exclude $developmentTools
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'web') -Destination $stageDir -Recurse
     $assetDir = Join-Path $stageDir 'assets'
     New-Item -ItemType Directory -Path $assetDir -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets\cursors') -Destination $assetDir -Recurse
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets\ui') -Destination $assetDir -Recurse
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets\clocks.json') -Destination $assetDir
     if (!$Lite) {
     $runtimeDestination = Join-Path $stageDir 'runtime'

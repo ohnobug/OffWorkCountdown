@@ -15,128 +15,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -157,128 +157,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -299,128 +299,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -441,128 +441,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -583,128 +583,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -725,128 +725,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -867,128 +867,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -1009,128 +1009,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -1151,128 +1151,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -1293,128 +1293,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -1435,128 +1435,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -1577,128 +1577,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -1719,128 +1719,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -1861,128 +1861,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -2003,128 +2003,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -2145,128 +2145,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -2287,128 +2287,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -2429,128 +2429,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -2571,128 +2571,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -2713,128 +2713,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -2855,128 +2855,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -2997,128 +2997,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -3139,128 +3139,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -3281,128 +3281,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]
@@ -3423,128 +3423,128 @@
         "role": "帮助选择",
         "file": "01.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "后台运行",
         "file": "02.cur",
         "hotspot": [
-          20,
-          20
+          19,
+          19
         ]
       },
       {
         "role": "忙碌等待",
         "file": "03.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "精确选择",
         "file": "04.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "文本选择",
         "file": "05.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "手写",
         "file": "06.cur",
         "hotspot": [
-          2,
-          2
+          20,
+          20
         ]
       },
       {
         "role": "不可用",
         "file": "07.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "垂直调整",
         "file": "08.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "水平调整",
         "file": "09.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅰ",
         "file": "10.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "对角调整Ⅱ",
         "file": "11.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "移动",
         "file": "12.cur",
         "hotspot": [
-          20,
-          20
+          14,
+          14
         ]
       },
       {
         "role": "候选选择",
         "file": "13.cur",
         "hotspot": [
-          2,
-          2
+          14,
+          6
         ]
       },
       {
         "role": "链接选择",
         "file": "14.cur",
         "hotspot": [
-          2,
-          2
+          13,
+          5
         ]
       },
       {
         "role": "位置选择",
         "file": "15.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       },
       {
         "role": "人员选择",
         "file": "16.cur",
         "hotspot": [
-          2,
-          2
+          19,
+          19
         ]
       }
     ]

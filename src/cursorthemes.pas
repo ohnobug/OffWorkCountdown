@@ -7,6 +7,7 @@ Interface
 Uses Classes,SysUtils,Math,Windows,fpjson,jsonparser,FPImage,FPReadPNG,FPWritePNG,V16Storage,ToolsConfig;
 
 Const CursorRoleCount = 17;
+  CursorAnimationFrames = 12;
   SystemCursorIDs: array[0..16] Of DWORD = (32512,32651,32650,32514,32515,32513,32631,32648,32645,32644,32642,
                                             32643,32646,32516,32649,32671,32672);
 
@@ -66,6 +67,7 @@ Begin
 End;
 constructor TCursorManager.Create;
 
+Const DraftHotspots:array[0..16]of Integer=(2,2,20,20,20,20,2,20,20,20,20,20,20,2,2,2,2);
 Var S: TStringList;
   A: TJSONArray;
   O,Q: TJSONObject;
@@ -109,6 +111,9 @@ For J:=0 To 16 Do
   Begin
     FX[J] := EnsureRange(O.Get('hotx'+IntToStr(J),FThemes[FSelected].HotX[J]),0,39);
     FY[J] := EnsureRange(O.Get('hoty'+IntToStr(J),FThemes[FSelected].HotY[J]),0,39);
+    if(O.Get('assetVersion',0)<2)and(FX[J]=DraftHotspots[J])and(FY[J]=DraftHotspots[J])then begin
+      FX[J]:=FThemes[FSelected].HotX[J];FY[J]:=FThemes[FSelected].HotY[J];
+    end;
     FBackup[J] := HCURSOR(CopyImage(LoadCursorW(0,MAKEINTRESOURCEW(SystemCursorIDs[J])),IMAGE_CURSOR,0,0,0));
   End;
 Finally
@@ -185,42 +190,68 @@ Begin
 End;
 Function TCursorManager.MakeCursor(Role,Frame:Integer): TMemoryStream;
 
-Var Src,Dst: TFPMemoryImage;
+Var Src,Dst,Symbol,Base: TFPMemoryImage;
   PNG: TMemoryStream;
   Writer: TFPWriterPNG;
-  W,I,J,SX,SY: Integer;
+  W,I,J: Integer;
   C: TFPColor;
-  Angle,DX,DY,R: Double;
+  Angle,DX,DY,X,Y: Double;
+  LayerPath: string;
   B: Byte;
+  function Sample(Img:TFPMemoryImage;PX,PY:Double):TFPColor;
+  var IX,IY,KX,KY:Integer;WX,WY,Weight,A,Red,Green,Blue:Double;P:TFPColor;
+  begin
+    IX:=Floor(PX);IY:=Floor(PY);WX:=PX-IX;WY:=PY-IY;
+    A:=0;Red:=0;Green:=0;Blue:=0;
+    for KY:=0 to 1 do for KX:=0 to 1 do begin
+      if(IX+KX<0)or(IY+KY<0)or(IX+KX>=Img.Width)or(IY+KY>=Img.Height)then Continue;
+      if KX=0 then Weight:=1-WX else Weight:=WX;
+      if KY=0 then Weight:=Weight*(1-WY)else Weight:=Weight*WY;
+      P:=Img.Colors[IX+KX,IY+KY];Weight:=Weight*P.Alpha/65535;
+      A:=A+Weight;Red:=Red+Weight*P.Red;Green:=Green+Weight*P.Green;Blue:=Blue+Weight*P.Blue;
+    end;
+    FillChar(Result,SizeOf(Result),0);
+    if A>0 then begin Result.Alpha:=EnsureRange(Round(A*65535),0,65535);
+      Result.Red:=EnsureRange(Round(Red/A),0,65535);Result.Green:=EnsureRange(Round(Green/A),0,65535);Result.Blue:=EnsureRange(Round(Blue/A),0,65535);end;
+  end;
+  function Over(const Top,Bottom:TFPColor):TFPColor;
+  var A,Remain:Double;
+  begin
+    Remain:=Bottom.Alpha*(1-Top.Alpha/65535);A:=Top.Alpha+Remain;
+    FillChar(Result,SizeOf(Result),0);if A<=0 then Exit;
+    Result.Alpha:=EnsureRange(Round(A),0,65535);
+    Result.Red:=EnsureRange(Round((Top.Red*Double(Top.Alpha)+Bottom.Red*Remain)/A),0,65535);
+    Result.Green:=EnsureRange(Round((Top.Green*Double(Top.Alpha)+Bottom.Green*Remain)/A),0,65535);
+    Result.Blue:=EnsureRange(Round((Top.Blue*Double(Top.Alpha)+Bottom.Blue*Remain)/A),0,65535);
+  end;
 Begin
   W := Round(40*FScale/100);
   Src := TFPMemoryImage.Create(0,0);
   Dst := TFPMemoryImage.Create(W,W);
   PNG := TMemoryStream.Create;
+  Symbol:=nil;Base:=nil;
   Try
     Src.LoadFromFile(ImagePath(FSelected,Role));
+    // The V16 roleSVG consists of the theme image at (28,28), size 34,
+    // and a 34px role symbol anchored at (22,34). Animate that symbol,
+    // retaining the original theme image instead of adding an unrelated ring.
+    if Frame>=0 then begin
+      LayerPath:=ChangeFileExt(ImagePath(FSelected,Role),'-symbol.png');
+      if FileExists(LayerPath)then begin
+        Symbol:=TFPMemoryImage.Create(0,0);Symbol.LoadFromFile(LayerPath);
+        Base:=TFPMemoryImage.Create(0,0);Base.LoadFromFile(ExtractFilePath(LayerPath)+'role-base.png');
+      end;
+    end;
+    Angle:=Frame*2*Pi/CursorAnimationFrames;
     For J:=0 To W-1 Do
       For I:=0 To W-1 Do
         Begin
-          SX := Min(Src.Width-1,I*Src.Width Div W);
-          SY := Min(Src.Height-1,J*Src.Height Div W);
-          C := Src.Colors[SX,SY];
-          If Frame>=0 Then
-            Begin
-              DX := I-W*0.5;
-              DY := J-W*0.5;
-              R := Sqrt(DX*DX+DY*DY);
-              Angle := ArcTan2(DY,DX)-Frame*Pi/4;
-              While Angle<0 Do
-                Angle := Angle+2*Pi;
-              If (R>W*0.31)And(R<W*0.40)And(Angle<1.4*Pi)Then
-                Begin
-                  C.Red := $3939;
-                  C.Green := $7575;
-                  C.Blue := $e9e9;
-                  C.Alpha := Round(65535*(1-Angle/(2*Pi)));
-                End;
-            End;
+          X:=(I+0.5)*Src.Width/W;Y:=(J+0.5)*Src.Height/W;
+          if Symbol<>nil then begin
+            DX:=X-22;DY:=Y-22;
+            C:=Over(Sample(Symbol,22+DX*Cos(Angle)+DY*Sin(Angle)-0.5,
+              22-DX*Sin(Angle)+DY*Cos(Angle)-0.5),Sample(Base,X-0.5,Y-0.5));
+          end else C:=Sample(Src,X-0.5,Y-0.5);
           Dst.Colors[I,J] := C;
         End;
     Writer := TFPWriterPNG.Create;
@@ -249,6 +280,8 @@ Finally
   Src.Free;
   Dst.Free;
   PNG.Free;
+  Symbol.Free;
+  Base.Free;
 End;
 End;
 Procedure TCursorManager.WriteANI(Const Path:String;Role:Integer);
@@ -264,8 +297,8 @@ Begin
     Four(S,'anih');
     U32(S,36);
     U32(S,36);
-    U32(S,8);
-    U32(S,8);
+    U32(S,CursorAnimationFrames);
+    U32(S,CursorAnimationFrames);
     U32(S,0);
     U32(S,0);
     U32(S,0);
@@ -275,7 +308,7 @@ Begin
     Four(S,'LIST');
     U32(S,0);
     Four(S,'fram');
-    For I:=0 To 7 Do
+    For I:=0 To CursorAnimationFrames-1 Do
       Begin
         F := MakeCursor(Role,I);
         Try
@@ -384,6 +417,7 @@ Begin
   O := TJSONObject.Create;
   Try
     O.Add('selected',FSelected);
+    O.Add('assetVersion',2);
     O.Add('scale',FScale);
     O.Add('animated',FAnimated);
     O.Add('enabled',FEnabled);

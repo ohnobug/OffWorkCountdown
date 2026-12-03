@@ -1,88 +1,143 @@
+function MenuUpdateLayered(W:HWND;Dst:HDC;P:PPoint;S:PSize;Src:HDC;SP:PPoint;Key:DWORD;Blend:PBlendFunction;Flags:DWORD):BOOL;stdcall;external 'user32.dll' name 'UpdateLayeredWindow';
+function MenuAlphaBlend(Dst:HDC;X,Y,W,H:Integer;Src:HDC;SX,SY,SW,SH:Integer;Blend:TBlendFunction):BOOL;stdcall;external 'msimg32.dll' name 'AlphaBlend';
+procedure MenuText(C:TCanvas;const S:string;const R:TRect;PX:Integer;Ink:TColor;const Face:WideString;RightAlign:Boolean=False);
+begin DrawRecordingText(C.Handle,S,R,PX,Ink,Face,RightAlign);end;
+function NormalCDF(X:Double):Double;
+var T,V:Double;
+begin T:=1/(1+0.2316419*Abs(X));V:=1-Exp(-X*X/2)/Sqrt(2*Pi)*(0.319381530*T-0.356563782*Sqr(T)+1.781477937*Power(T,3)-1.821255978*Power(T,4)+1.330274429*Power(T,5));if X<0 then Result:=1-V else Result:=V;end;
+procedure TRecordingMenuWindow.BuildShadow;
+type Pixels=array[0..MaxInt div 4-1]of TRGBQuad;PPixels=^Pixels;
+var Info:Windows.BITMAPINFO;Bits:Pointer;P:PPixels;M,W,H,X,Y:Integer;A,AX,AY,Sigma:Double;
+begin
+  if FShadowBitmap<>0 then begin SelectObject(FShadowDC,FShadowOld);DeleteObject(FShadowBitmap);end;
+  M:=D(24);W:=Width+2*M;H:=Height+2*M;FillChar(Info,SizeOf(Info),0);Info.bmiHeader.biSize:=SizeOf(Info.bmiHeader);Info.bmiHeader.biWidth:=W;Info.bmiHeader.biHeight:=-H;Info.bmiHeader.biPlanes:=1;Info.bmiHeader.biBitCount:=32;Info.bmiHeader.biCompression:=BI_RGB;
+  FShadowBitmap:=CreateDIBSection(FShadowDC,Info,DIB_RGB_COLORS,Bits,0,0);if FShadowBitmap=0 then RaiseLastOSError;FShadowOld:=SelectObject(FShadowDC,FShadowBitmap);P:=PPixels(Bits);Sigma:=D(9);
+  for Y:=0 to H-1 do for X:=0 to W-1 do begin AX:=NormalCDF((X-M)/Sigma)-NormalCDF((X-M-Width)/Sigma);AY:=NormalCDF((Y-M-D(5))/Sigma)-NormalCDF((Y-M-D(5)-Height)/Sigma);A:=34*AX*AY;P^[Y*W+X].rgbBlue:=0;P^[Y*W+X].rgbGreen:=0;P^[Y*W+X].rgbRed:=0;P^[Y*W+X].rgbReserved:=Round(A);end;
+end;
+procedure TRecordingMenuWindow.ShowShadow;
+var P,SP:TPoint;Size:TSize;Blend:TBlendFunction;
+begin P:=Types.Point(Left-D(24),Top-D(24));SP:=Types.Point(0,0);Size.cx:=Width+D(48);Size.cy:=Height+D(48);Blend.BlendOp:=AC_SRC_OVER;Blend.BlendFlags:=0;Blend.SourceConstantAlpha:=255;Blend.AlphaFormat:=AC_SRC_ALPHA;MenuUpdateLayered(FShadow,0,@P,@Size,FShadowDC,@SP,0,@Blend,2);SetWindowPos(FShadow,Handle,P.X,P.Y,Size.cx,Size.cy,SWP_NOACTIVATE or SWP_SHOWWINDOW);end;
+procedure TRecordingMenuWindow.PaintShadow(Target:TCanvas);
+var Blend:TBlendFunction;
+begin if FShadowBitmap=0 then Exit;Blend.BlendOp:=AC_SRC_OVER;Blend.BlendFlags:=0;Blend.SourceConstantAlpha:=255;Blend.AlphaFormat:=AC_SRC_ALPHA;MenuAlphaBlend(Target.Handle,Left-D(24),Top-D(24),Width+D(48),Height+D(48),FShadowDC,0,0,Width+D(48),Height+D(48),Blend);end;
+procedure TRegionPicker.PaintMenuShadow(Target:TCanvas);
+begin TRecordingMenuWindow(FCanvasMenu).PaintShadow(Target);end;
+constructor TRecordingMenuWindow.CreatePopup;
+begin
+  inherited CreateNew(nil);BorderStyle:=bsNone;ShowInTaskbar:=stNever;Position:=poDesigned;Scaled:=False;FormStyle:=fsStayOnTop;Color:=$fafafa;DoubleBuffered:=True;KeyPreview:=True;FHot:=-1;
+  FShadowDC:=CreateCompatibleDC(0);FShadow:=CreateWindowExW(WS_EX_LAYERED or WS_EX_NOACTIVATE or WS_EX_TRANSPARENT or WS_EX_TOOLWINDOW or WS_EX_TOPMOST,'STATIC',nil,WS_POPUP,0,0,0,0,0,0,HInstance,nil);SetCaptureAffinity(FShadow,$11);FWatch:=TTimer.Create(Self);FWatch.Enabled:=False;FWatch.Interval:=40;FWatch.OnTimer:=@Watch;
+end;
+destructor TRecordingMenuWindow.Destroy;
+begin FWatch.Enabled:=False;FChild.Free;if FShadow<>0 then DestroyWindow(FShadow);if FShadowBitmap<>0 then begin SelectObject(FShadowDC,FShadowOld);DeleteObject(FShadowBitmap);end;DeleteDC(FShadowDC);inherited;end;
+procedure TRecordingMenuWindow.CreateParams(var Params:TCreateParams);
+begin inherited;Params.ExStyle:=Params.ExStyle or WS_EX_TOOLWINDOW;end;
+function TRecordingMenuWindow.D(V:Integer):Integer;begin Result:=MulDiv(V,FDPI,96);end;
+function TRecordingMenuWindow.RowHeight(Index:Integer):Integer;
+begin if FItems[Index].Caption='-'then Result:=D(7)else Result:=D(27);end;
+function TRecordingMenuWindow.RowTop(Index:Integer):Integer;
+var I:Integer;
+begin Result:=D(5)-FScroll;for I:=0 to Index-1 do Inc(Result,RowHeight(I));end;
+function TRecordingMenuWindow.Hit(X,Y:Integer):Integer;
+var I:Integer;
+begin Result:=-1;if(X<D(4))or(X>=Width-D(4))then Exit;for I:=0 to High(FItems)do if(Y>=RowTop(I))and(Y<RowTop(I)+RowHeight(I))and(FItems[I].Caption<>'-')then Exit(I);end;
+procedure TRecordingMenuWindow.OpenAt(Root:TMenuItem;X,Y,LogicalWidth,DPI:Integer;OwnerBar:HWND;Preview:Boolean);
+var I,N,H:Integer;Area:TRect;Region:HRGN;
+begin
+  FRoot:=Root;FDPI:=DPI;FOwnerBar:=OwnerBar;FPreview:=Preview;FHot:=-1;FScroll:=0;SetLength(FItems,0);
+  for I:=0 to Root.Count-1 do if Root.Items[I].Visible then begin N:=Length(FItems);SetLength(FItems,N+1);FItems[N]:=Root.Items[I];end;
+  H:=D(12);for I:=0 to High(FItems)do Inc(H,RowHeight(I));Area:=WorkAreaAt(Types.Point(X,Y));H:=Min(H,Area.Bottom-Area.Top);
+  SetBounds(EnsureRange(X,Area.Left,Area.Right-D(LogicalWidth)),EnsureRange(Y,Area.Top,Area.Bottom-H),D(LogicalWidth),H);
+  Region:=CreateRoundRectRgn(0,0,Width+1,Height+1,D(10),D(10));SetWindowRgn(Handle,Region,True);SetCaptureAffinity(Handle,$11);
+  FWasDown:=(GetAsyncKeyState(VK_LBUTTON)and $8000)<>0;
+  if not Preview then begin if FParentPopup=nil then Show else begin Visible:=True;ShowWindow(Handle,SW_SHOWNOACTIVATE);end;FWatch.Enabled:=FParentPopup=nil;end;
+  BuildShadow;if not Preview then ShowShadow;Invalidate;
+end;
+procedure TRecordingMenuWindow.CloseTree;
+begin FWatch.Enabled:=False;if FChild<>nil then FChild.CloseTree;ShowWindow(FShadow,SW_HIDE);Hide;end;
+procedure TRecordingMenuWindow.CloseAll;
+begin if FParentPopup<>nil then FParentPopup.CloseAll else CloseTree;end;
+function TRecordingMenuWindow.ContainsPoint(P:TPoint):Boolean;
+begin Result:=Visible and PtInRect(BoundsRect,P);if not Result and(FChild<>nil)then Result:=FChild.ContainsPoint(P);end;
+function TRecordingMenuWindow.OwnsFocus(Wnd:HWND):Boolean;
+begin Result:=Wnd=Handle;if not Result and(FChild<>nil)then Result:=FChild.OwnsFocus(Wnd);end;
+procedure TRecordingMenuWindow.Watch(Sender:TObject);
+var P:TPoint;DownNow:Boolean;OwnerRect:TRect;Foreground:HWND;
+begin
+  GetCursorPos(P);DownNow:=(GetAsyncKeyState(VK_LBUTTON)and $8000)<>0;GetWindowRect(FOwnerBar,OwnerRect);
+  Foreground:=GetForegroundWindow;
+  if(DownNow and not FWasDown and not ContainsPoint(P)and not PtInRect(OwnerRect,P))or(not OwnsFocus(Foreground)and(Foreground<>FOwnerBar)and(Foreground<>0))then CloseAll;
+  FWasDown:=DownNow;
+end;
+procedure TRecordingMenuWindow.Select(Index:Integer);
+var I:Integer;Item:TMenuItem;
+begin
+  if FHot=Index then Exit;FHot:=Index;if FChild<>nil then FChild.CloseTree;Invalidate;
+  if(Index<0)or not FItems[Index].Enabled then Exit;Item:=FItems[Index];if Item.Count=0 then Exit;
+  if FChild=nil then begin FChild:=TRecordingMenuWindow.CreatePopup;FChild.FParentPopup:=Self;end;
+  FChild.OpenAt(Item,Left+Width-D(5),Top+RowTop(Index)-D(4),220,FDPI,FOwnerBar,FPreview);
+  if FChild.Left<Left+Width-D(10)then FChild.Left:=Max(WorkAreaAt(Types.Point(Left,Top)).Left,Left-FChild.Width+D(5));
+end;
+procedure TRecordingMenuWindow.MouseMove(Shift:TShiftState;X,Y:Integer);
+begin inherited;Select(Hit(X,Y));end;
+procedure TRecordingMenuWindow.MouseLeave;
+var P:TPoint;
+begin inherited;GetCursorPos(P);if(FChild<>nil)and FChild.ContainsPoint(P)then Exit;FHot:=-1;if FChild<>nil then FChild.CloseTree;Invalidate;end;
+procedure TRecordingMenuWindow.MouseDown(Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
+var Index:Integer;Item:TMenuItem;
+begin
+  inherited;if Button<>mbLeft then Exit;Index:=Hit(X,Y);if(Index<0)or not FItems[Index].Enabled then Exit;Select(Index);Item:=FItems[Index];if Item.Count>0 then Exit;CloseAll;Item.Click;
+end;
+procedure TRecordingMenuWindow.KeyDown(var Key:Word;Shift:TShiftState);
+var I,Step,N:Integer;Item:TMenuItem;
+begin
+  if(FChild<>nil)and FChild.Visible and(Key<>VK_LEFT)then begin FChild.KeyDown(Key,Shift);Exit;end;
+  case Key of
+    VK_ESCAPE:CloseAll;
+    VK_LEFT:if FParentPopup<>nil then begin CloseTree;FParentPopup.SetFocus;end;
+    VK_RIGHT:if FHot>=0 then begin I:=FHot;FHot:=-1;Select(I);if(FChild<>nil)and FChild.Visible then begin FChild.Select(0);end;end;
+    VK_UP,VK_DOWN:begin Step:=1;if Key=VK_UP then Step:=-1;I:=FHot;for N:=0 to High(FItems)do begin I:=(I+Step+Length(FItems))mod Length(FItems);if(FItems[I].Caption<>'-')and FItems[I].Enabled then begin Select(I);Break;end;end;end;
+    VK_RETURN:if FHot>=0 then begin Item:=FItems[FHot];if Item.Enabled then if Item.Count>0 then begin I:=FHot;FHot:=-1;Select(I);end else begin CloseAll;Item.Click;end;end;
+  end;Key:=0;
+end;
+function TRecordingMenuWindow.DoMouseWheel(Shift:TShiftState;WheelDelta:Integer;MousePos:TPoint):Boolean;
+var Total,I:Integer;
+begin Total:=D(10);for I:=0 to High(FItems)do Inc(Total,RowHeight(I));FScroll:=EnsureRange(FScroll-Sign(WheelDelta)*D(27),0,Max(0,Total-Height));if FChild<>nil then FChild.CloseTree;FHot:=-1;Invalidate;Result:=True;end;
+procedure TRecordingMenuWindow.Paint;
+var I,Y,H,X:Integer;Item:TMenuItem;CaptionText,Small:string;R:TRect;
+begin
+  Canvas.Brush.Color:=$fafafa;Canvas.FillRect(ClientRect);Canvas.Pen.Color:=$e6dfd9;Canvas.Brush.Style:=bsClear;Canvas.RoundRect(0,0,Width-1,Height-1,D(10),D(10));Canvas.Brush.Style:=bsSolid;Canvas.Font.Name:='Segoe UI';Canvas.Font.Style:=[];Canvas.Font.Quality:=fqAntialiased;Canvas.Font.Height:=-D(13);
+  for I:=0 to High(FItems)do begin Y:=RowTop(I);H:=RowHeight(I);if(Y+H<D(4))or(Y>Height-D(4))then Continue;Item:=FItems[I];
+    if Item.Caption='-'then begin Canvas.Pen.Color:=$e9e4e0;Canvas.Line(D(9),Y+D(3),Width-D(9),Y+D(3));Continue;end;
+    Canvas.Pen.Style:=psClear;Canvas.Brush.Color:=$fafafa;if(I=FHot)and Item.Enabled then Canvas.Brush.Color:=$f4ede8;Canvas.RoundRect(D(5),Y,Width-D(5),Y+H,D(6),D(6));Canvas.Pen.Style:=psSolid;
+    CaptionText:=StringReplace(Item.Caption,'&','',[rfReplaceAll]);Small:='';if Item.ShortCut<>0 then Small:=StringReplace(ShortCutToText(Item.ShortCut),'Shift+Ctrl+','Ctrl+Shift+',[rfReplaceAll]);if Item.Count>0 then Small:='›';
+    if Item.Checked then if(Item.Tag>=510)and(Item.Tag<=600)then Small:='✓'else CaptionText:='✓ '+CaptionText;
+    Canvas.Brush.Style:=bsClear;Canvas.Font.Name:='Microsoft YaHei UI';Canvas.Font.Color:=$433124;if not Item.Enabled then Canvas.Font.Color:=$a8a09a;
+    MenuText(Canvas,CaptionText,Types.Rect(D(14),Y,Width-D(14),Y+H),D(13),Canvas.Font.Color,'Microsoft YaHei');MenuText(Canvas,Small,Types.Rect(D(14),Y,Width-D(14),Y+H),D(11),$8b7464,'Segoe UI',True);Canvas.Brush.Style:=bsSolid;
+  end;
+end;
 Procedure TRegionPicker.BuildMenu;
-
-Var Sub: TMenuItem;
-  I: Integer;
-Function Item(Parent:TMenuItem;Const CaptionText:String;CommandId:Integer): TMenuItem;
-Begin
-  Result := TMenuItem.Create(Self);
-  Result.Caption := CaptionText;
-  Result.Tag := CommandId;
-  If CommandId>=0 Then Result.OnClick := @MenuClicked;
-  Parent.Add(Result);
-End;
-Procedure Sizes(Root:TMenuItem);
-
-Const W: array[0..10] Of Integer = (320,480,480,640,640,848,1024,1280,1920,608,720);
-  H: array[0..10] Of Integer = (240,268,360,360,480,480,768,720,1080,1080,1280);
-
-Var J: Integer;
-  M: TMenuItem;
-Begin
-  M := Item(Root,'全屏幕',30);
-  M.ShortCut := ShortCut(VK_RETURN,[ssCtrl]);
-  Item(Root,'-',-1);
-  For J:=0 To 10 Do
-    Begin
-      M := Item(Root,Format('%d × %d',[W[J],H[J]]),110+J);
-      If J<9 Then M.ShortCut := ShortCut(Ord('1')+J,[ssCtrl]);
-    End;
-  M := Item(Root,'自定义尺寸…',103);
-  M.ShortCut := ShortCut(Ord('U'),[ssCtrl]);
-  Item(Root,'-',-1);
-  Item(Root,'自由比例',130);
-  Item(Root,'画面比例 4:3',131);
-  Item(Root,'画面比例 16:9',132);
-End;
-Begin
-  FMenu := TPopupMenu.Create(Self);
-  FMenu.OnPopup := @PrepareMenu;
-  FStartItem := Item(FMenu.Items,FStartCaption,0);
-  FStopItem := Item(FMenu.Items,'停止',1);
-  Item(FMenu.Items,'-',-1);
-  FResizeItem := Item(FMenu.Items,'重新选择区域',10);
-  FResizeItem.ShortCut := ShortCut(Ord('F'),[ssCtrl,ssShift]);
-  Item(FMenu.Items,'截取当前区域',11);
-  Item(FMenu.Items,'复制到剪贴板',32).ShortCut := ShortCut(Ord('C'),[ssCtrl]);
-  Item(FMenu.Items,'绘制模式',31).ShortCut := ShortCut(Ord('D'),[ssCtrl,ssAlt]);
-  Item(FMenu.Items,'-',-1);
-  FShowItem := Item(FMenu.Items,'显示 / 隐藏工具条',34);
-  FShowItem.ShortCut := ShortCut(Ord('H'),[ssCtrl,ssAlt]);
-  FTopItem := Item(FMenu.Items,'置顶',12);
-  FHideItem := Item(FMenu.Items,'录制时隐藏主窗口',33);
-  FDelayItem := Item(FMenu.Items,'倒数计时',-1);
-  Item(FDelayItem,'关闭',200);
-  For I:=1 To 10 Do
-    Item(FDelayItem,IntToStr(I)+' 秒',200+I);
-  FSizeItem := Item(FMenu.Items,'尺寸',-1);
-  Sizes(FSizeItem);
-  Sub := Item(FMenu.Items,'工具条不透明度',-1);
-  For I:=10 Downto 2 Do
-    Item(Sub,IntToStr(I*10)+'%',500+I*10);
-  FAdjustItem := Item(FMenu.Items,'调整',-1);
-  Item(FAdjustItem,'左移 1 像素',400);
-  Item(FAdjustItem,'右移 1 像素',401);
-  Item(FAdjustItem,'上移 1 像素',402);
-  Item(FAdjustItem,'下移 1 像素',403);
-  Item(FAdjustItem,'-',-1);
-  Item(FAdjustItem,'增加宽度',404);
-  Item(FAdjustItem,'减少宽度',405);
-  Item(FAdjustItem,'增加高度',406);
-  Item(FAdjustItem,'减少高度',407);
-  Item(FMenu.Items,'-',-1);
-  If FIsLive Then Item(FMenu.Items,'复制观看地址',20)
-  Else Item(FMenu.Items,'打开输出文件夹',21);
-  Item(FMenu.Items,'录像文件列表',22);
-  Item(FMenu.Items,'设置',23);
-  Item(FMenu.Items,'-',-1);
-  Item(FMenu.Items,'关闭选框',24);
-  FSizeMenu := TPopupMenu.Create(Self);
-  FSizeMenu.OnPopup := @PrepareMenu;
-  Sizes(FSizeMenu.Items);
-  FAlphaMenu := TPopupMenu.Create(Self);
-  FAlphaMenu.OnPopup := @PrepareMenu;
-  For I:=10 Downto 2 Do
-    Item(FAlphaMenu.Items,IntToStr(I*10)+'%',500+I*10);
-End;
+var Sub:TMenuItem;I:Integer;
+  function Item(Parent:TMenuItem;const CaptionText:string;CommandId:Integer):TMenuItem;
+  begin Result:=TMenuItem.Create(Self);Result.Caption:=CaptionText;Result.Tag:=CommandId;if CommandId>=0 then Result.OnClick:=@MenuClicked;Parent.Add(Result);end;
+  procedure Sizes(Root:TMenuItem);
+  const W:array[0..10]of Integer=(320,480,480,640,640,848,1024,1280,1920,608,720);H:array[0..10]of Integer=(240,268,360,360,480,480,768,720,1080,1080,1280);
+  var J:Integer;
+  begin
+    Item(Root,'选择录制区域',103).ShortCut:=ShortCut(Ord('F'),[ssCtrl]);Item(Root,'全屏幕',30).ShortCut:=ShortCut(VK_RETURN,[ssCtrl]);Item(Root,'-',-1);
+    for J:=0 to 10 do begin Item(Root,Format('%d×%d',[W[J],H[J]]),110+J);if J<9 then Root.Items[Root.Count-1].ShortCut:=ShortCut(Ord('1')+J,[ssCtrl]);end;
+    Item(Root,'自定义尺寸',103).ShortCut:=ShortCut(Ord('U'),[ssCtrl]);Item(Root,'-',-1);Item(Root,'画面比例 4:3',131);Item(Root,'画面比例 16:9',132);
+  end;
+begin
+  FMenu:=TPopupMenu.Create(Self);FMenu.OnPopup:=@PrepareMenu;
+  FStartItem:=Item(FMenu.Items,FStartCaption,0);FStartItem.Visible:=False;FStopItem:=Item(FMenu.Items,'停止',1);FStopItem.Visible:=False;
+  Item(FMenu.Items,'绘制模式',31).ShortCut:=ShortCut(Ord('D'),[ssCtrl,ssAlt]);Item(FMenu.Items,'-',-1);FResizeItem:=Item(FMenu.Items,'选择录制区域',10);FResizeItem.ShortCut:=ShortCut(Ord('F'),[ssCtrl,ssShift]);Item(FMenu.Items,'复制到剪贴板',32).ShortCut:=ShortCut(Ord('C'),[ssCtrl]);Item(FMenu.Items,'-',-1);
+  FShowItem:=Item(FMenu.Items,'显示/隐藏',34);FShowItem.ShortCut:=ShortCut(Ord('H'),[ssCtrl,ssAlt]);FTopItem:=Item(FMenu.Items,'置顶',12);FHideItem:=Item(FMenu.Items,'在录制期间隐藏主窗口',33);
+  FDelayItem:=Item(FMenu.Items,'倒数计时器',-1);Item(FDelayItem,'关闭',200);for I:=1 to 10 do Item(FDelayItem,IntToStr(I)+' 秒',200+I);
+  FSizeItem:=Item(FMenu.Items,'尺寸',-1);Sizes(FSizeItem);Sub:=Item(FMenu.Items,'不透明度',-1);for I:=10 downto 1 do Item(Sub,IntToStr(I*10)+'%',500+I*10);
+  FAdjustItem:=Item(FMenu.Items,'调整',-1);Item(FAdjustItem,'左移',400);Item(FAdjustItem,'右移',401);Item(FAdjustItem,'上移',402);Item(FAdjustItem,'下移',403);Item(FAdjustItem,'-',-1);Item(FAdjustItem,'增加宽度',404);Item(FAdjustItem,'减少宽度',405);Item(FAdjustItem,'增加高度',406);Item(FAdjustItem,'减少高度',407);
+  Item(FMenu.Items,'-',-1);if FIsLive then Item(FMenu.Items,'复制观看地址',20)else Item(FMenu.Items,'打开输出文件夹',21);Item(FMenu.Items,'输出文件列表',22);Item(FMenu.Items,'-',-1);Item(FMenu.Items,'关闭录屏框',24);
+  FSizeMenu:=TPopupMenu.Create(Self);FSizeMenu.OnPopup:=@PrepareMenu;Sizes(FSizeMenu.Items);FAlphaMenu:=TPopupMenu.Create(Self);FAlphaMenu.OnPopup:=@PrepareMenu;for I:=10 downto 1 do Item(FAlphaMenu.Items,IntToStr(I*10)+'%',500+I*10);
+end;
 Procedure TRegionPicker.PrepareMenu(Sender:TObject);
 
 Var Editable: Boolean;
@@ -95,7 +150,7 @@ Begin
     Begin
       M := Root.Items[I];
       If M.Tag In[200..210]Then M.Checked := (M.Tag-200)=FDelay;
-      If (M.Tag>=520)And(M.Tag<=600)Then M.Checked := (M.Tag-500)=FOpacity;
+      If (M.Tag>=510)And(M.Tag<=600)Then M.Checked := (M.Tag-500)=FOpacity;
       If M.Tag In[130..132]Then Case M.Tag Of
                                   130: M.Checked := FRatio=0;
                                   131: M.Checked := Abs(FRatio-4/3)<0.001;
@@ -121,23 +176,23 @@ Begin
   FAdjustItem.Enabled := Editable;
   FDelayItem.Enabled := Editable;
   FTopItem.Checked := FormStyle=fsStayOnTop;
-  FShowItem.Checked := Not FHeaderHidden;
+  FShowItem.Checked := False;
   FHideItem.Checked := FHideWorkspace;
   Checks(FMenu.Items);
   Checks(FSizeMenu.Items);
   Checks(FAlphaMenu.Items);
 End;
 Procedure TRegionPicker.OpenMenu(Sender:TObject);
-
-Var P: TPoint;
-  C: TControl;
-Begin
-  C := TControl(Sender);
-  P := C.ClientToScreen(Types.Point(0,C.Height));
-  If Sender=FPresetButton Then FSizeMenu.PopUp(P.X,P.Y)
-  Else If Sender=FAlphaButton Then FAlphaMenu.PopUp(P.X,P.Y)
-  Else FMenu.PopUp(P.X,P.Y);
-End;
+var P:TPoint;C:TControl;Root:TMenuItem;W:Integer;
+begin
+  PrepareMenu(Sender);C:=TControl(Sender);P:=C.ClientToScreen(Types.Point(0,C.Height));W:=300;Root:=FMenu.Items;
+  if Sender=FPresetButton then Root:=FSizeMenu.Items else if Sender=FAlphaButton then begin Root:=FAlphaMenu.Items;W:=116;end;
+  if TRecordingMenuWindow(FCanvasMenu).Visible and(TRecordingMenuWindow(FCanvasMenu).Root=Root)then TRecordingMenuWindow(FCanvasMenu).CloseAll
+  else begin TRecordingMenuWindow(FCanvasMenu).CloseAll;TRecordingMenuWindow(FCanvasMenu).OpenAt(Root,P.X,P.Y+D(2),W,FDPI,FHeader.Handle,FOffscreenPreview);end;
+end;
+procedure TRegionPicker.ContextMenu(Sender:TObject;MousePos:TPoint;var Handled:Boolean);
+var P:TPoint;
+begin Handled:=True;PrepareMenu(Sender);GetCursorPos(P);TRecordingMenuWindow(FCanvasMenu).OpenAt(FMenu.Items,P.X,P.Y,300,FDPI,FHeader.Handle,FOffscreenPreview);end;
 Procedure TRegionPicker.MenuClicked(Sender:TObject);
 
 Const Widths: array[0..10] Of Integer = (320,480,480,640,640,848,1024,1280,1920,608,720);
@@ -189,20 +244,7 @@ Begin
     31: ToggleDraw;
     32: Action(rcCopyRegion);
     33: FHideWorkspace := Not FHideWorkspace;
-    34:
-        Begin
-          FHeaderHidden := Not FHeaderHidden;
-          If FHeaderHidden Then
-            Begin
-              FHeader.Hide;
-              If FOverlay<>Nil Then FOverlay.HideTools;
-            End
-          Else
-            Begin
-              FHeader.Show;
-              FHeader.BringToFront;
-            End;
-        End;
+    34:begin FHeaderHidden:=not FHeaderHidden;SetLayeredWindowAttributes(FHeader.Handle,0,IfThen(FHeaderHidden,51,Round(FOpacity*255/100)),LWA_ALPHA);end;
     103:
          Begin
            ValueText := Format('%dx%d',[FRegion.Right-FRegion.Left,FRegion.Bottom-FRegion.Top]);
@@ -212,7 +254,7 @@ Begin
            If (Split=0)Or Not TryStrToInt(Trim(Copy(ValueText,1,Split-1)),W)Or Not TryStrToInt(Trim(Copy(ValueText,Split
               +1,100)),H)Or(W<MinimumWidth)Or(H<MinimumHeight)Then
              Begin
-               MessageDlg('请输入不小于 192x100 的尺寸。',mtError,[mbOK],0);
+               MessageDlg('请输入不小于 316x126 的尺寸。',mtError,[mbOK],0);
                Exit;
              End;
            SetRegion(Types.Rect(FRegion.Left,FRegion.Top,FRegion.Left+W,FRegion.Top+H));
@@ -247,9 +289,9 @@ Begin
                 End;
                 SetRegion(R);
               End;
-    520..600:
+    510..600:
               Begin
-                FOpacity := CommandId-500;
+                FOpacity := CommandId-500;FHeaderHidden:=False;
                 ApplyOpacity;
               End;
   End;

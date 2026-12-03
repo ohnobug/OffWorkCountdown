@@ -3,7 +3,7 @@ program ToolsUITests;
 {$R ../app.res}
 uses Interfaces, Forms, Classes, SysUtils, Types, Windows, Graphics, Controls,
   StdCtrls, ComCtrls, RegionPicker, RecordingLibrary, RecordingListForm, SettingsDialog, V16Pages,
-  AppConfig, ToolsConfig, CaptureIcons, LMessages;
+  AppConfig, ToolsConfig, CaptureIcons, LMessages,Menus;
 type TDriver=class
   Starts:Integer; Bounds:TRect;
   LastCommand:TRegionCommand;
@@ -15,6 +15,18 @@ var Count,I,J:Integer; Base,OldBase,OldProfile,Movie,Shot:string; L:TRecordingLi
     Settings:TClockSettingsForm; Nav:TListBox; Pages:TPageControl; KeyMain,KeyAll:TEdit;
     Adjust:TButton; Bitmap:Graphics.TBitmap; PNG:TPortableNetworkGraphic; C:TClockConfig;
     Media:TRecordingListForm; Tabs:TTabControl; List:TListView;
+    ReselectItem:TMenuItem;
+function CommandItem(Root:TMenuItem;TagValue:Integer):TMenuItem;
+var K:Integer;Found:TMenuItem;
+begin
+ Result:=nil;for K:=0 to Root.Count-1 do begin
+   if Root.Items[K].Tag=TagValue then Exit(Root.Items[K]);
+   Found:=CommandItem(Root.Items[K],TagValue);if Found<>nil then Exit(Found);
+ end;
+end;
+function PageCaption(Control:TControl):string;
+var P:TWinControl;
+begin Result:='';P:=Control.Parent;while P<>nil do begin if P is TTabSheet then Exit(TTabSheet(P).Caption);P:=P.Parent;end;end;
 procedure Check(OK:Boolean; const Name:string);
 begin Inc(Count); if not OK then begin WriteLn('FAIL: '+Name); Flush(Output); Halt(1); end; WriteLn('PASS: '+Name); end;
 procedure TDriver.Start(Sender:TObject; const Region:TRect);
@@ -92,7 +104,8 @@ begin
       Check((Picker.Region.Left=100)and(Picker.Region.Right=500),'active region stays fixed to encoder coordinates');
       Picker.Start; Check((Driver.Starts=1)and(Driver.LastCommand=rcCopyURL),'live primary control copies URL without restarting session');
       Picker.PopupMenu.OnPopup(Picker.PopupMenu);
-      Check(not Picker.PopupMenu.Items[3].Enabled,'region reselection is disabled during active streaming');
+      ReselectItem:=CommandItem(Picker.PopupMenu.Items,10);
+      Check((ReselectItem<>nil)and not ReselectItem.Enabled,'region reselection is disabled during active streaming');
       Picker.HidePicker;
       D:=Types.Rect(-1920,-1080,1920,1080); R:=AdjustRegion(Types.Rect(-500,100,-100,400),D,9,-4000,4000);
       Check((R.Left=-1920)and(R.Bottom=1080)and(R.Right-R.Left=400),'moving clamps region across negative-coordinate desktop');
@@ -111,11 +124,8 @@ begin
         if (Settings.Components[I] is TPageControl)and(TPageControl(Settings.Components[I]).PageCount=9) then Pages:=TPageControl(Settings.Components[I]);
         if Settings.Components[I] is TEdit then
         begin
-          if TEdit(Settings.Components[I]).Parent is TTabSheet then
-          begin
-            if (TTabSheet(TEdit(Settings.Components[I]).Parent).Caption='截屏')and(TEdit(Settings.Components[I]).Text='F1') then KeyMain:=TEdit(Settings.Components[I]);
-            if (TTabSheet(TEdit(Settings.Components[I]).Parent).Caption='快捷键')and(TEdit(Settings.Components[I]).Text='F1') then KeyAll:=TEdit(Settings.Components[I]);
-          end;
+          if (PageCaption(TEdit(Settings.Components[I]))='截屏')and(TEdit(Settings.Components[I]).Text='F1') then KeyMain:=TEdit(Settings.Components[I]);
+          if (PageCaption(TEdit(Settings.Components[I]))='快捷键')and(TEdit(Settings.Components[I]).Text='F1') then KeyAll:=TEdit(Settings.Components[I]);
         end;
         if (Settings.Components[I] is TButton)and(TButton(Settings.Components[I]).Caption='调整位置') then Adjust:=TButton(Settings.Components[I]);
       end;

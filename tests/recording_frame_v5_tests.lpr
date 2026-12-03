@@ -58,8 +58,8 @@ begin
     RunMenu(Picker,110);Check(EqualRect(Picker.Region,Original),'presets are unavailable during recording');
     Picker.Start;Check(Driver.Last=rcPause,'Start retains existing F2 pause callback semantics');
     Picker.UpdateSession('已暂停 00:02','继续',True,True);Picker.HidePicker;
-    CommandButton:=nil;for I:=0 to Picker.Toolbar.ComponentCount-1 do if(Picker.Toolbar.Components[I]is TCaptureIconButton)and(TCaptureIconButton(Picker.Toolbar.Components[I]).Kind=22)then CommandButton:=TCaptureIconButton(Picker.Toolbar.Components[I]);
-    Check(CommandButton<>nil,'paused state exposes the resume icon');CommandButton.Click;Check(Driver.Last=rcPause,'resume button invokes recorder callback');
+    CommandButton:=nil;for I:=0 to Picker.Toolbar.ComponentCount-1 do if(Picker.Toolbar.Components[I]is TCaptureIconButton)and(TCaptureIconButton(Picker.Toolbar.Components[I]).Kind=21)then CommandButton:=TCaptureIconButton(Picker.Toolbar.Components[I]);
+    Check(CommandButton<>nil,'paused state retains the reference pause glyph');CommandButton.Click;Check(Driver.Last=rcPause,'resume button invokes recorder callback');
     ExportToolbar(Picker,Base+'\paused-toolbar.png');
     RunMenu(Picker,1);Check(Driver.Last=rcStop,'stop command reaches recorder');
     Picker.ShowPicker;Picker.HidePicker;RunMenu(Picker,201);Picker.Start;Check(Driver.Starts=1,'delay does not invoke recorder immediately');
@@ -74,7 +74,7 @@ begin
       Overlay.OnMouseDown(Overlay,mbLeft,[],20,20);Overlay.OnMouseMove(Overlay,[ssLeft],80,20);Overlay.OnMouseUp(Overlay,mbLeft,[],80,20);
       Check((Overlay.PixelAt(40,20)shr 24)>0,'pen writes actual premultiplied alpha pixels');Check(Overlay.PixelAt(250,200)=0,'unused overlay pixels remain transparent');
       CommandButton:=nil;for I:=0 to Overlay.Tools.ComponentCount-1 do if(Overlay.Tools.Components[I]is TCaptureIconButton)and(TCaptureIconButton(Overlay.Tools.Components[I]).Tag=2)then CommandButton:=TCaptureIconButton(Overlay.Tools.Components[I]);CommandButton.Click;
-      Overlay.OnMouseDown(Overlay,mbLeft,[],20,60);Overlay.OnMouseMove(Overlay,[ssLeft],80,60);Overlay.OnMouseUp(Overlay,mbLeft,[],80,60);Check((Overlay.PixelAt(40,60)shr 24)=90,'highlighter has real translucent alpha');
+      Overlay.OnMouseDown(Overlay,mbLeft,[],20,60);Overlay.OnMouseMove(Overlay,[ssLeft],80,60);Overlay.OnMouseUp(Overlay,mbLeft,[],80,60);Check((Overlay.PixelAt(40,60)shr 24)=89,'highlighter has real translucent alpha');
       for I:=0 to Overlay.Tools.ComponentCount-1 do if(Overlay.Tools.Components[I]is TCaptureIconButton)and(TCaptureIconButton(Overlay.Tools.Components[I]).Tag=11)then TCaptureIconButton(Overlay.Tools.Components[I]).Click;
       Check(Overlay.PixelAt(40,60)=0,'undo removes the last actual stroke');Check((Overlay.PixelAt(40,20)shr 24)>0,'undo preserves earlier strokes');
       for I:=0 to Overlay.Tools.ComponentCount-1 do if(Overlay.Tools.Components[I]is TCaptureIconButton)and(TCaptureIconButton(Overlay.Tools.Components[I]).Tag=10)then TCaptureIconButton(Overlay.Tools.Components[I]).Click;

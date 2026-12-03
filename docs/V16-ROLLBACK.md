@@ -1,5 +1,19 @@
 # V16 本地版本检查点与回退
 
+## 本次设计还原修正
+
+大改前基线为 `cfcc506`，标签 `checkpoint-2026-12-03-before-v16-design-parity` 已推送。完成后的独立本地提交由 `checkpoint-2026-12-03-after-v16-parity-local` 标记，不创建 Release。
+
+只撤销本次界面、素材及交互修正：
+
+```powershell
+git revert --no-edit checkpoint-2026-12-03-after-v16-parity-local
+```
+
+回退前退出程序。用户截图、录像、共享接收文件及配置不在回退范围内。光标素材的热点已重新校正；退回旧素材后，如点击触点不匹配，可在旧版光标页重新选择主题并保存。
+
+## 前一次原生功能迁移
+
 开发前基线：`cc8df2a`。标签 `checkpoint-2026-12-03-before-v16-native` 已推送，创建后才开始本轮大改。
 
 本轮源码、素材、测试与说明为独立功能提交；完成后用本地标签 `checkpoint-2026-12-03-after-v16-native-local` 精确标记。该检查点不代表发布，未创建 GitHub Release。

@@ -4,7 +4,7 @@ Program CursorTests;
 
 Uses SysUtils,Classes,Windows,fpjson,CursorThemes,V16Storage;
 
-Var M: TCursorManager;
+Var M,Migrated: TCursorManager;
   I,J,S,X,Y,Checks: Integer;
   H: HCURSOR;
   Info: TIconInfo;
@@ -88,9 +88,23 @@ End;
 O := LoadState('cursor');
 Try
   Check(Not O.Get('dirty',True)and not O.Get('enabled',True),'restore clears dirty and enabled states');
+  O.Integers['assetVersion']:=0;
+  O.Integers['hotx1']:=2;O.Integers['hoty1']:=2;
+  O.Integers['hotx3']:=9;O.Integers['hoty3']:=7;
+  SaveState('cursor',O);
 Finally
   O.Free;
 End;
+Migrated:=TCursorManager.Create;
+try
+  Migrated.GetHotspot(1,X,Y);
+  Check((X=19)and(Y=19),'old draft help hotspot moves onto the final visible arrow tip');
+  Migrated.GetHotspot(3,X,Y);
+  Check((X=9)and(Y=7),'user-adjusted hotspot survives the artwork migration');
+  Migrated.Save;
+  O:=LoadState('cursor');
+  try Check(O.Get('assetVersion',0)=2,'cursor asset migration version persists');finally O.Free;end;
+finally Migrated.Free;end;
 WriteLn('PASS ',Checks,' cursor assets, hotspots, ANI, system apply and restore checks');
 Finally
   M.Free;

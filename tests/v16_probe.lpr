@@ -5,7 +5,11 @@ Program V16Probe;
 
 Uses Interfaces,Forms,SysUtils,Classes,Types,Windows,Graphics,Controls,StdCtrls,LMessages,SettingsDialog,
 AppConfig,
-DesktopServices,WidgetModel,WidgetRenderer,V16Storage,NativeShare,CursorThemes;
+DesktopServices,WidgetModel,WidgetRenderer,V16Storage,NativeShare,CursorThemes,fpjson,TypInfo;
+
+type TControlAccess=class(TControl)
+  public property Font;
+end;
 
 Var Settings: TClockSettingsForm;
   Nav: TListBox;
@@ -22,6 +26,32 @@ Begin
   WriteLn('PASS ',S);
 End;
 Procedure Render(Const Name:String);
+procedure SaveGeometry;
+var Root:TJSONObject;Items:TJSONArray;Data:TStringList;
+  procedure Walk(P:TWinControl);
+  var K:Integer;Q:TControl;Pos,Origin:TPoint;O:TJSONObject;Text:string;
+  begin
+    Origin:=Settings.ClientToScreen(Types.Point(0,0));
+    for K:=0 to P.ControlCount-1 do begin
+      Q:=P.Controls[K];if not Q.IsVisible then Continue;
+      Pos:=Q.ClientToScreen(Types.Point(0,0));O:=TJSONObject.Create;
+      O.Add('class',Q.ClassName);O.Add('name',Q.Name);Text:='';
+      if IsPublishedProp(Q,'Caption')then Text:=GetStrProp(Q,'Caption')
+      else if IsPublishedProp(Q,'Text')then Text:=GetStrProp(Q,'Text');
+      O.Add('text',Text);O.Add('x',Pos.X-Origin.X);O.Add('y',Pos.Y-Origin.Y);
+      O.Add('width',Q.Width);O.Add('height',Q.Height);
+      O.Add('font',TControlAccess(Q).Font.Name);O.Add('fontHeight',TControlAccess(Q).Font.Height);
+      Items.Add(O);if Q is TWinControl then Walk(TWinControl(Q));
+    end;
+  end;
+begin
+  Root:=TJSONObject.Create;Data:=TStringList.Create;
+  try
+    Root.Add('width',Settings.Width);Root.Add('height',Settings.Height);Root.Add('ppi',Settings.PixelsPerInch);
+    Items:=TJSONArray.Create;Root.Add('controls',Items);Walk(Settings);
+    Data.Text:=Root.FormatJSON;Data.SaveToFile(Base+'\'+Name+'.json');
+  finally Data.Free;Root.Free;end;
+end;
 Procedure Handles(P:TWinControl);
 
 Var K: Integer;
@@ -35,22 +65,48 @@ Procedure PaintGraphic(P:TWinControl);
 Var K,Saved: Integer;
   Q: TControl;
   Pos: TPoint;
+  Ancestor:TWinControl;
+  A:TPoint;
+  procedure ClipAncestors(Control:TControl;const LocalOrigin:TPoint);
+  begin
+    Ancestor:=Control.Parent;
+    while Ancestor<>nil do begin
+      A:=Ancestor.ClientToScreen(Types.Point(0,0));
+      IntersectClipRect(Bitmap.Canvas.Handle,A.X-LocalOrigin.X,A.Y-LocalOrigin.Y,
+        A.X-LocalOrigin.X+Ancestor.ClientWidth,A.Y-LocalOrigin.Y+Ancestor.ClientHeight);
+      if Ancestor=Settings then Break;
+      Ancestor:=Ancestor.Parent;
+    end;
+  end;
 Begin
+  // HWND children always sit above windowless graphic controls. Paint each
+  // parent's graphics first, then its HWND children, preserving that real
+  // window ordering instead of repainting all graphics over every checkbox.
   For K:=0 To P.ControlCount-1 Do
     Begin
       Q := P.Controls[K];
       If Not Q.IsVisible Then Continue;
-      If Q is TWinControl Then PaintGraphic(TWinControl(Q))
-      Else If Q is TGraphicControl Then
+      If Q is TGraphicControl Then
              Begin
                Pos := Q.ClientToScreen(Types.Point(0,0));
                Saved := SaveDC(Bitmap.Canvas.Handle);
                SetViewportOrgEx(Bitmap.Canvas.Handle,Pos.X-Settings.Left,Pos.Y-Settings.Top,Nil);
                IntersectClipRect(Bitmap.Canvas.Handle,0,0,Q.Width,Q.Height);
+               ClipAncestors(Q,Pos);
                Q.Perform(LM_PAINT,Bitmap.Canvas.Handle,0);
                RestoreDC(Bitmap.Canvas.Handle,Saved);
              End;
     End;
+  For K:=0 To P.ControlCount-1 Do begin
+    Q:=P.Controls[K];if not Q.IsVisible or not(Q is TWinControl)then Continue;
+    Saved:=SaveDC(Bitmap.Canvas.Handle);
+    try
+      Pos:=Q.ClientToScreen(Types.Point(0,0));
+      ClipAncestors(Q,Types.Point(Settings.Left,Settings.Top));
+      TWinControl(Q).PaintTo(Bitmap.Canvas,Pos.X-Settings.Left,Pos.Y-Settings.Top);
+      PaintGraphic(TWinControl(Q));
+    finally RestoreDC(Bitmap.Canvas.Handle,Saved);end;
+  end;
 End;
 Begin
   Handles(Settings);
@@ -68,6 +124,7 @@ Begin
   PaintGraphic(Settings);
   PNG.Assign(Bitmap);
   PNG.SaveToFile(Base+'\'+Name+'.png');
+  SaveGeometry;
   Settings.Hide;
 End;
 Begin

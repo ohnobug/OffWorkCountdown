@@ -1,160 +1,305 @@
 program V16SettingsTests;
-
 {$mode objfpc}{$H+}{$codepage utf8}
 {$R ../app.res}
-
-uses Interfaces,Forms,Classes,SysUtils,Types,Windows,Controls,Graphics,StdCtrls,ComCtrls,
-  ExtCtrls,Spin,fpjson,LMessages,SettingsDialog,V16Pages,DesktopServices,WidgetModel,V16Storage,AppConfig;
-
+uses Interfaces,Forms,Classes,SysUtils,Math,Types,Windows,Controls,Graphics,StdCtrls,
+  ComCtrls,ExtCtrls,Spin,fpjson,LMessages,SettingsDialog,V16Pages,V16Style,
+  DesktopServices,WidgetModel,V16Storage,AppConfig,CursorThemes;
 type
   TDriver=class
     Cancelled:Integer;
     procedure Cancel(Sender:TObject);
   end;
-
 var F:TClockSettingsForm;Clock:TClockPage;Cursor:TCursorPage;Nav:TListBox;Pages:TPageControl;
-    Filter,Instances,CursorFilter,Roles:TComboBox;Grid,ConfigGrid,CursorGrid:TScrollBox;
-    NameEdit:TEdit;HotX,HotY:TSpinEdit;SaveButton,CancelButton,CopyButton,DeleteButton:TButton;
-    C,D,CopyModel:TClockInstance;Driver:TDriver;I,J,PPI,Checks,X,Y,OldX,OldY,OldCount:Integer;
-    Base,OldBase,Before,After,OldName:string;Bitmap:TBitmap;NewList:TClockCollection;Temporary:TClockInstance;AdjustButton:TButton;
+  ClockTabs,CursorTabs:TV16Segments;Instances,Roles:TComboBox;Grid,ConfigGrid,CursorGrid:TScrollBox;
+  NameEdit:TEdit;HotX,HotY:TSpinEdit;SaveButton,CancelButton,CopyButton,DeleteButton,AdjustButton,TimerButton:TButton;
+  C,D,TimerModel,Draft,DuplicateModel:TClockInstance;Driver:TDriver;Bitmap:TBitmap;
+  Base,OldBase,Before,OldID,DuplicateID:string;I,J,PPI,Checks,X,Y,OldX,OldY,OldCount,OldInk:Integer;
 
 procedure Check(OK:Boolean;const S:string);
 begin Inc(Checks);if not OK then raise Exception.Create(S);WriteLn('PASS ',S);end;
-
 procedure TDriver.Cancel(Sender:TObject);
 begin Inc(Cancelled);end;
-
 function Owned(Owner:TComponent;Kind:TClass;const Caption:string=''):TComponent;
 var K:Integer;O:TComponent;Text:string;
 begin
-  Result:=nil;
-  for K:=0 to Owner.ComponentCount-1 do begin
+  Result:=nil;for K:=0 to Owner.ComponentCount-1 do begin
     O:=Owner.Components[K];if not O.InheritsFrom(Kind)then Continue;Text:='';
     if O is TButton then Text:=TButton(O).Caption;
     if(Caption='')or(Text=Caption)then Exit(O);
   end;
 end;
-
+function FindModel(Collection:TClockCollection;const ID:string):TClockInstance;
+var K:Integer;
+begin Result:=nil;for K:=0 to Collection.Count-1 do if Collection.Item(K).ID=ID then Exit(Collection.Item(K));end;
+function Live(const ID:string):TClockInstance;
+begin Result:=FindModel(Services.Clocks.Collection,ID);end;
+function DiskModel(const ID:string):TClockInstance;
+var List:TClockCollection;M:TClockInstance;O:TJSONObject;
+begin
+  Result:=nil;List:=TClockCollection.Create;
+  try M:=FindModel(List,ID);if M=nil then Exit;Result:=TClockInstance.Create(M.TemplateIndex);
+    O:=M.JSON;try Result.Load(O);finally O.Free;end;
+  finally List.Free;end;
+end;
+function StateText(const Name:string):string;
+var O:TJSONObject;
+begin O:=LoadState(Name);try Result:=O.AsJSON;finally O.Free;end;end;
 procedure Handles(P:TWinControl);
 var K:Integer;
 begin P.HandleNeeded;for K:=0 to P.ControlCount-1 do if P.Controls[K]is TWinControl then Handles(TWinControl(P.Controls[K]));end;
-
 function SelectedModel:TClockInstance;
 begin Result:=TClockInstance(Instances.Items.Objects[Instances.ItemIndex]);end;
-
-procedure ClockFilter(Index:Integer);
-begin Filter.ItemIndex:=Index;Filter.OnChange(Filter);end;
-
-procedure CheckGridDPI(const S:string);
-var K,N:Integer;P:TPaintBox;
+function Heading(Card:TWinControl):string;
+var K:Integer;
+begin Result:='';for K:=0 to Card.ControlCount-1 do if Card.Controls[K]is TLabel then Exit(TLabel(Card.Controls[K]).Caption);end;
+function Card(const Title:string):TV16Card;
+var K:Integer;O:TComponent;
 begin
-  N:=0;
-  for K:=0 to Grid.ControlCount-1 do if Grid.Controls[K]is TPaintBox then begin
-    P:=TPaintBox(Grid.Controls[K]);
-    Check(Abs(P.Width-MulDiv(102,PPI,96))<=1,S+' preview width '+IntToStr(N));
-    Check(Abs(P.Left-MulDiv((N mod 3)*110,PPI,96))<=1,S+' preview column '+IntToStr(N));
-    Check(Abs(P.Top-MulDiv((N div 3)*112,PPI,96))<=1,S+' preview row '+IntToStr(N));Inc(N);
-  end;
-  Check(N>0,S+' has previews');
+  Result:=nil;for K:=0 to Clock.ComponentCount-1 do begin O:=Clock.Components[K];
+    if(O is TV16Card)and(Heading(TV16Card(O))=Title)then Exit(TV16Card(O));end;
 end;
-
-procedure CheckConfigDPI;
-var K:Integer;P:TPanel;
-begin
-  for K:=0 to Clock.ComponentCount-1 do if(Clock.Components[K]is TPanel)and not(Clock.Components[K]is TScrollBox)then begin
-    P:=TPanel(Clock.Components[K]);
-    if(P.Parent=ConfigGrid)and P.Visible and(P.ControlCount>3)then
-      Check(Abs(P.Top-MulDiv(754,PPI,96))<=1,'selected work/world config remains aligned at '+IntToStr(PPI));
-  end;
-end;
-
-procedure PreviewWithoutCommit;
+function ClockPreview:TPaintBox;
 var K:Integer;P:TPaintBox;
 begin
-  for K:=0 to Clock.ComponentCount-1 do if Clock.Components[K]is TPaintBox then begin P:=TPaintBox(Clock.Components[K]);if P.Parent=ConfigGrid then begin P.OnPaint(P);Exit;end;end;
+  Result:=nil;for K:=0 to Clock.ComponentCount-1 do if Clock.Components[K]is TPaintBox then begin
+    P:=TPaintBox(Clock.Components[K]);if(P.Parent is TV16Card)and(P.Parent.Parent=ConfigGrid)then Exit(P);
+  end;
 end;
-
-function CursorInkWidth:Integer;
-var Preview:TPaintBox;K,XX,YY,Leftmost,Rightmost:Integer;Background:TColor;
+procedure Gather;
+var K:Integer;O:TComponent;
 begin
-  Preview:=TPaintBox(Owned(Cursor,TPaintBox));
-  Bitmap.SetSize(Preview.Width,Preview.Height);Preview.Perform(LM_PAINT,Bitmap.Canvas.Handle,0);
-  Background:=Bitmap.Canvas.Pixels[Preview.Width-1,0];Leftmost:=Preview.Width;Rightmost:=-1;
-  // Exclude the theme caption; measure the picture and hotspot marker only.
-  for YY:=0 to MulDiv(87,Preview.Height,110)do for XX:=0 to Preview.Width-1 do
-    if Bitmap.Canvas.Pixels[XX,YY]<>Background then begin Leftmost:=Min(Leftmost,XX);Rightmost:=Max(Rightmost,XX);end;
-  Result:=Rightmost-Leftmost+1;
+  Nav:=TListBox(Owned(F,TListBox));Pages:=TPageControl(Owned(F,TPageControl));
+  Clock:=TClockPage(Owned(F,TClockPage));Cursor:=TCursorPage(Owned(F,TCursorPage));
+  SaveButton:=TButton(Owned(F,TButton,'保存'));CancelButton:=TButton(Owned(F,TButton,'取消'));
+  Grid:=nil;ConfigGrid:=nil;NameEdit:=nil;Instances:=nil;ClockTabs:=nil;
+  for K:=0 to Clock.ComponentCount-1 do begin O:=Clock.Components[K];
+    if(O is TV16Segments)and(TV16Segments(O).Items.Count=7)then ClockTabs:=TV16Segments(O);
+    if(O is TComboBox)and(TComboBox(O).Items.Count>0)and(TComboBox(O).Items.Objects[0]<>nil)then Instances:=TComboBox(O);
+    if O is TScrollBox then if TScrollBox(O).Left=0 then Grid:=TScrollBox(O)else ConfigGrid:=TScrollBox(O);
+    if(O is TEdit)and(TEdit(O).TextHint='实例名称')then NameEdit:=TEdit(O);
+  end;
+  CopyButton:=TButton(Owned(Clock,TButton,'添加同款时钟'));DeleteButton:=TButton(Owned(Clock,TButton,'删除实例'));
+  AdjustButton:=TButton(Owned(Clock,TButton,'调整桌面位置'));
+  Roles:=nil;CursorTabs:=nil;HotX:=nil;HotY:=nil;CursorGrid:=nil;
+  for K:=0 to Cursor.ComponentCount-1 do begin O:=Cursor.Components[K];
+    if(O is TComboBox)and(TComboBox(O).Items.Count=17)then Roles:=TComboBox(O);
+    if(O is TV16Segments)and(TV16Segments(O).Items.Count=4)then CursorTabs:=TV16Segments(O);
+    if(O is TSpinEdit)and(TSpinEdit(O).MaxValue=39)then if HotX=nil then HotX:=TSpinEdit(O)else HotY:=TSpinEdit(O);
+    if(O is TScrollBox)and(TScrollBox(O).Left=0)then CursorGrid:=TScrollBox(O);
+  end;
+end;
+procedure OpenForm;
+begin
+  F:=TClockSettingsForm.CreateSettings(nil,LoadConfig);F.OnCancel:=@Driver.Cancel;Gather;
+  F.Position:=poDesigned;F.ShowInTaskbar:=stNever;F.SetBounds(10000,10000,F.Width,F.Height);Handles(F);
+  SetWindowLongPtr(F.Handle,GWL_EXSTYLE,GetWindowLongPtr(F.Handle,GWL_EXSTYLE)or WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW);
+  F.Scaled:=False;F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,96,1,1);PPI:=96;
+end;
+procedure CheckClockGrid(const S:string);
+var K,N,RowTop,RowHeight,Height,Index:Integer;Tile:TV16Card;P:TPaintBox;
+begin
+  N:=0;RowTop:=0;RowHeight:=0;
+  for K:=0 to Grid.ControlCount-1 do if Grid.Controls[K]is TV16Card then begin
+    Tile:=TV16Card(Grid.Controls[K]);P:=nil;
+    for Index:=0 to Tile.ControlCount-1 do if Tile.Controls[Index]is TPaintBox then P:=TPaintBox(Tile.Controls[Index]);
+    Check(P<>nil,S+' native tile has actual preview '+IntToStr(N));
+    Height:=103;if P.Height>MulDiv(90,PPI,96)then Height:=145;
+    Check(Abs(Tile.Width-MulDiv(172,PPI,96))<=1,S+' two-column tile width '+IntToStr(N));
+    Check(Abs(Tile.Left-MulDiv((N mod 2)*177,PPI,96))<=1,S+' two-column position '+IntToStr(N));
+    Check(Abs(Tile.Top-MulDiv(RowTop,PPI,96))<=1,S+' CSS grid row position '+IntToStr(N));
+    Check(Abs(P.Width-MulDiv(162,PPI,96))<=1,S+' 162px face width '+IntToStr(N));
+    Check(Abs(P.Height-MulDiv(Height-33,PPI,96))<=1,S+' face height '+IntToStr(N));
+    RowHeight:=Math.Max(RowHeight,Height);Inc(N);if N mod 2=0 then begin Inc(RowTop,RowHeight+5);RowHeight:=0;end;
+  end;
+  Check(N>0,S+' contains clock styles');
+end;
+procedure CheckConfiguration(Model:TClockInstance;const S:string);
+var P:TPaintBox;Appearance,Work,World,Dial:TV16Card;H:Integer;
+begin
+  Clock.SelectInstance(Model);P:=ClockPreview;H:=92;if Model.TemplateIndex>=24 then H:=158;
+  Check(Abs(ConfigGrid.Left-MulDiv(370,PPI,96))<=1,S+' right configuration column');
+  Check(Abs(P.Width-MulDiv(169,PPI,96))<=1,S+' configuration preview width');
+  Check(Abs(P.Height-MulDiv(H,PPI,96))<=1,S+' configuration preview height');
+  Appearance:=Card('桌面与外观');Work:=Card('工作与收入');World:=Card('城市设置');Dial:=Card('表盘设置');
+  Check(Appearance.Visible,S+' appearance card visible');
+  Check(Abs(Appearance.Top-MulDiv(H+48,PPI,96))<=1,S+' appearance follows preview with CSS gap');
+  if Model.TemplateIndex=12 then Check(Work.Visible and(Abs(Work.Top-MulDiv(594,PPI,96))<=1),S+' work card follows appearance and actions');
+  if Model.TemplateIndex=20 then Check(World.Visible and(Abs(World.Top-MulDiv(714,PPI,96))<=1),S+' city card follows time format');
+  if Model.TemplateIndex=24 then Check(Dial.Visible and(Abs(Dial.Top-MulDiv(748,PPI,96))<=1),S+' dial card follows time zone');
+end;
+function CursorInkWidth:Integer;
+var P:TPaintBox;XX,YY,L,R,LeftBand,RightBand:Integer;BG:TColor;
+begin
+  P:=TPaintBox(Owned(Cursor,TPaintBox));Bitmap.SetSize(P.Width,P.Height);P.Perform(LM_PAINT,Bitmap.Canvas.Handle,0);
+  BG:=Bitmap.Canvas.Pixels[MulDiv(5,PPI,96),MulDiv(50,PPI,96)];L:=P.Width;R:=-1;
+  LeftBand:=P.Width div 2-MulDiv(40,PPI,96);RightBand:=P.Width div 2+MulDiv(40,PPI,96);
+  for YY:=MulDiv(5,PPI,96)to MulDiv(70,PPI,96)do for XX:=LeftBand to RightBand do
+    if Bitmap.Canvas.Pixels[XX,YY]<>BG then begin L:=Math.Min(L,XX);R:=Math.Max(R,XX);end;
+  Result:=R-L+1;
+end;
+procedure SelectCursorRole(Index:Integer);
+var K:Integer;O:TComponent;Tile:TV16Card;
+begin
+  for K:=0 to Cursor.ComponentCount-1 do begin O:=Cursor.Components[K];
+    if(O is TV16Card)and(TV16Card(O).Tag=Index)then begin Tile:=TV16Card(O);
+      if(Tile.Parent<>nil)and(Tile.Parent.ClassType=TPanel)and(Tile.Parent.Parent is TV16Card)then begin
+        if Pos('光标状态',Heading(TV16Card(Tile.Parent.Parent)))=1 then begin Tile.OnClick(Tile);Exit;end;
+      end;
+    end;
+  end;
+  raise Exception.CreateFmt('Visible cursor role card %d not found',[Index]);
+end;
+procedure SessionRegressions;
+var AID,TID:string;Loaded,M:TClockInstance;Start:QWord;
+begin
+  AID:=C.ID;TID:=TimerModel.ID;F.SelectClock(C);NameEdit.Text:='draft survives repeat';Clock.SelectInstance(C);
+  Check(NameEdit.Text='draft survives repeat','clicking selected style again preserves unsaved fields');
+  Clock.SelectInstance(D);Clock.SelectInstance(C);
+  Check(NameEdit.Text='draft survives repeat','switching instances preserves the per-instance draft');
+  Check(C.Name='first','switching instances never modifies the live collection');
+  Services.Clocks.Save;Loaded:=DiskModel(AID);try Check((Loaded<>nil)and(Loaded.Name='first'),'runtime save cannot persist another instance draft');finally Loaded.Free;end;
+  CancelButton.Click;Clock.SelectInstance(C);Check(NameEdit.Text='first','cancel restores saved fields rather than the switch draft');
+  F.SelectClock(TimerModel);DeleteButton.Click;Check(Live(TID)=TimerModel,'deleting a draft never removes the live timer');CancelButton.Click;
+  M:=Live(TID);Check((M<>nil)and(M.Elapsed=93000),'cancel deleted paused stopwatch preserves its 93000ms elapsed');
+  Clock.SelectInstance(C);NameEdit.Text:='must not follow timer action';Clock.SelectInstance(TimerModel);
+  TimerModel.AccumulatedMS:=125000;
+  TimerButton:=TButton(Owned(Clock,TButton,'开始'));Check(TimerButton<>nil,'timer has a real start action');TimerButton.Click;
+  Check(TimerModel.Running,'start action controls the actual timer');
+  Check(TimerModel.Elapsed>=125000,'timer action preserves elapsed time changed externally after the draft opened');
+  Loaded:=DiskModel(AID);try Check((Loaded<>nil)and(Loaded.Name='first'),'starting timer does not commit unrelated draft fields');finally Loaded.Free;end;
+  CancelButton.Click;Check(TimerModel.Running,'cancel configuration preserves explicitly started timer');TimerModel.ToggleTimer;
+  TimerModel.AccumulatedMS:=93000;Services.Clocks.Save;
+  Clock.SelectInstance(C);NameEdit.Text:='must not follow adjust';AdjustButton.Click;
+  Check(C.Name='first','adjust action does not copy configuration draft to live model');
+  Services.Clocks.Save;Loaded:=DiskModel(AID);try Check((Loaded<>nil)and(Loaded.Name='first'),'position save cannot persist a configuration draft');finally Loaded.Free;end;
+  CancelButton.Click;Clock.SelectInstance(C);Check(NameEdit.Text='first','adjusting position does not reset the cancellation baseline');C.Enabled:=False;Services.Clocks.Refresh;
+  Clock.SelectInstance(TimerModel);NameEdit.Text:='timer appearance saved';TimerModel.ToggleTimer;Start:=TimerModel.StartedAt;
+  SaveButton.Click;M:=Live(TID);Check(M.Running and(M.StartedAt=Start),'saving appearance preserves desktop timer runtime updates');M.ToggleTimer;
+  Clock.SelectInstance(C);C.X:=20037;C.Y:=20061;NameEdit.Text:='saved with moved position';SaveButton.Click;
+  Check((C.X=20037)and(C.Y=20061),'saving appearance preserves independently moved live position');
+  Clock.SelectInstance(C);NameEdit.Text:='unsaved close draft';Clock.SelectInstance(D);F.Close;
+  Loaded:=DiskModel(AID);try Check((Loaded<>nil)and(Loaded.Name='saved with moved position'),'window Close discards pending configuration');finally Loaded.Free;end;
+  F.Free;F:=nil;OpenForm;F.SelectClock(C);Check(NameEdit.Text='saved with moved position','reopening after Close loads the committed value');
+  NameEdit.Text:='explicit save';SaveButton.Click;SaveButton.Click;Check(C.Name='explicit save','repeated save applies the requested committed state');
+  Before:=StateText('widgets');F.Close;Check(StateText('widgets')=Before,'closing after save does not change saved configuration');
+  F.SelectClock(C);OldCount:=Services.Clocks.Collection.Count;CopyButton.Click;DuplicateModel:=SelectedModel;DuplicateID:=DuplicateModel.ID;
+  Check((Instances.Items.Count=OldCount+1)and(DuplicateModel.TemplateIndex=C.TemplateIndex)and(DuplicateID<>C.ID),'duplicate creates an independent working instance');
+  Check(Services.Clocks.Collection.Count=OldCount,'duplicate remains a draft until save');DeleteButton.Click;SaveButton.Click;
+  Check((Services.Clocks.Collection.Count=OldCount)and(Live(DuplicateID)=nil),'deleting duplicate then saving preserves originals');
+  CopyButton.Click;DuplicateModel:=SelectedModel;DuplicateID:=DuplicateModel.ID;DuplicateModel.Enabled:=False;
+  SaveButton.Click;Check((Live(DuplicateID)<>nil)and(Services.Clocks.Collection.Count=OldCount+1),'explicit save persists a same-style second instance');
+  Clock.SelectInstance(Live(DuplicateID));DeleteButton.Click;CancelButton.Click;
+  Check(Live(DuplicateID)<>nil,'cancel deletion preserves an already saved independent instance');
+end;
+procedure CursorSameThemeRegression;
+var K,SavedX,SavedY,ExpectedX,ExpectedY:Integer;Tile:TControl;
+begin
+  SelectCursorRole(0);Services.Cursors.GetHotspot(0,SavedX,SavedY);
+  try
+    ExpectedX:=(SavedX+5)mod 40;ExpectedY:=(SavedY+7)mod 40;HotX.Value:=ExpectedX;HotY.Value:=ExpectedY;
+    for K:=0 to CursorGrid.ControlCount-1 do begin Tile:=CursorGrid.Controls[K];
+      if(Tile is TV16Card)and(Tile.Tag=Services.Cursors.Selected)then begin TV16Card(Tile).OnClick(Tile);Break;end;
+    end;
+    Services.Cursors.GetHotspot(0,X,Y);
+    Check((X=ExpectedX)and(Y=ExpectedY),'clicking selected cursor theme again preserves custom hotspots');
+  finally HotX.Value:=SavedX;HotY.Value:=SavedY;end;
+end;
+function SystemCursorSignature:QWord;
+var K,I:Integer;Info:TIconInfo;BI:TBitmapInfo;B:Windows.BITMAP;DC:HDC;Data:array of Byte;H:HCURSOR;
+  procedure Mix(Value:Byte);
+  begin Result:=(Result xor Value)*QWord(1099511628211);end;
+  procedure Pixels(Handle:HBITMAP);
+  var N,J:Integer;
+  begin
+    if Handle=0 then begin Mix(0);Exit;end;
+    FillChar(B,SizeOf(B),0);if GetObject(Handle,SizeOf(B),@B)=0 then RaiseLastOSError;
+    N:=B.bmWidth*Abs(B.bmHeight)*4;SetLength(Data,N);if N=0 then Exit;FillChar(Data[0],N,0);
+    FillChar(BI,SizeOf(BI),0);BI.bmiHeader.biSize:=SizeOf(BI.bmiHeader);BI.bmiHeader.biWidth:=B.bmWidth;
+    BI.bmiHeader.biHeight:=-Abs(B.bmHeight);BI.bmiHeader.biPlanes:=1;BI.bmiHeader.biBitCount:=32;
+    if GetDIBits(DC,Handle,0,Abs(B.bmHeight),@Data[0],BI,DIB_RGB_COLORS)=0 then RaiseLastOSError;
+    for J:=0 to N-1 do Mix(Data[J]);
+  end;
+begin
+  Result:=QWord(14695981039346656037);DC:=CreateCompatibleDC(0);
+  try for K:=0 to 16 do begin
+    H:=LoadCursorW(0,MAKEINTRESOURCEW(SystemCursorIDs[K]));if not GetIconInfo(H,Info)then RaiseLastOSError;
+    try for I:=0 to 3 do begin Mix((Info.xHotspot shr(I*8))and $ff);Mix((Info.yHotspot shr(I*8))and $ff);end;
+      Pixels(Info.hbmColor);Pixels(Info.hbmMask);
+    finally if Info.hbmColor<>0 then DeleteObject(Info.hbmColor);if Info.hbmMask<>0 then DeleteObject(Info.hbmMask);end;
+  end;finally DeleteDC(DC);end;
+end;
+procedure GlobalCursorRegression;
+var Original,Applied:QWord;
+begin
+  Original:=SystemCursorSignature;
+  try
+    Services.Cursors.Animated:=False;Services.Cursors.Apply;
+    Applied:=SystemCursorSignature;Check(Services.Cursors.Enabled,'controlled global cursor test starts with a truly enabled scheme');
+    F.Free;F:=nil;OpenForm;F.SelectToolPage(6);TButton(Owned(Cursor,TButton,'恢复默认')).Click;
+    Check(Services.Cursors.Enabled,'restore-default remains a draft until explicit save');
+    Check(SystemCursorSignature=Applied,'restore-default does not immediately replace any of the 17 system cursor images');
+    CancelButton.Click;
+    Check(Services.Cursors.Enabled,'cancel restoration keeps the enabled scheme enabled');
+    Check(SystemCursorSignature=Applied,'cancel restoration preserves all 17 actual cursor images and hotspots');
+  finally Services.Cursors.Restore;end;
+  Check(SystemCursorSignature=Original,'finally restores all 17 original system cursor images and hotspots');
 end;
 
 begin
   Application.Initialize;OldBase:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');
-  Base:=ExpandFileName('lib\tests\v16-settings-'+IntToStr(GetCurrentProcessId));ForceDirectories(Base);SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));
+  Base:=ExpandFileName('lib\tests\v16-settings-parity-'+IntToStr(GetCurrentProcessId));ForceDirectories(Base);SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));
   Driver:=TDriver.Create;Bitmap:=TBitmap.Create;F:=nil;
   try
     try
-      C:=Services.Clocks.Collection.Add(12);C.Name:='first';C.Enabled:=False;
-      D:=Services.Clocks.Collection.Add(20);D.Name:='second';D.Enabled:=False;
-      F:=TClockSettingsForm.CreateSettings(nil,LoadConfig);F.OnCancel:=@Driver.Cancel;
-      Nav:=TListBox(Owned(F,TListBox));Pages:=TPageControl(Owned(F,TPageControl));Clock:=TClockPage(Owned(F,TClockPage));Cursor:=TCursorPage(Owned(F,TCursorPage));
-      SaveButton:=TButton(Owned(F,TButton,'保存'));CancelButton:=TButton(Owned(F,TButton,'取消'));
+      Check(not IsPortableMode,'test configuration is isolated from portable user data');
+      C:=Services.Clocks.Collection.Add(12);C.Name:='first';C.Enabled:=False;C.X:=20000;C.Y:=20000;
+      D:=Services.Clocks.Collection.Add(20);D.Name:='second';D.Enabled:=False;D.X:=20000;D.Y:=20000;
+      TimerModel:=Services.Clocks.Collection.Add(14);TimerModel.Name:='paused timer';TimerModel.Enabled:=False;TimerModel.AccumulatedMS:=93000;TimerModel.X:=20000;TimerModel.Y:=20000;
+      Services.Clocks.Save;OpenForm;
       Check((Nav<>nil)and(Nav.Items.Count=10)and(Pages.PageCount=9),'ten navigation destinations share nine native panes');
-      Check((F.ClientWidth*96 div F.PixelsPerInch=720)and(F.ClientHeight*96 div F.PixelsPerInch=540),'720x540 logical native window');
+      Check((F.ClientWidth=720)and(F.ClientHeight=540),'720x540 logical native window');
+      Check(Assigned(ClockTabs)and Assigned(Instances)and Assigned(Grid)and Assigned(ConfigGrid)and Assigned(NameEdit),'real clock editor, segmented filter and per-instance controls exist');
       for I:=0 to 9 do begin F.SelectToolPage(I);Check((Nav.ItemIndex=I)and((I<2)or(Pages.ActivePageIndex=I-1)),'navigation '+IntToStr(I));end;
-      F.SelectClock(C);
-      Filter:=nil;Instances:=nil;Grid:=nil;ConfigGrid:=nil;NameEdit:=nil;
-      for I:=0 to Clock.ComponentCount-1 do begin
-        if Clock.Components[I]is TComboBox then with TComboBox(Clock.Components[I])do begin if(Items.Count=7)and(Items[0]='已启用')then Filter:=TComboBox(Clock.Components[I]);if(Items.Count>0)and(Items.Objects[0]<>nil)then Instances:=TComboBox(Clock.Components[I]);end;
-        if Clock.Components[I]is TScrollBox then begin if TScrollBox(Clock.Components[I]).Left=0 then Grid:=TScrollBox(Clock.Components[I])else ConfigGrid:=TScrollBox(Clock.Components[I]);end;
-        if(Clock.Components[I]is TEdit)and(TEdit(Clock.Components[I]).TextHint='实例名称')then NameEdit:=TEdit(Clock.Components[I]);
-      end;
-      Check(Assigned(Filter)and Assigned(Instances)and Assigned(Grid)and Assigned(ConfigGrid)and Assigned(NameEdit),'clock editor and native instance/filter controls available');
-      F.Position:=poDesigned;F.ShowInTaskbar:=stNever;Handles(F);F.SetBounds(10000,10000,F.Width,F.Height);SetWindowLongPtr(F.Handle,GWL_EXSTYLE,GetWindowLongPtr(F.Handle,GWL_EXSTYLE)or WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW);F.Scaled:=False;
       for J:=0 to 2 do begin
         PPI:=96+J*48;F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,PPI,1,1);
         Check((Abs(F.ClientWidth-MulDiv(720,PPI,96))<=1)and(Abs(F.ClientHeight-MulDiv(540,PPI,96))<=1),'window scales to '+IntToStr(PPI));
-        ClockFilter(4);CheckGridDPI('DPI '+IntToStr(PPI));Clock.SelectInstance(C);CheckConfigDPI;
-        Clock.SelectInstance(D);CheckConfigDPI;ClockFilter(3);CheckGridDPI('dynamic filter '+IntToStr(PPI));
+        F.SelectClock(C);ClockTabs.ItemIndex:=4;CheckClockGrid('work filter '+IntToStr(PPI));CheckConfiguration(C,'work '+IntToStr(PPI));
+        ClockTabs.ItemIndex:=2;CheckClockGrid('round filter '+IntToStr(PPI));Draft:=TClockInstance.Create(24);
+        try CheckConfiguration(Draft,'round '+IntToStr(PPI));finally Clock.SelectInstance(C);Draft.Free;end;
+        ClockTabs.ItemIndex:=1;CheckClockGrid('mixed filter '+IntToStr(PPI));CheckConfiguration(D,'world '+IntToStr(PPI));
         Check(SaveButton.Top+SaveButton.Height<=F.ClientHeight,'save button remains inside window at '+IntToStr(PPI));
       end;
-      F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,96,1,1);PPI:=96;Clock.SelectInstance(C);
-      Before:=C.JSON.AsJSON;OldName:=C.Name;NameEdit.Text:='uncommitted edit';PreviewWithoutCommit;
-      After:=C.JSON.AsJSON;Check(Before=After,'live preview does not mutate actual clock model');
-      Clock.SelectInstance(D);Clock.SelectInstance(C);Check(C.Name=OldName,'switching instance does not implicitly save edits');
-      NameEdit.Text:='cancelled edit';CancelButton.Click;Check((Driver.Cancelled=1)and(C.Name=OldName),'cancel leaves the collection unchanged');
-      Clock.SelectInstance(C);NameEdit.Text:='saved first';F.SelectClock(C);NameEdit.Text:='saved first';SaveButton.Click;
-      Check(C.Name='saved first','explicit save applies clock fields');NewList:=TClockCollection.Create;try Check((NewList.Count=2)and(NewList.Item(0).Name='saved first'),'saved independent clock configuration survives reload');finally NewList.Free;end;
-      CopyButton:=TButton(Owned(Clock,TButton,'增加同款实例'));DeleteButton:=TButton(Owned(Clock,TButton,'删除当前实例'));OldCount:=Services.Clocks.Collection.Count;CopyButton.Click;CopyModel:=SelectedModel;
-      CopyModel.Enabled:=False;Services.Clocks.Refresh;
-      Check((Services.Clocks.Collection.Count=OldCount+1)and(CopyModel.ID<>C.ID)and(CopyModel.TemplateIndex=C.TemplateIndex),'same-style duplicate has an independent identifier');
-      DeleteButton.Click;Check(Services.Clocks.Collection.Count=OldCount,'delete removes only the selected duplicate');Check(C.Name='saved first','deleting duplicate preserves original');
-      F.SelectToolPage(6);Roles:=nil;CursorFilter:=nil;HotX:=nil;HotY:=nil;CursorGrid:=nil;
-      for I:=0 to Cursor.ComponentCount-1 do begin
-        if Cursor.Components[I]is TComboBox then begin if TComboBox(Cursor.Components[I]).Items.Count=17 then Roles:=TComboBox(Cursor.Components[I]);if TComboBox(Cursor.Components[I]).Items.Count=4 then CursorFilter:=TComboBox(Cursor.Components[I]);end;
-        if(Cursor.Components[I]is TSpinEdit)and(TSpinEdit(Cursor.Components[I]).MaxValue=39)then if HotX=nil then HotX:=TSpinEdit(Cursor.Components[I])else HotY:=TSpinEdit(Cursor.Components[I]);
-        if(Cursor.Components[I]is TScrollBox)and(TScrollBox(Cursor.Components[I]).Left=0)then CursorGrid:=TScrollBox(Cursor.Components[I]);
-      end;
-      Check(Assigned(Roles)and Assigned(HotX)and Assigned(HotY),'all 17 cursor roles have editable hotspot controls');
+      F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,96,1,1);PPI:=96;F.SelectClock(C);
+      Before:=StateText('widgets');NameEdit.Text:='preview only';ClockPreview.OnPaint(ClockPreview);
+      Check((C.Name='first')and(StateText('widgets')=Before),'painting preview changes neither live model nor disk');CancelButton.Click;
+      SessionRegressions;
+      F.SelectToolPage(6);Check(Assigned(Roles)and Assigned(HotX)and Assigned(HotY),'all 17 cursor states retain real editable hotspot controls');
       Check((Services.Cursors.Count=25)and(Services.Cursors.Theme(0).Name='爱坤'),'25 cursor themes place Aikun first');
-      Roles.ItemIndex:=0;Roles.OnChange(Roles);OldX:=CursorInkWidth;Check(OldX>40,'cursor picture has visible ink in native offscreen paint');
+      SelectCursorRole(0);OldInk:=CursorInkWidth;Check(OldInk>15,'cursor picture has visible pixels in native offscreen paint');
       for J:=1 to 2 do begin
         PPI:=96+J*48;F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,PPI,1,1);X:=CursorInkWidth;
-        Check(Abs(X*96-OldX*PPI)<=5*PPI,'cursor preview picture scales proportionally at '+IntToStr(PPI));
-        CursorFilter.ItemIndex:=1;CursorFilter.OnChange(CursorFilter);
-        for I:=0 to CursorGrid.ControlCount-1 do if CursorGrid.Controls[I]is TPanel then begin
-          Check(Abs(CursorGrid.Controls[I].Width-MulDiv(102,PPI,96))<=1,'rebuilt cursor tile width at '+IntToStr(PPI));Break;
-        end;
+        Check(Abs(X*96-OldInk*PPI)<=4*PPI,Format('actual cursor image scales proportionally at %d (96px ink=%d, actual=%d)',[PPI,OldInk,X]));
+        CursorTabs.ItemIndex:=1;CursorTabs.ItemIndex:=0;
+        Check((CursorGrid.ControlCount>0)and(Abs(CursorGrid.Controls[0].Width-MulDiv(111,PPI,96))<=1),'rebuilt cursor tile follows 111px reference width at '+IntToStr(PPI));
       end;
       F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,96,1,1);PPI:=96;
-      for I:=0 to 16 do begin Roles.ItemIndex:=I;Roles.OnChange(Roles);Services.Cursors.GetHotspot(I,X,Y);Check((HotX.Value=X)and(HotY.Value=Y),'cursor role '+IntToStr(I)+' loads its hotspot');OldX:=X;OldY:=Y;HotX.Value:=(X+1)mod 40;HotY.Value:=(Y+2)mod 40;Services.Cursors.GetHotspot(I,X,Y);Check((X=HotX.Value)and(Y=HotY.Value),'cursor role '+IntToStr(I)+' updates only its hotspot');HotX.Value:=OldX;HotY.Value:=OldY;end;
-      Check(not Services.Cursors.Enabled,'cursor UI testing never applies a global system scheme');
-      F.SelectToolPage(7);AdjustButton:=TButton(Owned(Clock,TButton,'调整位置'));
-      for I:=14 to 19 do begin
-        Temporary:=TClockInstance.Create(I);
-        try Clock.SelectInstance(Temporary);Check(AdjustButton.Visible,'timer style '+IntToStr(I)+' retains an adjust-position entry');
-          Check(AdjustButton.Top>MulDiv(164,F.PixelsPerInch,96),'timer adjustment does not cover start and reset controls');
-        finally Clock.SelectInstance(C);Temporary.Free;end;
+      CursorSameThemeRegression;
+      for I:=0 to 16 do begin SelectCursorRole(I);Services.Cursors.GetHotspot(I,X,Y);
+        Check((HotX.Value=X)and(HotY.Value=Y),'cursor role '+IntToStr(I)+' loads its hotspot');OldX:=X;OldY:=Y;
+        HotX.Value:=(X+1)mod 40;HotY.Value:=(Y+2)mod 40;Services.Cursors.GetHotspot(I,X,Y);
+        Check((X=HotX.Value)and(Y=HotY.Value),'cursor role '+IntToStr(I)+' edits the selected hotspot');HotX.Value:=OldX;HotY.Value:=OldY;
       end;
-      WriteLn('PASS ',Checks,' V16 settings checks');
-    except on E:Exception do begin WriteLn('FAIL ',E.ClassName,': ',E.Message);Halt(1);end;end;
+      Before:=StateText('cursor');TButton(Owned(Cursor,TButton,'恢复默认')).Click;
+      Check(not Services.Cursors.Enabled,'restore-default draft does not apply a system cursor scheme');CancelButton.Click;
+      Check(StateText('cursor')=Before,'cancel cursor restoration does not write the system-scheme configuration');
+      Check(not Services.Cursors.Enabled,'ordinary UI regression never applies global cursors');
+      F.SelectToolPage(7);for I:=14 to 19 do begin Draft:=TClockInstance.Create(I);
+        try Clock.SelectInstance(Draft);Check(AdjustButton.Visible,'timer '+IntToStr(I)+' keeps an adjust-position action');
+          Check(AdjustButton.Top>MulDiv(171,PPI,96),'timer adjustment cannot cover actual start/reset controls');
+        finally Clock.SelectInstance(C);Draft.Free;end;
+      end;
+      if FindCmdLineSwitch('global-cursor')or(ParamStr(1)='--global-cursor')then GlobalCursorRegression;
+      WriteLn('PASS ',Checks,' V16 settings, reference DPI and session checks');
+    except on E:Exception do begin WriteLn('FAIL ',E.ClassName,': ',E.Message);DumpExceptionBackTrace(Output);ExitCode:=1;end;end;
   finally F.Free;Bitmap.Free;Driver.Free;StopServices;SetEnvironmentVariable('LOCALAPPDATA',PChar(OldBase));end;
 end.

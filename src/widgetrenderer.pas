@@ -1,465 +1,900 @@
 
 Unit WidgetRenderer;
+
 {$mode objfpc}{$H+}{$codepage utf8}
 
 Interface
 
-Uses Classes,SysUtils,Math,Types,Graphics,DateUtils,WidgetModel,WorkClock;
-Procedure RenderWidget(C:TCanvas;Const R:TRect;M:TClockInstance;Const T:TClockTemplate;UTC:TDateTime;Transparent:Boolean=False;Coverage:Boolean=False);
+Uses Classes,SysUtils,Math,Types,Windows,Graphics,DateUtils,WidgetModel,WorkClock;
+
+Type TWidgetRenderContext = (wcLibrary,wcConfiguration,wcDesktop);
+
+Procedure RenderWidget(C:TCanvas;Const R:TRect;M:TClockInstance;Const T:TClockTemplate;
+                       UTC:TDateTime;Transparent:Boolean=False;Coverage:Boolean=False;
+                       Context:TWidgetRenderContext=wcLibrary;DPI:Integer=96);
 Procedure WidgetDimensions(TemplateIndex:Integer;out W,H:Integer);
+Function ClockCitySlots(TemplateIndex:Integer): Integer;
 
 Implementation
+
+Uses FPImage,ClockFaceAssets,ClockZoneTime;
+
+Const
+  Supersample = 4;
+  FaceBG: array[0..11] Of DWORD = ($15212b,$fdfdfb,$f7f1e5,$f8f5ed,$e9d9b6,$ffffff,$17191c,$ffffff,$18252b,$000000,$122d50,$e8eff7);
+  FaceFG: array[0..11] Of DWORD = ($d7e2e8,$26374b,$493b30,$342c25,$493725,$18202a,$e4c47e,$27364a,$d7f8df,$52677d,$d8eaff,$24354b);
+  FaceTick: array[0..11] Of DWORD = ($667783,$a0aab5,$b8a58a,$b0a18d,$a18a60,$56616b,$8d7448,$c0c9d3,$55746a,$9aaabd,$52769d,$8199b4);
+  FaceSec: array[0..11] Of DWORD = ($83c6b4,$3975e9,$a64b3c,$a47c40,$a64b3c,$d83b36,$e4c47e,$3975e9,$8cf0b2,$3975e9,$6ed5ff,$e16d57);
+  Roman: array[0..11] Of string = ('XII','I','II','III','IV','V','VI','VII','VIII','IX','X','XI');
+  Chinese: array[0..11] Of string = ('十二','一','二','三','四','五','六','七','八','九','十','十一');
+  Week: array[1..7] Of string = ('一','二','三','四','五','六','日');
+
+Type
+  TPixel = packed Record
+    B,G,R,A: Byte;
+  End;
+  TPixels = array[0..$7FFFFFF] Of TPixel;
+  PPixels = ^TPixels;
+  TGlowMask = Class
+    Key: string;
+    Width,Height: Integer;
+    Alpha: array Of Integer;
+  End;
+  TClockPainter = Class
+    Private
+      FDC: HDC;
+      FBitmap,FOldBitmap: HBITMAP;
+      FPixels: PPixels;
+      FCanvas: TCanvas;
+      FW,FH,FY,FFaceH,FDensity: Double;
+      FPhysicalW,FPhysicalH: Integer;
+      FModel: TClockInstance;
+      FContext: TWidgetRenderContext;
+      FTransparent,FCoverage: Boolean;
+      FInk,FBack,FAccent: TColor;
+      FFont: string;
+      FDate,FUTC: TDateTime;
+      Function Px(V:Double): Integer;
+      Function Ink(Color:TColor): TColor;
+      Procedure RectFill(X,Y,W,H:Double;Color:TColor;Radius:Double=0);
+      Procedure Circle(X,Y,Radius:Double;Color:TColor;Fill:Boolean=True;StrokeWidth:Double=0;StrokeColor:TColor=clBlack);
+      Procedure Stroke(X1,Y1,X2,Y2:Double;Color:TColor;Width:Double;RoundCap:Boolean=False);
+      Procedure Font(Size:Double;Weight:Integer;Const Name:String);
+      Function TextWidth(Const S:String;Size:Double;Weight:Integer=700;Const Name:String='';Tracking:Double=0): Double;
+      Procedure Text(Const S:String;X,Y,Size:Double;Color:TColor;Weight:Integer=700;Const Name:String='';Tracking:Double=0);
+      Function DigitsSize: Double;
+      Function LineHeight(Size:Double;Weight:Integer=700;Const Family:String=''): Double;
+      Procedure Stack(Const Main,Above,Below:String;MainColor:TColor;MainSize:Double=0;Weight:Integer=700;Const Family:String='');
+      Procedure Ring(Progress:Double;Const Value:String;Below:String='');
+      Procedure Dial(CX,CY,Size,Hour,Minute,Second:Double;ShowSeconds:Boolean);
+      Procedure RoundFace(Kind:Integer);
+      Procedure Flip(Const Value:String);
+      Procedure Worlds;
+      Procedure GlowDigits(Const Value:String);
+      Procedure Hourglass(X,Y:Double);
+      Function ClockText(AtTime:TDateTime;Seconds:Boolean): string;
+    Public
+      constructor Create(Const R:TRect;M:TClockInstance;UTC:TDateTime;Transparent,Coverage:Boolean;Context:TWidgetRenderContext;DPI:Integer);
+      destructor Destroy;
+      override;
+      Procedure Paint;
+      Procedure CopyTo(C:TCanvas;Const R:TRect);
+  End;
+
+Var LastGlow: TGlowMask;
+
+Function CSS(V:DWORD): TColor;
+Begin
+  Result := ((V And $ff)shl 16)Or(V And $ff00)Or((V shr 16)And $ff);
+End;
+
 Procedure WidgetDimensions(TemplateIndex:Integer;out W,H:Integer);
 Begin
-  If (TemplateIndex=1)Or(TemplateIndex>=24)Or(TemplateIndex=15)Then
+  W := 125;
+  If TemplateIndex>=24 Then H := 112
+  Else H := 70;
+End;
+
+Function ClockCitySlots(TemplateIndex:Integer): Integer;
+Begin
+  Case TemplateIndex Of
+    20,23: Result := 2;
+    21: Result := 3;
+    22: Result := 4;
+    Else Result := 0;
+  End;
+End;
+
+Function TClockPainter.Px(V:Double): Integer;
+Begin
+  Result := Round(V*FDensity*Supersample);
+End;
+
+Function TClockPainter.Ink(Color:TColor): TColor;
+Begin
+  If FCoverage Then Result := clWhite
+  Else Result := Color;
+End;
+
+constructor TClockPainter.Create(Const R:TRect;M:TClockInstance;UTC:TDateTime;Transparent,Coverage:Boolean;Context:TWidgetRenderContext;DPI:Integer);
+
+Var BI: TBitmapInfo;
+  Outside: TColor;
+Begin
+  inherited Create;
+  FModel := M;
+  FContext := Context;
+  FTransparent := Transparent;
+  FCoverage := Coverage;
+  FPhysicalW := R.Right-R.Left;
+  FPhysicalH := R.Bottom-R.Top;
+  If Context=wcDesktop Then FDensity := FPhysicalW/125
+  Else FDensity := Math.Max(1,DPI)/96;
+  FW := FPhysicalW/FDensity;
+  FH := FPhysicalH/FDensity;
+  If M.TemplateIndex>=24 Then
     Begin
-      W := 220;
-      H := 220;
+      If Context=wcConfiguration Then FFaceH := 158
+      Else FFaceH := 112;
+    End
+  Else If Context=wcConfiguration Then FFaceH := 92
+  Else FFaceH := 70;
+  FY := Math.Max(0,(FH-FFaceH)/2);
+  FillChar(BI,SizeOf(BI),0);
+  BI.bmiHeader.biSize := SizeOf(BI.bmiHeader);
+  BI.bmiHeader.biWidth := FPhysicalW*Supersample;
+  BI.bmiHeader.biHeight := -FPhysicalH*Supersample;
+  BI.bmiHeader.biPlanes := 1;
+  BI.bmiHeader.biBitCount := 32;
+  BI.bmiHeader.biCompression := BI_RGB;
+  FDC := CreateCompatibleDC(0);
+  FBitmap := CreateDIBSection(FDC,BI,DIB_RGB_COLORS,Pointer(FPixels),0,0);
+  If (FDC=0)Or(FBitmap=0)Then RaiseLastOSError;
+  FOldBitmap := SelectObject(FDC,FBitmap);
+  FCanvas := TCanvas.Create;
+  FCanvas.Handle := FDC;
+  FCanvas.Font.Quality := fqAntialiased;
+  FInk := CSS($24354b);
+  FBack := CSS($edf1f7);
+  FAccent := M.Accent;
+  FFont := 'Segoe UI';
+  If Context=wcDesktop Then FFont := M.Font;
+  Case M.TemplateIndex Of
+    2,3:
+         Begin
+           FBack := CSS($172330);
+           FInk := CSS($8fffc4);
+         End;
+    7:
+       Begin
+         FBack := CSS($172330);
+         FInk := CSS($72e5ff);
+       End;
+  End;
+  If M.TemplateIndex>=24 Then FBack := CSS($e8edf4);
+  If M.Theme=2 Then
+    Begin
+      FBack := CSS($192535);
+      FInk := CSS($e5efff);
+    End;
+  If M.Theme=1 Then
+    Begin
+      FBack := clWhite;
+      FInk := CSS($24354b);
+    End;
+  If M.TemplateIndex>=24 Then FBack := CSS($e8edf4);
+  If Context=wcDesktop Then FInk := clWhite;
+  FUTC := UTC;
+  FDate := ClockLocalTime(M.Zone,UTC);
+  If Transparent Then Outside := clBlack
+  Else Outside := clWhite;
+  FCanvas.Brush.Color := Outside;
+  FCanvas.FillRect(0,0,FPhysicalW*Supersample,FPhysicalH*Supersample);
+  If Not Transparent And(Context=wcConfiguration)Then RectFill(0,0,FW,FH,CSS($e6ebf3),6);
+  If Not Transparent Then RectFill(0,FY,FW,FFaceH,FBack,5);
+  IntersectClipRect(FDC,0,Px(FY),FPhysicalW*Supersample,Math.Min(FPhysicalH*Supersample,Px(FY+FFaceH)));
+End;
+
+destructor TClockPainter.Destroy;
+Begin
+  If FCanvas<>Nil Then
+    Begin
+      FCanvas.Handle := 0;
+      FCanvas.Free;
+    End;
+  If FOldBitmap<>0 Then SelectObject(FDC,FOldBitmap);
+  If FBitmap<>0 Then DeleteObject(FBitmap);
+  If FDC<>0 Then DeleteDC(FDC);
+  inherited;
+End;
+
+Procedure TClockPainter.RectFill(X,Y,W,H:Double;Color:TColor;Radius:Double);
+Begin
+  Radius := Math.Min(Radius,Math.Min(W,H)/2);
+  FCanvas.Pen.Style := psClear;
+  FCanvas.Brush.Style := bsSolid;
+  FCanvas.Brush.Color := Ink(Color);
+  If Radius>0 Then FCanvas.RoundRect(Px(X),Px(Y),Px(X+W),Px(Y+H),Px(Radius*2),Px(Radius*2))
+  Else FCanvas.FillRect(Px(X),Px(Y),Px(X+W),Px(Y+H));
+  FCanvas.Pen.Style := psSolid;
+End;
+
+Procedure TClockPainter.Circle(X,Y,Radius:Double;Color:TColor;Fill:Boolean;StrokeWidth:Double;StrokeColor:TColor);
+Begin
+  FCanvas.Brush.Style := bsClear;
+  If Fill Then
+    Begin
+      FCanvas.Brush.Style := bsSolid;
+      FCanvas.Brush.Color := Ink(Color);
+    End;
+  FCanvas.Pen.Style := psClear;
+  If StrokeWidth>0 Then
+    Begin
+      FCanvas.Pen.Style := psSolid;
+      FCanvas.Pen.Width := Math.Max(1,Px(StrokeWidth));
+      FCanvas.Pen.Color := Ink(StrokeColor);
+    End;
+  FCanvas.Ellipse(Px(X-Radius),Px(Y-Radius),Px(X+Radius),Px(Y+Radius));
+  FCanvas.Brush.Style := bsSolid;
+  FCanvas.Pen.Style := psSolid;
+  FCanvas.Pen.Width := 1;
+End;
+
+Procedure TClockPainter.Stroke(X1,Y1,X2,Y2:Double;Color:TColor;Width:Double;RoundCap:Boolean);
+Begin
+  FCanvas.Pen.Style := psSolid;
+  FCanvas.Pen.Width := Math.Max(1,Px(Width));
+  FCanvas.Pen.Color := Ink(Color);
+  If RoundCap Then FCanvas.Pen.EndCap := pecRound
+  Else FCanvas.Pen.EndCap := pecFlat;
+  FCanvas.Line(Px(X1),Px(Y1),Px(X2),Px(Y2));
+  FCanvas.Pen.Width := 1;
+End;
+
+Procedure TClockPainter.Font(Size:Double;Weight:Integer;Const Name:String);
+
+Var Family: string;
+Begin
+  Family := Name;
+  If Family=''Then Family := FFont;
+  If (Weight=300)And(Family='Segoe UI')Then Family := 'Segoe UI Light';
+  If (Weight=600)And(Family='Segoe UI')Then Family := 'Segoe UI Semibold';
+  FCanvas.Font.Name := Family;
+  FCanvas.Font.Height := -Math.Max(1,Px(Size));
+  FCanvas.Font.Style := [];
+  If Weight>=700 Then FCanvas.Font.Style := [fsBold];
+  FCanvas.Font.Quality := fqAntialiased;
+End;
+
+Function TClockPainter.TextWidth(Const S:String;Size:Double;Weight:Integer;Const Name:String;Tracking:Double): Double;
+
+Var Family: string;
+  U: UnicodeString;
+  I: Integer;
+Begin
+  Family := Name;
+  If Family=''Then Family:=FFont;
+  U := UTF8Decode(S);
+  // DirectWrite's CJK fallback in the HTML is YaHei. GDI's implicit font
+  // linking otherwise selects a visibly different serif face on some PCs.
+  If Family='Segoe UI'Then For I:=1 To Length(U) Do
+                                            If Ord(U[I])>$2e7f Then
+                                              Begin
+                                                Family := 'Microsoft YaHei UI';
+                                                Break;
+                                              End;
+  Font(Size,Weight,Family);
+  Result := FCanvas.TextWidth(S)/(FDensity*Supersample)+Math.Max(0,Length(U)-1)*Tracking;
+End;
+
+Procedure TClockPainter.Text(Const S:String;X,Y,Size:Double;Color:TColor;Weight:Integer;Const Name:String;Tracking:Double);
+
+Var W,Left: Double;
+  U: UnicodeString;
+  I: Integer;
+  Glyph: string;
+Begin
+  If S=''Then Exit;
+  W := TextWidth(S,Size,Weight,Name,Tracking);
+  Left := X-W/2;
+  FCanvas.Brush.Style := bsClear;
+  FCanvas.Font.Color := Ink(Color);
+  If Tracking=0 Then FCanvas.TextOut(Px(Left),Px(Y),S)
+  Else
+    Begin
+      U := UTF8Decode(S);
+      For I:=1 To Length(U) Do
+        Begin
+          Glyph := UTF8Encode(Copy(U,I,1));
+          FCanvas.TextOut(Px(Left),Px(Y),Glyph);
+          Left := Left+FCanvas.TextWidth(Glyph)/(FDensity*Supersample)+Tracking;
+        End;
+    End;
+  FCanvas.Brush.Style := bsSolid;
+End;
+
+Function TClockPainter.DigitsSize: Double;
+Begin
+  If FContext=wcConfiguration Then Result := 24
+  Else Result := 19;
+End;
+
+Function TClockPainter.LineHeight(Size:Double;Weight:Integer;Const Family:String): Double;
+Begin
+  Font(Size,Weight,Family);
+  Result := Ceil(FCanvas.TextHeight('Mg')/(FDensity*Supersample));
+End;
+
+Function TClockPainter.ClockText(AtTime:TDateTime;Seconds:Boolean): string;
+
+Var FormatText: string;
+  H: Integer;
+Begin
+  If FModel.Format24 Then
+    Begin
+      FormatText := 'hh:nn';
+      If Seconds Then FormatText := FormatText+':ss';
+      Result := FormatDateTime(FormatText,AtTime);
     End
   Else
     Begin
-      W := 300;
-      H := 180;
-      If TemplateIndex In[8,11,14,16,17]Then H := 130;
-      If TemplateIndex In[21,22]Then H := 210;
+      H := HourOf(AtTime)Mod 12;
+      If H=0 Then H := 12;
+      Result := Format('%.2d:%.2d',[H,MinuteOf(AtTime)]);
+      If Seconds Then Result := Result+Format(':%.2d',[SecondOf(AtTime)]);
+      If HourOf(AtTime)<12 Then Result := Result+' am'
+      Else Result := Result+' pm';
     End;
 End;
-Procedure RenderWidget(C:TCanvas;Const R:TRect;M:TClockInstance;Const T:TClockTemplate;UTC:TDateTime;Transparent:Boolean;Coverage:Boolean);
 
-Const BG: array[0..11] Of TColor = ($2b2115,$fbfdfd,$e5f1f7,$edf5f8,$b6d9e9,$ffffff,$1c1917,$ffffff,$2b2518,$ffffff,$502d12,$f7efe8);
-  FG: array[0..11] Of TColor = ($e8e2d7,$4b3726,$303b49,$252c34,$253749,$2a2018,$7ec4e4,$4a3627,$dff8d7,$7d6752,$ffead8,$4b3524);
-  Roman: array[0..11] Of string = ('XII','I','II','III','IV','V','VI','VII','VIII','IX','X','XI');
-  Chinese: array[0..11] Of string = ('十二','一','二','三','四','五','六','七','八','九','十',
-                                     '十一');
-  Week: array[1..7] Of string = ('一','二','三','四','五','六','日');
+Procedure TClockPainter.Stack(Const Main,Above,Below:String;MainColor:TColor;MainSize:Double;Weight:Integer;Const Family:String);
 
-Var W,H,I,J,K,V,Face,Rad,CX,CY,HH,NN,SS,MS,DayN,First,Days: Integer;
-  Ink,Back,Muted,Accent,Tick: TColor;
-  DT,Z: TDateTime;
-  A,Frac: Double;
-  S,Value,City: string;
-  Info: TShiftInfo;
-  E: QWord;
-  P: array[0..3] Of TPoint;
-Function X(N:Double): Integer;
+Var Height,Y,MainHeight: Double;
 Begin
-  Result := R.Left+Round(N*W/300);
-End;
-Function Y(N:Double): Integer;
-Begin
-  Result := R.Top+Round(N*H/180);
-End;
-Procedure Text(Const S:String;PX,PY,Size:Double;Color:TColor;Center:Boolean=False);
-
-Var TX: Integer;
-Begin
-  C.Font.Name := M.Font;
-  C.Font.Height := -Max(8,Round(Size*Min(W/300,H/180)));
-  C.Font.Color := Color;
-  C.Font.Style := [];
-  C.Brush.Style := bsClear;
-  TX := X(PX);
-  If Center Then TX := TX-C.TextWidth(S)Div 2;
-  C.TextOut(TX,Y(PY),S);
-  C.Brush.Style := bsSolid;
-End;
-Procedure Box(X1,Y1,X2,Y2:Double;Color:TColor;Rounded:Boolean=True);
-Begin
-  C.Pen.Style := psClear;
-  C.Brush.Color := Color;
-  If Rounded Then C.RoundRect(X(X1),Y(Y1),X(X2),Y(Y2),Max(3,W Div 28),Max(3,H Div 18))
-  Else C.FillRect(X(X1),Y(Y1),X(X2),Y(Y2));
-  C.Pen.Style := psSolid;
-End;
-Procedure Line(X1,Y1,X2,Y2:Double;Color:TColor;Size:Integer=1);
-Begin
-  C.Pen.Color := Color;
-  C.Pen.Width := Max(1,Round(Size*W/300));
-  C.Line(X(X1),Y(Y1),X(X2),Y(Y2));
-  C.Pen.Width := 1;
-End;
-Procedure Bar(Progress:Double;PY:Double);
-Begin
-  Box(20,PY,280,PY+5,Muted);
-  Box(20,PY,20+260*EnsureRange(Progress,0.0,1.0),PY+5,Accent);
-End;
-Procedure Dial(DCX,DCY,Radius:Integer;Hour,Minute,Second:Double;Style:Integer);
-
-Var Q,Outer,Inner,NR,XX,YY,HandInk: Integer;
-  Angle: Double;
-  Numeral: string;
-Procedure Hand(Angle,Len:Double;Width:Integer;Color:TColor);
-Begin
-  C.Pen.Color := Color;
-  C.Pen.Width := Max(1,Width);
-  Angle := Angle-Pi/2;
-  C.Line(DCX,DCY,DCX+Round(Cos(Angle)*Len),DCY+Round(Sin(Angle)*Len));
-End;
-Begin
-  C.Brush.Color := Back;
-  if Transparent and(Style=9)then C.Brush.Style:=bsClear;
-  C.Pen.Color := Muted;
-  C.Pen.Width := 1;
-  C.Ellipse(DCX-Radius,DCY-Radius,DCX+Radius,DCY+Radius);
-  C.Brush.Style:=bsSolid;
-  If Style=11 Then
+  If MainSize=0 Then MainSize := DigitsSize;
+  MainHeight := LineHeight(MainSize,Weight,Family);
+  Height := MainHeight;
+  If Above<>''Then Height := Height+14;
+  If Below<>''Then Height := Height+14;
+  Y := FY+(FFaceH-Height)/2;
+  If Above<>''Then
     Begin
-      C.Brush.Color := Accent;
-      C.Pen.Style := psClear;
-      C.Pie(DCX-Radius+2,DCY-Radius+2,DCX+Radius-2,DCY+Radius-2,DCX,DCY-Radius,DCX,DCY+Radius);
-      C.Pen.Style := psSolid;
+      Text(Above,FW/2,Y-2,10,FInk,400);
+      Y := Y+14;
     End;
-  If M.Ticks Then For Q:=0 To 59 Do
-                    Begin
-                      Angle := Q*Pi/30-Pi/2;
-                      Outer := Round(Radius*0.9);
-                      If Q Mod 5=0 Then Inner := Round(Radius*0.79)
-                      Else Inner := Round(Radius*0.85);
-                      C.Pen.Color := Muted;
-                      If Q Mod 5=0 Then C.Pen.Color := Ink;
-                      C.Pen.Width := 1+Ord((Style In[5,8])And(Q Mod 5=0));
-                      C.Line(DCX+Round(Cos(Angle)*Inner),DCY+Round(Sin(Angle)*Inner),DCX+Round(Cos(Angle)*
-                      Outer),DCY+Round(Sin(Angle)*Outer));
-                    End;
-  If (Style In[1,2,3,4,6,8,10])Then For Q:=0 To 11 Do
-                                      Begin
-                                        Angle := Q*Pi/6-Pi/2;
-                                        NR := Round(Radius*0.64);
-                                        Numeral := IntToStr(Q);
-                                        If Q=0 Then Numeral := '12';
-                                        If Style=2 Then Numeral := Chinese[Q];
-                                        If Style=3 Then Numeral := Roman[Q];
-                                        C.Font.Name := M.Font;
-                                        C.Font.Height := -Max(9,Radius Div 7);
-                                        C.Font.Color := Ink;
-                                        C.Brush.Style := bsClear;
-                                        XX := DCX+Round(Cos(Angle)*NR);
-                                        YY := DCY+Round(Sin(Angle)*NR);
-                                        C.TextOut(XX-C.TextWidth(Numeral)div 2,YY-C.TextHeight(Numeral)div 2,
-                                        Numeral);
-                                        C.Brush.Style := bsSolid;
-                                      End;
-  HandInk:=Ink;if Coverage then HandInk:=clWhite else if M.HandColor<>''then if not TryStrToInt(M.HandColor,HandInk)then HandInk:=Ink;
-  Hand((Hour+Minute/60)*Pi/6,Radius*0.46,Max(2,Radius Div 22),HandInk);
-  Hand((Minute+Second/60)*Pi/30,Radius*0.70,Max(1,Radius Div 32),HandInk);
-  If M.Seconds Then Hand(Second*Pi/30,Radius*0.82,Max(1,Radius Div 60),Accent);
-  C.Pen.Style := psClear;
-  C.Brush.Color := Accent;
-  Q := Max(2,Radius Div 30);
-  C.Ellipse(DCX-Q,DCY-Q,DCX+Q,DCY+Q);
-  C.Pen.Style := psSolid;
-  C.Pen.Width := 1;
+  Text(Main,FW/2,Y+1,MainSize,MainColor,Weight,Family,-0.6);
+  Y := Y+MainHeight+3;
+  If Below<>''Then Text(Below,FW/2,Y-2,10,FInk,400);
 End;
-Procedure Ring(Progress:Double;RX,RY,RR:Double);
 
-Var Q,N: Integer;
-  Angle: Double;
+Procedure TClockPainter.Ring(Progress:Double;Const Value:String;Below:String);
+
+Var CX,CY,Y,Angle,Height: Double;
+  Count,I: Integer;
+  Points: array Of TPoint;
 Begin
-  N := Round(120*EnsureRange(Progress,0.0,1.0));
-  For Q:=0 To 119 Do
+  // The prototype's flex column shrinks the 63px ring to 56px in the
+  // 70px pomodoro face; its fixed 53px inner disk does not shrink.
+  Height := 63;
+  If Below<>''Then Height := Math.Min(63,FFaceH-14);
+  Y := FY+(FFaceH-Height-Ord(Below<>'')*14)/2;
+  CX := FW/2;
+  CY := Y+Height/2;
+  FCanvas.Pen.Style := psClear;
+  FCanvas.Brush.Color := Ink(CSS($d8e1ef));
+  FCanvas.Ellipse(Px(CX-31.5),Px(Y),Px(CX+31.5),Px(Y+Height));
+  FCanvas.Pen.Style := psSolid;
+  Progress := EnsureRange(Progress,0.0,1.0);
+  If Progress>0 Then
     Begin
-      Angle := Q*Pi/60-Pi/2;
-      If Q<N Then C.Pen.Color := Accent
-      Else C.Pen.Color := Muted;
-      C.Pen.Width := Max(2,W Div 65);
-      C.Line(X(RX+Cos(Angle)*RR),Y(RY+Sin(Angle)*RR),X(RX+Cos(Angle+0.035)*RR),Y(RY+Sin(Angle+0.035)*RR));
-    End;
-  C.Pen.Width := 1;
-End;
-Procedure LED(Const Digits:String);
-
-Const Seg: array[0..9] Of Byte = ($3f,$06,$5b,$4f,$66,$6d,$7d,$07,$7f,$6f);
-
-Var Q,N,BX,J: Integer;
-Begin
-  For Q:=1 To Length(Digits) Do
-    Begin
-      BX := 15+(Q-1)*34;
-      If Digits[Q]=':'Then
+      Count := Math.Max(2,Ceil(Progress*360));
+      SetLength(Points,Count+2);
+      Points[0] := Types.Point(Px(CX),Px(CY));
+      For I:=0 To Count Do
         Begin
-          Box(BX+8,70,BX+12,74,Accent,False);
-          Box(BX+8,89,BX+12,93,Accent,False);
-          Continue;
+          Angle := I/Count*Progress*2*Pi-Pi/2;
+          Points[I+1] := Types.Point(Px(CX+Cos(Angle)*31.5),Px(CY+Sin(Angle)*Height/2));
         End;
-      N := Ord(Digits[Q])-48;
-      If (N<0)Or(N>9)Then Continue;
-      For J:=0 To 6 Do
-        Begin
-          If (Seg[N]And(1 shl J))<>0 Then Tick := Accent
-          Else Tick := $302b24;
-          Case J Of
-            0: Box(BX+4,53,BX+24,57,Tick,False);
-            1: Box(BX+24,58,BX+28,78,Tick,False);
-            2: Box(BX+24,83,BX+28,104,Tick,False);
-            3: Box(BX+4,104,BX+24,108,Tick,False);
-            4: Box(BX,83,BX+4,104,Tick,False);
-            5: Box(BX,58,BX+4,78,Tick,False);
-            6: Box(BX+4,78,BX+24,82,Tick,False);
-          End;
-        End;
+      FCanvas.Brush.Color := Ink(FAccent);
+      FCanvas.Pen.Style := psClear;
+      FCanvas.Polygon(Points);
+      FCanvas.Pen.Style := psSolid;
     End;
+  Circle(CX,CY,26.5,CSS($edf1f7));
+  Text(Value,CX,CY-7,10,CSS($24354b),600);
+  If Below<>''Then Text(Below,CX,Y+Height+1,10,FInk,400);
+End;
+
+Procedure TClockPainter.Dial(CX,CY,Size,Hour,Minute,Second:Double;ShowSeconds:Boolean);
+
+Var I: Integer;
+  A,Rad: Double;
+  Points: array[0..2] Of TPoint;
+Procedure Hand(Value,Length,Width:Double;Color:TColor);
+Begin
+  A := Value*Pi/180-Pi/2;
+  Stroke(CX,CY,CX+Cos(A)*Length,CY+Sin(A)*Length,Color,Width,True);
 End;
 Begin
-  W := R.Right-R.Left;
-  H := R.Bottom-R.Top;
-  If (W<1)Or(H<1)Then Exit;
-  Ink := $4b3726;
-  Back := clWhite;
-  Muted := $d9dfe7;
-  Accent := M.Accent;
-  Face := M.TemplateIndex-24;
-  If Face>=0 Then
+  Rad := Size/2;
+  If Not FTransparent Then Circle(CX,CY,Rad-2,FBack);
+  For I:=0 To 11 Do
     Begin
-      Ink := FG[Face];
-      Back := BG[Face];
+      A := I*Pi/6-Pi/2;
+      Points[0] := Types.Point(Px(CX),Px(CY));
+      Points[1] := Types.Point(Px(CX+Cos(A)*(Rad-2)),Px(CY+Sin(A)*(Rad-2)));
+      Points[2] := Types.Point(Px(CX+Cos(A+Pi/180)*(Rad-2)),Px(CY+Sin(A+Pi/180)*(Rad-2)));
+      FCanvas.Brush.Color := Ink(CSS($a7b3c3));
+      FCanvas.Pen.Style := psClear;
+      FCanvas.Polygon(Points);
     End;
-  If M.Theme=2 Then
+  Circle(CX,CY,Rad-4.5,clBlack,False,5,CSS($edf1f7));
+  Circle(CX,CY,Rad-1,FBack,False,2,FAccent);
+  Hand(Hour*30+Minute/2,Size*0.25,2,FInk);
+  Hand(Minute*6,Size*0.36,2,FInk);
+  If ShowSeconds Then Hand(Second*6,Size*0.40,1,FAccent);
+  Circle(CX,CY,2,FAccent);
+End;
+
+Procedure TClockPainter.RoundFace(Kind:Integer);
+
+Var BG,FG,Tick,Sec,SecondInk: TColor;
+  Size,Scale,CX,CY,Angle,Outer,Inner,LabelRadius,StrokeWidth,H,M,S: Double;
+  I: Integer;
+  FillFace,Labels: Boolean;
+  Value,Family: string;
+  FontSize: Double;
+Procedure Hand(Value,Length,Width:Double;Color:TColor);
+Begin
+  Angle := Value*Pi/30-Pi/2;
+  Stroke(CX,CY,CX+Cos(Angle)*Length*Scale,CY+Sin(Angle)*Length*Scale,Color,Width*Scale,True);
+End;
+Begin
+  If FContext=wcConfiguration Then Size := 150
+  Else Size := 106;
+  Scale := Size/160;
+  CX := FW/2;
+  CY := FY+FFaceH/2;
+  BG := CSS(FaceBG[Kind]);
+  FG := CSS(FaceFG[Kind]);
+  Tick := CSS(FaceTick[Kind]);
+  Sec := CSS(FaceSec[Kind]);
+  FillFace := Kind<>9;
+  If FModel.Theme=2 Then
     Begin
-      Back := $302317;
-      Ink := $ffefe5;
-      Muted := $685340;
+      BG := CSS($172330);
+      FG := CSS($e5efff);
+      Tick := CSS($8494a8);
+      FillFace := True;
+    End;
+  If FModel.Theme=1 Then
+    Begin
+      BG := clWhite;
+      FG := CSS($24354b);
+      Tick := CSS($a0aab5);
+      FillFace := True;
+    End;
+  If FModel.HandColor<>''Then If Not TryStrToInt(FModel.HandColor,FG)Then FG := CSS(FaceFG[Kind]);
+  StrokeWidth := 0.8;
+  If Kind=6 Then StrokeWidth := 3;
+  Circle(CX,CY,77*Scale,BG,FillFace,StrokeWidth*Scale,Tick);
+  If FModel.Ticks Then For I:=0 To 59 Do
+                         Begin
+                           Angle := I*Pi/30-Pi/2;
+                           Outer := 70;
+                           Inner := 67;
+                           StrokeWidth := 0.55;
+                           BG := Tick;
+                           If I Mod 5=0 Then
+                             Begin
+                               Inner := 62;
+                               StrokeWidth := 1.5;
+                               If Kind=5 Then StrokeWidth := 3;
+                               BG := FG;
+                             End;
+                           Stroke(CX+Cos(Angle)*Outer*Scale,CY+Sin(Angle)*Outer*Scale,CX+Cos(Angle)*Inner*Scale,CY+Sin(Angle)*Inner*Scale,BG,StrokeWidth*Scale);
+                         End;
+  Labels := Kind In[1,2,3,4,6,8,10];
+  If Labels Then For I:=0 To 11 Do
+                   Begin
+                     Value := IntToStr(I);
+                     If I=0 Then Value := '12';
+                     If Kind=2 Then Value := Chinese[I];
+                     If Kind=3 Then Value := Roman[I];
+                     FontSize := 15;
+                     If Kind In[2,3]Then FontSize := 12;
+                     Family := FFont;
+                     If Kind In[3,4]Then Family := 'Georgia';
+                     Angle := I*Pi/6-Pi/2;
+                     LabelRadius := 49*Scale;
+                     Text(Value,CX+Cos(Angle)*LabelRadius,CY+Sin(Angle)*LabelRadius-FontSize*Scale*0.60,FontSize*Scale,FG,400,Family);
+                   End;
+  H := HourOf(FDate)*5+MinuteOf(FDate)/12;
+  M := MinuteOf(FDate)+SecondOf(FDate)/60;
+  S := SecondOf(FDate);
+  StrokeWidth := 3;
+  If Kind=5 Then StrokeWidth := 5;
+  Hand(H,37,StrokeWidth,FG);
+  StrokeWidth := 2;
+  If Kind=5 Then StrokeWidth := 4;
+  Hand(M,57,StrokeWidth,FG);
+  SecondInk := FAccent;
+  If FAccent=CSS($3975e9)Then SecondInk := Sec;
+  If FModel.Seconds Then Hand(S,65,1,SecondInk);
+  Circle(CX,CY,3*Scale,Sec);
+End;
+
+Procedure TClockPainter.Flip(Const Value:String);
+
+Var Parts: TStringList;
+  I: Integer;
+  W,X,Y,Height: Double;
+Begin
+  Parts := TStringList.Create;
+  Try
+    Parts.StrictDelimiter := True;
+    Parts.Delimiter := ':';
+    Parts.DelimitedText := Value;
+    W := 0;
+    For I:=0 To Parts.Count-1 Do
+      W := W+TextWidth(Parts[I],19,700)+8;
+    If Parts.Count>1 Then W := W+(Parts.Count-1)*4;
+    X := (FW-W)/2;
+    Height := LineHeight(19)+12;
+    Y := FY+(FFaceH-Height)/2;
+    For I:=0 To Parts.Count-1 Do
+      Begin
+        W := TextWidth(Parts[I],19,700)+8;
+        RectFill(X,Y,W,Height,CSS($354356),3);
+        Text(Parts[I],X+W/2,Y+7,19,clWhite);
+        X := X+W+4;
+      End;
+  Finally
+    Parts.Free;
+End;
+End;
+
+Procedure TClockPainter.Worlds;
+
+Var Count,I,J,Col,Row,Columns: Integer;
+  Times,Cities: array[0..3] Of string;
+  Widths: array[0..3] Of Double;
+  MaxW,TotalW,X,Y,RowH,Size: Double;
+  DT: TDateTime;
+Begin
+  Count := ClockCitySlots(FModel.TemplateIndex);
+  If Count=0 Then Exit;
+  Size := 14;
+  If FContext=wcConfiguration Then Size := 16;
+  For I:=0 To Count-1 Do
+    Begin
+      DT := ClockLocalTime(FModel.Zones[I],FUTC);
+      Times[I] := ClockText(DT,False);
+      Cities[I] := FModel.Zones[I];
+      For J:=0 To High(ZoneKeys) Do
+        If FModel.Zones[I]=ZoneKeys[J]Then Cities[I] := ZoneNames[J];
+      If FModel.Zones[I]='China Standard Time'Then Cities[I] := '北京';
+      Widths[I] := Math.Max(TextWidth(Times[I],Size,700,'',-0.6),TextWidth(Cities[I],10,400));
+      If FModel.TemplateIndex=23 Then Widths[I] := Math.Max(38,TextWidth(Cities[I],10,400));
+    End;
+  Columns := Count;
+  RowH := 11+3+LineHeight(Size);
+  If FModel.TemplateIndex=23 Then RowH := 11+3+38;
+  If FModel.TemplateIndex=22 Then Columns := 2;
+  MaxW := 0;
+  For I:=0 To Count-1 Do
+    MaxW := Math.Max(MaxW,Widths[I]);
+  TotalW := 0;
+  If FModel.TemplateIndex=22 Then
+    Begin
+      For I:=0 To Columns-1 Do
+        TotalW := TotalW+MaxW;
+      TotalW := TotalW+12;
     End
-  Else If M.Theme=1 Then
-         Begin
-           Back := clWhite;
-           Ink := $4b3524;
-           Muted := $d8c9bd;
-         End;
-  If M.TemplateIndex In[3,7]Then
+  Else
     Begin
-      Back := $201711;
-      Ink := $eef5ff;
-      Muted := $392d20;
+      For I:=0 To Count-1 Do
+        TotalW := TotalW+Widths[I];
+      TotalW := TotalW+(Count-1)*8;
     End;
-  if Transparent and(M.TemplateIndex=33)then begin
-    Back:=clBlack;C.Brush.Style:=bsSolid;C.Brush.Color:=clBlack;C.FillRect(R);
-    if Coverage then begin Ink:=clWhite;Muted:=clWhite;Accent:=clWhite;end;
-  end;
-  C.Brush.Color := Back;
-  C.Pen.Color := Muted;
-  C.Pen.Width := 1;
-  if not(Transparent and(M.TemplateIndex=33))then C.RoundRect(R.Left,R.Top,R.Right-1,R.Bottom-1,Max(6,W Div 25),Max(6,H Div 18));
-  DT := ZoneTime(M.Zone,UTC);
-  HH := HourOf(DT);
-  NN := MinuteOf(DT);
-  SS := SecondOf(DT);
-  MS := MilliSecondOf(DT);
-  S := 'hh:nn';
-  If M.Seconds Then S := S+':ss';
-  If Not M.Format24 Then S := S+' am/pm';
-  Value := FormatDateTime(S,DT);
-  If Face>=0 Then
+  Y := FY+(FFaceH-(RowH*((Count+Columns-1)Div Columns)+Ord(FModel.TemplateIndex=22)*4))/2;
+  X := (FW-TotalW)/2;
+  For I:=0 To Count-1 Do
     Begin
-      Dial(R.Left+W Div 2,R.Top+H Div 2,Min(W,H)div 2-8,HH,NN,SS+MS/1000,Face);
+      Col := I Mod Columns;
+      Row := I Div Columns;
+      If FModel.TemplateIndex=22 Then X := (FW-TotalW)/2+Col*(MaxW+12)+MaxW/2
+      Else X := X+Widths[I]/2;
+      Text(Cities[I],X,Y+Row*(RowH+4)-2,10,FInk,400);
+      If FModel.TemplateIndex=23 Then
+        Begin
+          DT := ClockLocalTime(FModel.Zones[I],FUTC);
+          Dial(X,Y+14+19,38,HourOf(DT),MinuteOf(DT),SecondOf(DT),FModel.Seconds);
+        End
+      Else Text(Times[I],X,Y+Row*(RowH+4)+14,Size,FInk,700,'',-0.6);
+      If FModel.TemplateIndex<>22 Then X := X+Widths[I]/2+8;
+    End;
+End;
+
+Procedure TClockPainter.GlowDigits(Const Value:String);
+
+Var MaskDC: HDC;
+  MaskBitmap,Old: HBITMAP;
+  Mask: TCanvas;
+  BI: TBitmapInfo;
+  Pixels: PPixels;
+  A,B: array Of Integer;
+  W,H,X,Y,I,K,Radius,Left,Right,Sum,N,Alpha,Inv: Integer;
+  GX,GY,Size: Double;
+  Color: TColor;
+  R,G,Blue: Byte;
+  Key,Glyph: string;
+  U: UnicodeString;
+Begin
+  // A separable three-box blur approximates the CSS 8px text-shadow without
+  // extra libraries. The foreground remains normal native text.
+  W := FPhysicalW*Supersample;
+  H := FPhysicalH*Supersample;
+  N := W*H;
+  Key := Value+'|'+FFont+'|'+FloatToStr(FDensity)+'|'+FloatToStr(FFaceH)+'|'+FloatToStr(FY)+'|'+FloatToStr(DigitsSize);
+  If (LastGlow<>Nil)And(LastGlow.Key=Key)And(LastGlow.Width=W)And(LastGlow.Height=H)Then A := LastGlow.Alpha
+  Else
+    Begin
+      FillChar(BI,SizeOf(BI),0);
+      BI.bmiHeader.biSize := SizeOf(BI.bmiHeader);
+      BI.bmiHeader.biWidth := W;
+      BI.bmiHeader.biHeight := -H;
+      BI.bmiHeader.biPlanes := 1;
+      BI.bmiHeader.biBitCount := 32;
+      MaskDC := CreateCompatibleDC(0);
+      MaskBitmap := CreateDIBSection(MaskDC,BI,DIB_RGB_COLORS,Pointer(Pixels),0,0);
+      Old := SelectObject(MaskDC,MaskBitmap);
+      Mask := TCanvas.Create;
+      Try
+        Mask.Handle := MaskDC;
+        Mask.Brush.Color := clBlack;
+        Mask.FillRect(0,0,W,H);
+        Size := DigitsSize;
+        Font(Size,700,FFont);
+        Mask.Font.Assign(FCanvas.Font);
+        Mask.Font.Color := clWhite;
+        Mask.Brush.Style := bsClear;
+        GX := FW/2-TextWidth(Value,Size,700,'',-0.6)/2;
+        GY := FY+(FFaceH-Size*1.2)/2;
+        U := UTF8Decode(Value);
+        For I:=1 To Length(U) Do
+          Begin
+            Glyph := UTF8Encode(Copy(U,I,1));
+            Mask.TextOut(Px(GX),Px(GY),Glyph);
+            GX := GX+Mask.TextWidth(Glyph)/(FDensity*Supersample)-0.6;
+          End;
+        GdiFlush;
+        SetLength(A,N);
+        SetLength(B,N);
+        For I:=0 To N-1 Do
+          A[I] := Pixels^[I].B;
+        Radius := Math.Max(1,Px(3.2));
+        For K:=0 To 2 Do
+          Begin
+            For Y:=0 To H-1 Do
+              Begin
+                Sum := 0;
+                For X:=0 To Math.Min(W-1,Radius) Do
+                  Inc(Sum,A[Y*W+X]);
+                For X:=0 To W-1 Do
+                  Begin
+                    Left := Math.Max(0,X-Radius);
+                    Right := Math.Min(W-1,X+Radius);
+                    B[Y*W+X] := Sum Div(Right-Left+1);
+                    If X-Radius>=0 Then Dec(Sum,A[Y*W+X-Radius]);
+                    If X+Radius+1<W Then Inc(Sum,A[Y*W+X+Radius+1]);
+                  End;
+              End;
+            For X:=0 To W-1 Do
+              Begin
+                Sum := 0;
+                For Y:=0 To Math.Min(H-1,Radius) Do
+                  Inc(Sum,B[Y*W+X]);
+                For Y:=0 To H-1 Do
+                  Begin
+                    Left := Math.Max(0,Y-Radius);
+                    Right := Math.Min(H-1,Y+Radius);
+                    A[Y*W+X] := Sum Div(Right-Left+1);
+                    If Y-Radius>=0 Then Dec(Sum,B[(Y-Radius)*W+X]);
+                    If Y+Radius+1<H Then Inc(Sum,B[(Y+Radius+1)*W+X]);
+                  End;
+              End;
+          End;
+        If LastGlow=Nil Then LastGlow := TGlowMask.Create;
+        LastGlow.Key := Key;
+        LastGlow.Width := W;
+        LastGlow.Height := H;
+        LastGlow.Alpha := A;
+      Finally
+        Mask.Handle := 0;
+        Mask.Free;
+        SelectObject(MaskDC,Old);
+        DeleteObject(MaskBitmap);
+        DeleteDC(MaskDC);
+    End;
+End;
+GdiFlush;
+Color := CSS($00baff);
+If FCoverage Then Color := clWhite;
+Color := ColorToRGB(Color);
+R := GetRValue(Color);
+G := GetGValue(Color);
+Blue := GetBValue(Color);
+For I:=0 To N-1 Do
+  Begin
+    Alpha := A[I];
+    Inv := 255-Alpha;
+    FPixels^[I].R := (R*Alpha+FPixels^[I].R*Inv)Div 255;
+    FPixels^[I].G := (G*Alpha+FPixels^[I].G*Inv)Div 255;
+    FPixels^[I].B := (Blue*Alpha+FPixels^[I].B*Inv)Div 255;
+  End;
+Text(Value,FW/2,FY+(FFaceH-DigitsSize*1.2)/2,DigitsSize,FInk,700,'',-0.6);
+End;
+
+Procedure TClockPainter.Hourglass(X,Y:Double);
+
+Var Image: TFPMemoryImage;
+  Color: TFPColor;
+  DX,DY,Left,Top,W,H,Index,A,Inv,R,G,B: Integer;
+Begin
+  Image := HourglassImage;
+  Left := Px(X);
+  Top := Px(Y);
+  W := Px(24);
+  H := Px(29);
+  GdiFlush;
+  For DY:=0 To H-1 Do
+    For DX:=0 To W-1 Do
+      Begin
+        If (Left+DX<0)Or(Top+DY<0)Or(Left+DX>=FPhysicalW*Supersample)Or(Top+DY>=FPhysicalH*Supersample)Then Continue;
+        Color := Image.Colors[DX*Image.Width Div W,DY*Image.Height Div H];
+        A := Color.Alpha shr 8;
+        If A=0 Then Continue;
+        R := Color.Red shr 8;
+        G := Color.Green shr 8;
+        B := Color.Blue shr 8;
+        If FCoverage Then
+          Begin
+            R := 255;
+            G := 255;
+            B := 255;
+          End;
+        Inv := 255-A;
+        Index := (Top+DY)*FPhysicalW*Supersample+Left+DX;
+        FPixels^[Index].R := (R*A+FPixels^[Index].R*Inv)Div 255;
+        FPixels^[Index].G := (G*A+FPixels^[Index].G*Inv)Div 255;
+        FPixels^[Index].B := (B*A+FPixels^[Index].B*Inv)Div 255;
+      End;
+End;
+
+Procedure TClockPainter.Paint;
+
+Var Info: TShiftInfo;
+  Value,DateText,Left,LabelText,Income: string;
+  Elapsed,Remaining: QWord;
+  Y,Height,Size: Double;
+  Count,I: Integer;
+Begin
+  If FModel.TemplateIndex>=24 Then
+    Begin
+      RoundFace(FModel.TemplateIndex-24);
       Exit;
     End;
-  Case M.TemplateIndex Of
-    0:
-       Begin
-         Text(Value,150,62,42,Ink,True);
-         Text(FormatDateTime('mm月dd日',DT)+'  周'+Week[DayOfTheWeek(DT)],150,116,13,$8a7764,True);
-       End;
-    1: Dial(R.Left+W Div 2,R.Top+H Div 2,Min(W,H)div 2-10,HH,NN,SS+MS/1000,0);
-    2:
-       Begin
-         K := 3;
-         If Not M.Seconds Then K := 2;
-         V := HH;
-         If Not M.Format24 Then
-           Begin
-             V := HH Mod 12;
-             If V=0 Then V := 12;
-           End;
-         For I:=0 To K-1 Do
-           Begin
-             Box(16+I*276/K,44,16+(I+1)*276/K-10,128,$3b2b20);
-             S := Format('%.2d',[V]);
-             If I=1 Then S := Format('%.2d',[NN]);
-             If I=2 Then S := Format('%.2d',[SS]);
-             Text(S,16+(I+0.5)*276/K-5,58,42,clWhite,True);
-             Line(20+I*276/K,86,12+(I+1)*276/K,86,$55412e);
-           End;
-         If Not M.Format24 Then Text(FormatDateTime('am/pm',DT),150,140,12,Ink,True);
-       End;
-    3:
-       Begin
-         V := HH;
-         If Not M.Format24 Then
-           Begin
-             V := HH Mod 12;
-             If V=0 Then V := 12;
-           End;
-         S := Format('%.2d:%.2d',[V,NN]);
-         If M.Seconds Then S := S+Format(':%.2d',[SS]);
-         LED(S);
-       End;
-    4:
-       Begin
-         Ring((SS+MS/1000)/60,150,90,72);
-         Text(FormatDateTime('hh:nn',DT),150,73,29,Ink,True);
-       End;
-    5:
-       Begin
-         Text(FormatDateTime('mmmm',DT),24,20,16,Accent);
-         Text(IntToStr(DayOf(DT)),24,47,62,Ink);
-         Text(FormatDateTime('yyyy',DT),190,30,14,$8a7764);
-         Text(Value,190,93,22,Ink,True);
-         Text('星期'+Week[DayOfTheWeek(DT)],190,124,14,$8a7764,True);
-       End;
+  Value := ClockText(FDate,FModel.Seconds);
+  DateText := Format('%d月%d日周%s',[MonthOf(FDate),DayOf(FDate),Week[DayOfTheWeek(FDate)]]);
+  Info := CalculateSchedule(FDate,FModel.Schedule);
+  Left := CountdownText(Info.RemainingMilliseconds Div 1000);
+  If Info.State=ssRest Then Left := '休息日';
+  Income := FModel.Currency+MoneyText(Info.IncomeCents);
+  Elapsed := FModel.Elapsed;
+  Remaining := FModel.Remaining;
+  Case FModel.TemplateIndex Of
+    0: Stack(Value,'','',FInk);
+    1: Dial(FW/2,FY+FFaceH/2,55,HourOf(FDate),MinuteOf(FDate),SecondOf(FDate),FModel.Seconds);
+    2: Flip(Value);
+    3: Stack(Value,'','',FInk,DigitsSize,700,'Consolas');
+    4: Ring(SecondOf(FDate)/60,Value);
+    5: Stack(Value,'',DateText,FInk);
     6:
        Begin
-         Text(Value,150,64,36,Ink,True);
-         Line(80,116,220,116,Accent);
+         Size := 25;
+         If FContext=wcConfiguration Then Size := 24;
+         Stack(Value,'','',FInk,Size,300);
        End;
-    7:
+    7: GlowDigits(Value);
+    8:
        Begin
-         Text(Value,151,63,42,$8b573b,True);
-         Text(Value,150,62,42,Accent,True);
-         Text(FormatDateTime('yyyy / mm / dd',DT),150,122,13,Ink,True);
+         LabelText := FModel.Title;
+         If (LabelText='')And(FModel.EndLabel<>'')Then LabelText := UTF8String('距离')+FModel.EndLabel;
+         If (FContext<>wcLibrary)And FModel.Seconds And(Info.State<>ssRest)Then Left := Left+'.'+Format('%.3d',[Info.RemainingMilliseconds Mod 1000]);
+         Stack(Left,LabelText,'',FInk);
        End;
-    8..13:
-           Begin
-             Info := CalculateSchedule(DT,M.Schedule);
-             S := CountdownText(Info.RemainingSeconds);
-             If M.TemplateIndex=8 Then S := CountdownText(Info.RemainingMilliseconds Div 1000);
-             If M.Title<>''Then Text(M.Title,20,14,12,Accent);
-             Case M.TemplateIndex Of
-               8:
-                  Begin
-                    Text(S,20,49,43,Ink);
-                    If M.Seconds Then Text('.'+Format('%.3d',[Info.RemainingMilliseconds Mod 1000]),245,90,15,
-                      Accent);
-                  End;
-               9:
-                  Begin
-                    Text(FormatFloat('0%',Info.Progress*100),150,45,38,Ink,True);
-                    Bar(Info.Progress,108);
-                    Text(S,150,127,18,$8a7764,True);
-                  End;
-               10:
-                   Begin
-                     Ring(Info.Progress,150,90,70);
-                     Text(S,150,76,26,Ink,True);
-                   End;
-               11:
-                   Begin
-                     Text(M.IncomeLabel,20,24,14,$8a7764);
-                     Text(M.Currency+MoneyText(Info.IncomeCents),20,64,43,Accent);
-                   End;
-               12:
-                   Begin
-                     Text(S,20,29,40,Ink);
-                     Box(20,90,280,129,$f7f4ee);
-                     Text(M.IncomeLabel,30,101,13,$8a7764);
-                     Text(M.Currency+MoneyText(Info.IncomeCents),210,96,25,Accent,True);
-                     Bar(Info.Progress,144);
-                   End;
-               13:
-                   Begin
-                     Text(FormatDateTime('yyyy年m月',DT),20,10,14,Ink);
-                     First := DayOfTheWeek(StartOfTheMonth(DT))-1;
-                     Days := DaysInMonth(DT);
-                     For I:=1 To Days Do
-                       Begin
-                         J := First+I-1;
-                         K := (DayOfTheWeek(EncodeDate(YearOf(DT),MonthOf(DT),I))-1);
-                         Tick := $8a7764;
-                         If (M.Schedule.WorkDaysMask And(1 shl K))<>0 Then Tick := Ink;
-                         If I=DayOf(DT)Then Box(18+(J Mod 7)*38,40+(J Div 7)*22,48+(J Mod 7)*38,61+(J Div 7)*
-                           22,$fce9df);
-                         Text(IntToStr(I),32+(J Mod 7)*38,42+(J Div 7)*22,12,Tick,True);
-                       End;
-                   End;
-             End;
-             If M.TemplateIndex In[8,11]Then
-               Begin
-                 Text(M.StartLabel+' '+MinuteText(M.Schedule.StartMinute),20,143,12,$8a7764);
-                 Text(M.EndLabel+' '+MinuteText(M.Schedule.EndMinute),210,143,12,$8a7764);
-               End;
-           End;
-    14..19:
-            Begin
-              E := M.Elapsed;
-              If M.TemplateIndex>=17 Then E := M.Remaining;
-              S := CountdownText(E Div 1000);
-              Case M.TemplateIndex Of
-                14:
-                    Begin
-                      Text(S,150,48,42,Ink,True);
-                      Text('秒表',150,120,12,Accent,True);
-                    End;
-                15:
-                    Begin
-                      Dial(R.Left+W Div 2,R.Top+H Div 2,Min(W,H)div 2-12,(E Div 60000)mod 12,(E Div 1000)mod
-                      60,(E Mod 60000)/1000,1);
-                      Text(IntToStr(E Div 60000)+' min',150,121,12,Accent,True);
-                    End;
-                16:
-                    Begin
-                      Text(S,125,48,37,Ink,True);
-                      Text('.'+Format('%.3d',[E Mod 1000]),259,85,19,Accent,True);
-                    End;
-                17:
-                    Begin
-                      Text(S,150,50,43,Ink,True);
-                      Bar(E/M.DurationMS,132);
-                    End;
-                18:
-                    Begin
-                      Ring(E/M.DurationMS,150,90,70);
-                      If E<3600000 Then S := Copy(S,4,5);
-                      Text(S,150,70,29,Ink,True);
-                      Text('专注',150,109,12,Accent,True);
-                    End;
-                19:
-                    Begin
-                      Line(100,25,200,25,Ink,3);
-                      Line(100,155,200,155,Ink,3);
-                      P[0] := Point(X(107),Y(31));
-                      P[1] := Point(X(193),Y(31));
-                      P[2] := Point(X(153),Y(90));
-                      P[3] := Point(X(107),Y(31));
-                      C.Brush.Color := Muted;
-                      C.Pen.Color := Ink;
-                      C.Polygon(P);
-                      P[0] := Point(X(153),Y(90));
-                      P[1] := Point(X(107),Y(149));
-                      P[2] := Point(X(193),Y(149));
-                      P[3] := Point(X(153),Y(90));
-                      C.Polygon(P);
-                      Frac := 1-E/M.DurationMS;
-                      Box(115,145-Frac*35,185,148,Accent,False);
-                      Line(150,91,150,144,Accent);
-                      If E<3600000 Then S := Copy(S,4,5);
-                      Text(S,150,158,11,Ink,True);
-                    End;
-              End;
-            End;
-    20..23:
-            Begin
-              K := M.CityCount;
-              If M.TemplateIndex=21 Then K := 3;
-              If M.TemplateIndex=23 Then K := 2;
-              For I:=0 To K-1 Do
-                Begin
-                  Z := ZoneTime(M.Zones[I],UTC);
-                  City := M.Zones[I];
-                  For J:=0 To High(ZoneKeys) Do
-                    If ZoneKeys[J]=M.Zones[I]Then City := ZoneNames[J];
-                  If M.TemplateIndex=23 Then
-                    Begin
-                      Dial(X(77+I*146),Y(92),Min(W Div 5,H Div 3),HourOf(Z),MinuteOf(Z),SecondOf(Z),0);
-                      Text(City,77+I*146,149,12,Ink,True);
-                    End
-                  Else
-                    Begin
-                      V := 18+I*(148 Div K);
-                      Text(City,20,V,12,$8a7764);
-                      Text(FormatDateTime(S,Z),186,V,24,Ink,True);
-                      If I<K-1 Then Line(20,V+32,280,V+32,Muted);
-                    End;
-                End;
-            End;
+    9:
+       Begin
+         Size := DigitsSize;
+         Height := LineHeight(Size)+5+11+6;
+         Y := FY+(FFaceH-Height)/2;
+         Text(IntToStr(Round(Info.Progress*100))+'%',FW/2,Y+1,Size,FInk,700,'',-0.6);
+         Y := Y+LineHeight(Size)+3;
+         RectFill(FW*0.1,Y,FW*0.8,5,CSS($d7e1ef),8);
+         If Info.Progress>0 Then RectFill(FW*0.1,Y,FW*0.8*Info.Progress,5,FAccent,8);
+         Text('今日工作进度',FW/2,Y+6,10,FInk,400);
+       End;
+    10: Ring(Info.Progress,Left);
+    11:
+        Begin
+          LabelText := FModel.IncomeLabel;
+          If LabelText=UTF8String('收入')Then LabelText := UTF8String('今日收入');
+          Stack(Income,LabelText,'',CSS($23845e));
+        End;
+    12:
+        Begin
+          LabelText := FModel.IncomeLabel;
+          If LabelText<>''Then LabelText := LabelText+' ';
+          Stack(Left,'',LabelText+Income,FInk);
+        End;
+    13:
+        Begin
+          Count := 0;
+          For I:=0 To 6 Do
+            If (FModel.Schedule.WorkDaysMask And(1 shl I))<>0 Then Inc(Count);
+          Stack(Left,DateText,Format('工作日 %d 天 / 周',[Count]),FInk);
+        End;
+    14: Stack(CountdownText(Elapsed Div 1000),'','秒表',FInk);
+    15: Dial(FW/2,FY+FFaceH/2,55,0,(Elapsed Div 60000)mod 60,(Elapsed Mod 60000)/1000,FModel.Seconds);
+    16:
+        Begin
+          Size := 14;
+          If FContext=wcConfiguration Then Size := 24;
+          Stack(CountdownText(Elapsed Div 1000)+'.'+Format('%.3d',[Elapsed Mod 1000]),'','',FInk,Size,700,'Consolas');
+        End;
+    17: Stack(CountdownText(Remaining Div 1000),'','倒计时',FInk);
+    18: Ring(Remaining/Math.Max(QWord(1),FModel.DurationMS),CountdownText(Remaining Div 1000),'专注时间');
+    19:
+        Begin
+          Size := DigitsSize;
+          Height := LineHeight(24,400)+LineHeight(Size)+3;
+          Y := FY+(FFaceH-Height)/2;
+          Hourglass(FW/2-12,Y);
+          Text(CountdownText(Remaining Div 1000),FW/2,Y+LineHeight(24,400)+4,Size,FInk,700,'',-0.6);
+        End;
+    20..23: Worlds;
   End;
 End;
+
+Procedure TClockPainter.CopyTo(C:TCanvas;Const R:TRect);
+
+Var Mode: Integer;
+Begin
+  GdiFlush;
+  Mode := SetStretchBltMode(C.Handle,HALFTONE);
+  SetBrushOrgEx(C.Handle,0,0,Nil);
+  Try
+    If Not StretchBlt(C.Handle,R.Left,R.Top,R.Right-R.Left,R.Bottom-R.Top,FDC,0,0,FPhysicalW*Supersample,FPhysicalH*Supersample,SRCCOPY)Then RaiseLastOSError;
+  Finally
+    SetStretchBltMode(C.Handle,Mode);
+End;
+End;
+
+Procedure RenderWidget(C:TCanvas;Const R:TRect;M:TClockInstance;Const T:TClockTemplate;UTC:TDateTime;
+                       Transparent:Boolean;Coverage:Boolean;Context:TWidgetRenderContext;DPI:Integer);
+
+Var Painter: TClockPainter;
+Begin
+  If (R.Right<=R.Left)Or(R.Bottom<=R.Top)Then Exit;
+  Painter := TClockPainter.Create(R,M,UTC,Transparent,Coverage,Context,DPI);
+  Try
+    Painter.Paint;
+    Painter.CopyTo(C,R);
+  Finally
+    Painter.Free;
+End;
+End;
+finalization
+LastGlow.Free;
 End.

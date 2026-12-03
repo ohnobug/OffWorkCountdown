@@ -5,7 +5,7 @@ Unit V16Pages;
 Interface
 
 Uses Classes,SysUtils,Math,Types,Windows,Forms,Controls,Graphics,StdCtrls,ExtCtrls,Spin,Dialogs,Clipbrd,
-WidgetModel,WidgetRenderer,WidgetManager,CursorThemes,NativeShare,DesktopServices,WorkClock;
+WidgetModel,WidgetRenderer,WidgetManager,CursorThemes,NativeShare,DesktopServices,WorkClock,V16Style,fpjson;
 
 Type
   TNativePage = Class(TPanel)
@@ -25,13 +25,16 @@ Type
       FPort: TSpinEdit;
       FUpload: TCheckBox;
       FStatus: TLabel;
-      FStart: TButton;
+      FStart,FBrowse,FURLLink:TButton;FPermission:TLabel;
+      procedure UpdateState;
       Procedure Browse(Sender:TObject);
       Procedure Toggle(Sender:TObject);
       Procedure CopyURL(Sender:TObject);
     Public constructor Create(AOwner:TComponent);
       override;
       Procedure Save;
+      Procedure AttachFooter(P:TWinControl);
+      Procedure SetFooterVisible(Value:Boolean);
   End;
   TCursorPage = Class(TNativePage)
     Private FGrid: TScrollBox;
@@ -43,6 +46,11 @@ Type
       FEnabled,FAnimated,FDark: TCheckBox;
       FLoading: Boolean;
       FPreviewHandle: HCURSOR;
+      FFilterTabs:TV16Segments;
+      FRoleCards:array[0..16] of TV16Card;
+      FCursorSnapshot:TJSONObject;
+      procedure Snapshot;
+      procedure Background(Sender:TObject);
       Procedure ThemeClick(Sender:TObject);
       Procedure Selection(Sender:TObject);
       Procedure PaintPreview(Sender:TObject);
@@ -54,16 +62,33 @@ Type
       destructor Destroy;
       override;
       Procedure Save;
+      Procedure CancelChanges;
   End;
   TClockPage = Class(TNativePage)
     Private
       FGrid,FConfig: TScrollBox;
+      FFilterTabs:TV16Segments;
+      FEnabledCount:TLabel;
+      FPreviewCard,FAppearance,FZoneCard,FDialCard,FTimeCard:TV16Card;
+      FAccentButton,FHandButton:TButton;
+      FOpacitySlider,FScaleSlider:TV16Slider;
+      FFormat:TComboBox;
+      FSnapshot:TJSONArray;FWorking:TClockCollection;FAdjusted:TStringList;
+      procedure LoadWorking;
+      function LiveInstance(const ID:string):TClockInstance;
+      procedure Snapshot;
+      procedure LayoutConfig;
+      procedure SliderChanged(Sender:TObject);
+      procedure DesktopPreview(Sender:TObject);
+      function TileModel(TagValue:Integer):TClockInstance;
+      function BaseModel(TemplateIndex:Integer):TClockInstance;
+    private
       FFilter,FInstances,FMonitor,FTheme,FZone,FFont,FPosition: TComboBox;
       FCities: array[0..3] Of TComboBox;
       FCityCount,FScale,FOpacity,FDuration,FLunch: TSpinEdit;
       FDays: TCheckGroup;
       FName,FStart,FEnd,FLunchAt,FPay,FStartLabel,FEndLabel,FIncome,FCurrency,FTitle: TEdit;
-      FEnabled,FLocked,FThrough,FSeconds,FTicks,F24: TCheckBox;
+      FEnabled,FLocked,FThrough,FSeconds,FTicks,F24,FNormalSeconds: TCheckBox;
       FPreview: TPaintBox;
       FWork,FWorld,FTimerPanel: TPanel;
       FTimerButton,FTimerReset,FAdjust,FAddButton,FRemoveButton: TButton;
@@ -93,11 +118,13 @@ Type
       override;
       Procedure Save;
       Procedure SelectInstance(C:TClockInstance);
+      Procedure CancelChanges;
+      destructor Destroy;override;
   End;
 
 Implementation
 
-Uses ShellAPI,ToolsConfig,fpjson,V16Storage;
+Uses ShellAPI,ToolsConfig,V16Storage,V16DesktopPreview;
 Procedure ScaleNew(C:TControl);
 
 Var F: TCustomForm;
@@ -109,9 +136,9 @@ constructor TNativePage.Create(AOwner:TComponent);
 Begin
   inherited Create(AOwner);
   BevelOuter := bvNone;
-  Color := $f8f6f3;
+  Color := V16Background;
   Font.Name := 'Microsoft YaHei UI';
-  Font.Size := 9;
+  Font.Height := -13;
 End;
 Function TNativePage.L(Const S:String;X,Y:Integer;P:TWinControl): TLabel;
 Begin
@@ -120,39 +147,31 @@ Begin
   Result.Parent := P;
   Result.Caption := S;
   Result.SetBounds(X,Y,180,20);
-  Result.Font.Color := $6f5b48;
+  Result.Font.Color := V16Text;
 End;
 Function TNativePage.E(Const S:String;X,Y,W:Integer;P:TWinControl): TEdit;
 Begin
   If P=Nil Then P := Self;
-  Result := TEdit.Create(Self);
-  Result.Parent := P;
-  Result.Text := S;
-  Result.SetBounds(X,Y,W,26);
+  Result := V16Edit(Self,P,S,X,Y,W);
 End;
 Function TNativePage.B(Const S:String;X,Y,W:Integer;Handler:TNotifyEvent;P:TWinControl): TButton;
 Begin
   If P=Nil Then P := Self;
-  Result := TButton.Create(Self);
+  Result := TV16Button.Create(Self);
   Result.Parent := P;
   Result.Caption := S;
-  Result.SetBounds(X,Y,W,28);
+  Result.SetBounds(X,Y,W,31);
   Result.OnClick := Handler;
 End;
 Function TNativePage.N(V,Min,Max,X,Y,W:Integer;P:TWinControl): TSpinEdit;
 Begin
   If P=Nil Then P := Self;
-  Result := TSpinEdit.Create(Self);
-  Result.Parent := P;
-  Result.SetBounds(X,Y,W,26);
-  Result.MinValue := Min;
-  Result.MaxValue := Max;
-  Result.Value := V;
+  Result:=V16Spin(Self,P,V,Min,Max,X,Y,W);
 End;
 Function TNativePage.CB(Const S:String;X,Y:Integer;P:TWinControl): TCheckBox;
 Begin
   If P=Nil Then P := Self;
-  Result := TCheckBox.Create(Self);
+  Result := TV16CheckBox.Create(Self);
   Result.Parent := P;
   Result.Caption := S;
   Result.SetBounds(X,Y,160,24);
@@ -160,48 +179,48 @@ End;
 Function TNativePage.Combo(Const Items:String;X,Y,W:Integer;P:TWinControl): TComboBox;
 Begin
   If P=Nil Then P := Self;
-  Result := TComboBox.Create(Self);
+  Result := TV16Combo.Create(Self);
   Result.Parent := P;
   Result.Style := csDropDownList;
-  Result.SetBounds(X,Y,W,26);
+  Result.SetBounds(X,Y,W,28);
   Result.Items.Delimiter := '|';
   Result.Items.StrictDelimiter := True;
   Result.Items.DelimitedText := Items;
   Result.ItemIndex := 0;
 End;
 constructor TSharePage.Create(AOwner:TComponent);
-
-Var C: TShareConfig;
-Begin
-  inherited;
-  C := Services.Share.Config;
-  L('共享文件夹',12,12);
-  FRoot := E(C.Root,12,36,450);
-  B('浏览',470,35,76,@Browse);
-  L('监听 IPv4 地址',12,84);
-  FAddress := Combo('',12,108,240);
-  FAddress.Style := csDropDown;
-  ShareAddresses(FAddress.Items);
-  FAddress.Text := C.Address;
-  L('端口',294,84);
-  FPort := N(C.Port,1024,65535,294,108,140);
-  FUpload := CB('允许网页拖放上传',12,158);
-  FUpload.Width := 300;
-  FUpload.Checked := C.Upload;
-  FStatus := L('未启动',12,210);
-  If Services.Share.Running Then FStatus.Caption := '共享中';
-  L('访问地址',12,248);
-  FURL := E('',12,273,450);
-  FURL.ReadOnly := True;
-  B('复制',470,272,76,@CopyURL);
-  L('接收的文件保存在共享文件夹；同名文件不会覆盖。',12,318);
-  FStart := B('启动共享',430,368,116,@Toggle);
-  If Services.Share.Running Then
-    Begin
-      FStart.Caption := '停止共享';
-      FURL.Text := Services.Share.URL;
-    End;
-End;
+var C:TShareConfig;Scroll:TScrollBox;Card:TV16Card;
+begin
+  inherited;C:=Services.Share.Config;
+  Scroll:=TScrollBox.Create(Self);Scroll.Parent:=Self;Scroll.SetBounds(0,0,572,409);Scroll.BorderStyle:=bsNone;Scroll.Color:=V16Background;Scroll.HorzScrollBar.Visible:=False;
+  Card:=V16Card(Self,Scroll,Types.Rect(0,0,555,181),'共享设置');
+  L('共享目录',13,35,Card);FRoot:=E(C.Root,13,58,451,Card);FBrowse:=B('选择目录',472,58,72,@Browse,Card);
+  L('服务端口',13,108,Card);FPort:=N(C.Port,1024,65535,444,101,100,Card);V16Rule(Self,Card,138,555);
+  L('允许接收文件',13,146,Card);FUpload:=CB('',527,143,Card);FUpload.Width:=16;FUpload.Checked:=C.Upload;
+  Card:=V16Card(Self,Scroll,Types.Rect(0,189,555,324),'服务状态');
+  L('运行状态',13,41,Card);FStatus:=L('● 未运行',430,41,Card);FStatus.AutoSize:=False;FStatus.Width:=114;FStatus.Alignment:=taRightJustify;
+  L('访问地址',13,71,Card);FURL:=E('',175,65,369,Card);FURL.ReadOnly:=True;FURL.Parent.Visible:=False;
+  FURLLink:=B('http://本机IP:8080/',175,65,369,@CopyURL,Card);TV16Button(FURLLink).Flat:=True;TV16Button(FURLLink).TextAlign:=taRightJustify;
+  L('访问权限',13,101,Card);FPermission:=L('仅浏览、下载',375,101,Card);with FPermission do begin AutoSize:=False;Width:=169;Alignment:=taRightJustify;end;
+  Card:=V16Card(Self,Scroll,Types.Rect(0,332,555,492),'使用说明');
+  with L('同一网络的设备可通过浏览器下载文件；允许接收文件后，',13,39,Card)do Font.Height:=-12;
+  with L('对方把文件拖入网页即可上传。',13,60,Card)do Font.Height:=-12;
+  L('监听地址',13,96,Card);FAddress:=Combo('',235,89,309,Card);FAddress.Style:=csDropDown;ShareAddresses(FAddress.Items);FAddress.Text:=C.Address;
+  FStart:=B('开启服务',472,510,72,@Toggle,Scroll);TV16Button(FStart).Primary:=True;
+  UpdateState;
+end;
+procedure TSharePage.UpdateState;
+var Active:Boolean;
+begin
+ Active:=Services.Share.Running;FRoot.Enabled:=not Active;FBrowse.Enabled:=not Active;FPort.Enabled:=not Active;FUpload.Enabled:=not Active;FAddress.Enabled:=not Active;
+ FStart.Caption:='开启服务';FStatus.Caption:='● 未运行';FStatus.Font.Color:=V16Muted;FURLLink.Caption:='http://本机IP:'+IntToStr(FPort.Value)+'/';FURLLink.Enabled:=Active;
+ if Active then begin FStart.Caption:='停止服务';FStatus.Caption:='● 共享中';FStatus.Font.Color:=$5E8625;FURL.Text:=Services.Share.URL;FURLLink.Caption:=FURL.Text;end;
+ FPermission.Caption:='仅浏览、下载';if FUpload.Checked then FPermission.Caption:='浏览、下载、上传';
+end;
+procedure TSharePage.SetFooterVisible(Value:Boolean);
+begin FStart.Visible:=Value;end;
+procedure TSharePage.AttachFooter(P:TWinControl);
+begin FStart.Parent:=P;FStart.SetBounds(510,9,72,31);end;
 Procedure TSharePage.Browse(Sender:TObject);
 
 Var P: string;
@@ -230,8 +249,8 @@ Begin
       Begin
         Services.Share.Stop;
         Save;
-        FStart.Caption := '启动共享';
-        FStatus.Caption := '已停止';
+        FStart.Caption := '开启服务';
+        FStatus.Caption := '● 未运行';
         FURL.Text := '';
       End
     Else
@@ -243,11 +262,12 @@ Begin
         C.Enabled := True;
         Services.Share.Start(C);
         FURL.Text := Services.Share.URL;
-        FStart.Caption := '停止共享';
-        FStatus.Caption := '共享中';
+        FStart.Caption := '停止服务';
+        FStatus.Caption := '● 共享中';
       End;
+    UpdateState;
   Except
-    on E: Exception Do MessageDlg(E.Message,mtError,[mbOK],0);
+    on E: Exception Do begin UpdateState;MessageDlg(E.Message,mtError,[mbOK],0);end;
 End;
 End;
 Procedure TSharePage.CopyURL(Sender:TObject);
@@ -255,73 +275,49 @@ Begin
   If Services.Share.Running Then Clipboard.AsText := FURL.Text;
 End;
 constructor TCursorPage.Create(AOwner:TComponent);
-
-Var I: Integer;
-  Scroll: TScrollBox;
-  P: TPaintBox;
-Begin
+var I:Integer;Scroll:TScrollBox;Card:TV16Card;RoleName:TLabel;
+begin
   inherited;
-  FTheme := Combo('全部|萌宠|自然|像素与个性',0,0,170);
-  FTheme.OnChange := @Filter;
-  FGrid := TScrollBox.Create(Self);
-  FGrid.Parent := Self;
-  FGrid.SetBounds(0,36,354,365);
-  FGrid.BorderStyle := bsNone;
-  FGrid.Color := $f8f6f3;
-  FGrid.HorzScrollBar.Visible := False;
-  Scroll := TScrollBox.Create(Self);
-  Scroll.Parent := Self;
-  Scroll.SetBounds(366,0,198,401);
-  Scroll.BorderStyle := bsNone;
-  Scroll.Color := clWhite;
-  Scroll.HorzScrollBar.Visible := False;
-  FPreview := TPaintBox.Create(Self);
-  FPreview.Parent := Scroll;
-  FPreview.SetBounds(12,12,158,110);
-  FPreview.OnPaint := @PaintPreview;
-  FDark := CB('深色预览',12,128,Scroll);
-  FDark.OnChange := @Selection;
-  FRole := Combo(
-'正常选择|帮助选择|后台运行|忙碌等待|精确选择|文本选择|手写|不可用|垂直调整|水平调整|对角调整Ⅰ|对角调整Ⅱ|移动|候选选择|链接选择|位置选择|人员选择'
-           ,12,160,158,Scroll);
-  FRole.OnChange := @Selection;
-  FRoleGrid := TPanel.Create(Self);
-  FRoleGrid.Parent := Scroll;
-  FRoleGrid.SetBounds(10,198,164,204);
-  FRoleGrid.BevelOuter := bvNone;
-  FRoleGrid.Color := clWhite;
-  For I:=0 To 16 Do
-    Begin
-      FRoleImages[I] := TImage.Create(Self);
-      With FRoleImages[I] Do
-        Begin
-          Parent := FRoleGrid;
-          SetBounds((I Mod 4)*41,(I Div 4)*40,36,36);
-          Stretch := True;
-          Proportional := True;
-          Tag := I;
-          Hint := FRole.Items[I];
-          ShowHint := True;
-          OnClick := @RoleClick;
-          Picture.LoadFromFile(Services.Cursors.ImagePath(Services.Cursors.Selected,I));
-        End;
-    End;
-  L('热点 X / Y（40 × 40）',12,426,Scroll);
-  FX := N(2,0,39,12,448,72,Scroll);
-  FY := N(2,0,39,96,448,72,Scroll);
-  FX.OnChange := @Selection;
-  FY.OnChange := @Selection;
-  L('大小 %',12,492,Scroll);
-  FScale := N(Services.Cursors.Scale,75,150,92,488,76,Scroll);
-  FScale.OnChange := @Selection;
-  FAnimated := CB('等待动画',12,528,Scroll);
-  FAnimated.Checked := Services.Cursors.Animated;
-  FAnimated.OnChange:=@Selection;
-  FEnabled := CB('应用到系统',12,560,Scroll);
-  FEnabled.Checked := Services.Cursors.Enabled;
-  B('恢复原方案',12,598,158,@Restore,Scroll);
-  Filter(Nil);
-End;
+  FTheme:=Combo('全部|萌宠|甜美自然|像素与个性',0,0,170);FTheme.Visible:=False;
+  FFilterTabs:=TV16Segments.Create(Self);FFilterTabs.Parent:=Self;FFilterTabs.SetBounds(0,0,359,31);FFilterTabs.Items.Assign(FTheme.Items);FFilterTabs.Filled:=True;FFilterTabs.OnChange:=@Filter;
+  FGrid:=TScrollBox.Create(Self);FGrid.Parent:=Self;FGrid.SetBounds(0,39,359,363);FGrid.BorderStyle:=bsNone;FGrid.Color:=V16Background;FGrid.HorzScrollBar.Visible:=False;
+  Scroll:=TScrollBox.Create(Self);Scroll.Parent:=Self;Scroll.SetBounds(367,39,190,363);Scroll.BorderStyle:=bsNone;Scroll.Color:=V16Background;Scroll.HorzScrollBar.Visible:=False;
+  Card:=V16Card(Self,Scroll,Types.Rect(0,0,173,141),'');with L('实时体验',9,9,Card)do Font.Style:=[fsBold];
+  with B('换背景',126,9,40,@Background,Card)do begin Height:=20;Font.Height:=-10;end;
+  FPreview:=TPaintBox.Create(Self);FPreview.Parent:=Card;FPreview.SetBounds(9,32,155,100);FPreview.OnPaint:=@PaintPreview;
+  FDark:=CB('',0,0,Card);FDark.Visible:=False;
+  FRole:=Combo('正常选择|帮助选择|后台运行|忙碌等待|精确选择|文本选择|手写|不可用|垂直调整|水平调整|对角调整Ⅰ|对角调整Ⅱ|移动|候选选择|链接选择|位置选择|人员选择',0,0,120,Scroll);FRole.Visible:=False;
+  Card:=V16Card(Self,Scroll,Types.Rect(0,149,173,517),'');with L('光标状态 · 17种',9,9,Card)do Font.Style:=[fsBold];
+  FRoleGrid:=TPanel.Create(Self);FRoleGrid.Parent:=Card;FRoleGrid.SetBounds(9,32,155,327);FRoleGrid.BevelOuter:=bvNone;FRoleGrid.Color:=clWhite;
+  for I:=0 to 16 do begin
+    FRoleCards[I]:=TV16Card.Create(Self);FRoleCards[I].Parent:=FRoleGrid;FRoleCards[I].SetBounds((I mod 3)*53,(I div 3)*55,50,52);FRoleCards[I].Tag:=I;FRoleCards[I].OnClick:=@RoleClick;
+    FRoleImages[I]:=TImage.Create(Self);with FRoleImages[I]do begin Parent:=FRoleCards[I];SetBounds(9,3,32,32);Stretch:=True;Proportional:=True;Tag:=I;OnClick:=@RoleClick;Picture.LoadFromFile(Services.Cursors.ImagePath(Services.Cursors.Selected,I));end;
+    RoleName:=L(FRole.Items[I],0,36,FRoleCards[I]);RoleName.Font.Height:=-9;RoleName.AutoSize:=False;RoleName.Width:=50;RoleName.Alignment:=taCenter;RoleName.Tag:=I;RoleName.OnClick:=@RoleClick;
+  end;
+  Card:=V16Card(Self,Scroll,Types.Rect(0,525,173,770),'');with L('鼠标设置',9,9,Card)do Font.Style:=[fsBold];
+  L('启用自定义',9,39,Card);FEnabled:=CB('',149,36,Card);FEnabled.Width:=16;FEnabled.Checked:=Services.Cursors.Enabled;
+  L('大小 %',9,72,Card);FScale:=N(Services.Cursors.Scale,75,150,91,66,73,Card);FScale.OnChange:=@Selection;
+  FAnimated:=CB('等待动画',9,108,Card);FAnimated.Checked:=Services.Cursors.Animated;FAnimated.OnChange:=@Selection;
+  B('恢复默认',9,145,72,@Restore,Card);
+  L('热点 X / Y',9,185,Card);FX:=N(2,0,39,9,208,69,Card);FY:=N(2,0,39,88,208,76,Card);FX.OnChange:=@Selection;FY.OnChange:=@Selection;
+  Snapshot;Filter(nil);
+end;
+procedure TCursorPage.Snapshot;
+var I,X,Y:Integer;
+begin
+  FreeAndNil(FCursorSnapshot);FCursorSnapshot:=TJSONObject.Create;FCursorSnapshot.Add('selected',Services.Cursors.Selected);FCursorSnapshot.Add('scale',Services.Cursors.Scale);FCursorSnapshot.Add('animated',Services.Cursors.Animated);FCursorSnapshot.Add('enabled',FEnabled.Checked);
+  for I:=0 to 16 do begin Services.Cursors.GetHotspot(I,X,Y);FCursorSnapshot.Add('x'+IntToStr(I),X);FCursorSnapshot.Add('y'+IntToStr(I),Y);end;
+end;
+procedure TCursorPage.CancelChanges;
+var I:Integer;
+begin
+  if FCursorSnapshot=nil then Exit;Services.Cursors.SelectTheme(FCursorSnapshot.Get('selected',0));Services.Cursors.Scale:=FCursorSnapshot.Get('scale',100);Services.Cursors.Animated:=FCursorSnapshot.Get('animated',True);
+  for I:=0 to 16 do Services.Cursors.SetHotspot(I,FCursorSnapshot.Get('x'+IntToStr(I),2),FCursorSnapshot.Get('y'+IntToStr(I),2));
+  FLoading:=True;FEnabled.Checked:=FCursorSnapshot.Get('enabled',False);FScale.Value:=Services.Cursors.Scale;FAnimated.Checked:=Services.Cursors.Animated;FLoading:=False;
+  for I:=0 to 16 do FRoleImages[I].Picture.LoadFromFile(Services.Cursors.ImagePath(Services.Cursors.Selected,I));Selection(FRole);
+end;
+procedure TCursorPage.Background(Sender:TObject);
+begin FDark.Checked:=not FDark.Checked;FPreview.Invalidate;end;
 Procedure TCursorPage.Filter(Sender:TObject);
 
 Var I,J: Integer;
@@ -329,6 +325,7 @@ Var I,J: Integer;
   Img: TImage;
   Category: Integer;
 Begin
+  FTheme.ItemIndex:=FFilterTabs.ItemIndex;
   While FGrid.ControlCount>0 Do
     FGrid.Controls[0].Free;
   J := 0;
@@ -338,23 +335,25 @@ Begin
       If Services.Cursors.Theme(I).ID<10 Then Category := 1
       Else If Services.Cursors.Theme(I).ID<18 Then Category := 2;
       If (FTheme.ItemIndex>0)And(FTheme.ItemIndex<>Category)Then Continue;
-      Tile := TPanel.Create(Self);
+      Tile := TV16Card.Create(Self);
       Tile.Parent := FGrid;
-      Tile.SetBounds((J Mod 3)*110,(J Div 3)*106,102,98);
+      Tile.SetBounds((J Mod 3)*116,(J Div 3)*87,111,82);
+      TV16Card(Tile).Selected:=I=Services.Cursors.Selected;
       Tile.BevelOuter := bvNone;
       Tile.Color := clWhite;
       Tile.Tag := I;
       Tile.OnClick := @ThemeClick;
       Img := TImage.Create(Self);
       Img.Parent := Tile;
-      Img.SetBounds(28,10,48,48);
+      Img.SetBounds(28,5,55,55);
       Img.Stretch := True;
       Img.Proportional := True;
       Img.Picture.LoadFromFile(Services.Cursors.ImagePath(I,0));
       Img.Tag := I;
       Img.OnClick := @ThemeClick;
-      With L(Services.Cursors.Theme(I).Name,8,70,Tile) Do
+      With L(Services.Cursors.Theme(I).Name,0,62,Tile) Do
         Begin
+          Font.Height:=-11;AutoSize:=False;Width:=111;Alignment:=taCenter;
           Tag := I;
           OnClick := @ThemeClick;
         End;
@@ -367,10 +366,11 @@ Procedure TCursorPage.ThemeClick(Sender:TObject);
 
 Var I: Integer;
 Begin
-  Services.Cursors.SelectTheme(TControl(Sender).Tag);
+  if Services.Cursors.Selected<>TControl(Sender).Tag then Services.Cursors.SelectTheme(TControl(Sender).Tag);
   For I:=0 To 16 Do
     FRoleImages[I].Picture.LoadFromFile(Services.Cursors.ImagePath(Services.Cursors.Selected,I));
   Selection(FRole);
+  for I:=0 to FGrid.ControlCount-1 do if FGrid.Controls[I]is TV16Card then begin TV16Card(FGrid.Controls[I]).Selected:=FGrid.Controls[I].Tag=Services.Cursors.Selected;FGrid.Controls[I].Invalidate;end;
   FPreview.Invalidate;
 End;
 Procedure TCursorPage.RoleClick(Sender:TObject);
@@ -383,11 +383,12 @@ Begin
   FPreview.Cursor := crDefault;
   Screen.Cursors[1001] := 0;
   If FPreviewHandle<>0 Then DestroyCursor(FPreviewHandle);
+  FCursorSnapshot.Free;
   inherited;
 End;
 Procedure TCursorPage.Selection(Sender:TObject);
 
-Var X,Y: Integer;
+Var X,Y,I: Integer;
   Old: HCURSOR;
 Begin
   If FLoading Then Exit;
@@ -410,38 +411,20 @@ Begin
   Finally
     FLoading := False;
 End;
+for I:=0 to 16 do begin FRoleCards[I].Selected:=I=FRole.ItemIndex;FRoleCards[I].Invalidate;end;
 FPreview.Invalidate;
 End;
 Procedure TCursorPage.PaintPreview(Sender:TObject);
-
-Var P: TPortableNetworkGraphic;
-  C: TCanvas;
-  R: TRect;
-  X,Y: Integer;
-Begin
-  C := FPreview.Canvas;
-  C.Brush.Color := $f7f1ed;
-  If FDark.Checked Then C.Brush.Color := $473225;
-  C.FillRect(FPreview.ClientRect);
-  P := TPortableNetworkGraphic.Create;
-  Try
-    P.LoadFromFile(Services.Cursors.ImagePath(Services.Cursors.Selected,FRole.ItemIndex));
-    R := Types.Rect(MulDiv(42,FPreview.Width,158),MulDiv(15,FPreview.Height,110),MulDiv(110,FPreview.Width,158),MulDiv(83,FPreview.Height,110));
-    C.StretchDraw(R,P);
-    X := R.Left+Round(FX.Value*(R.Right-R.Left)/40);
-    Y := R.Top+Round(FY.Value*(R.Bottom-R.Top)/40);
-    C.Pen.Color := clRed;
-    C.Line(X-4,Y,X+5,Y);
-    C.Line(X,Y-4,X,Y+5);
-  Finally
-    P.Free;
-End;
-C.Font.Color := $a38a70;
-C.TextOut(MulDiv(8,FPreview.Width,158),MulDiv(92,FPreview.Height,110),Services.Cursors.Theme(Services.Cursors.Selected).Name);
-End;
+var P:TPortableNetworkGraphic;C:TCanvas;R:TRect;DPI:Integer;Form:TCustomForm;
+  function D(N:Integer):Integer;begin Result:=MulDiv(N,DPI,96);end;
+begin
+  Form:=GetParentForm(Self);DPI:=96;if Form<>nil then DPI:=Form.PixelsPerInch;
+  C:=FPreview.Canvas;C.Brush.Color:=$F7F1ED;if FDark.Checked then C.Brush.Color:=$473225;C.Pen.Style:=psClear;C.RoundRect(0,0,FPreview.Width,FPreview.Height,D(10),D(10));C.Pen.Style:=psSolid;
+  P:=TPortableNetworkGraphic.Create;try P.LoadFromFile(Services.Cursors.ImagePath(Services.Cursors.Selected,FRole.ItemIndex));R:=Types.Rect((FPreview.Width-D(55))div 2,D(10),(FPreview.Width+D(55))div 2,D(65));C.StretchDraw(R,P);finally P.Free;end;
+  C.Font.Assign(Font);C.Font.Height:=-D(10);C.Font.Color:=$806C55;if FDark.Checked then C.Font.Color:=clWhite;R:=Types.Rect(0,D(75),FPreview.Width,D(95));V16TextOut(C,FRole.Items[FRole.ItemIndex]+' · 移入体验',R,DT_CENTER or DT_VCENTER or DT_SINGLELINE);
+end;
 Procedure TCursorPage.Restore(Sender:TObject);
 Begin
-  Services.Cursors.Restore;
   FEnabled.Checked := False;
 End;
 Procedure TCursorPage.Save;
@@ -454,133 +437,106 @@ Begin
       Services.Cursors.Restore;
       Services.Cursors.Save;
     End;
+  Snapshot;
 End;
 constructor TClockPage.Create(AOwner:TComponent);
-
-Var I: Integer;
-  S: string;
-  P: TPanel;
-Begin
-  inherited;
-  FLoading := True;
-  FFilter := Combo(
-             '已启用|全部样式|圆盘时钟|普通时钟|工作与收入|计时工具|世界时钟',0,0,
-             558);
-  FFilter.ItemIndex := 1;
-  FFilter.OnChange := @Filter;
-  FGrid := TScrollBox.Create(Self);
-  FGrid.Parent := Self;
-  FGrid.SetBounds(0,36,354,365);
-  FGrid.BorderStyle := bsNone;
-  FGrid.HorzScrollBar.Visible := False;
-  FConfig := TScrollBox.Create(Self);
-  FConfig.Parent := Self;
-  FConfig.SetBounds(366,36,198,365);
-  FConfig.BorderStyle := bsNone;
-  FConfig.Color := clWhite;
-  FConfig.HorzScrollBar.Visible := False;
-  FInstances := Combo('',10,8,168,FConfig);
-  FInstances.OnChange := @InstanceChanged;
-  FPreview := TPaintBox.Create(Self);
-  FPreview.Parent := FConfig;
-  FPreview.SetBounds(10,46,168,112);
-  FPreview.OnPaint := @PreviewPaint;
-  FTimerButton := B('开始 / 暂停',10,164,104,@TimerAction,FConfig);
-  FTimerReset := B('复位',120,164,58,@TimerAction,FConfig);
-  FTimerReset.Tag := 1;
-  FAdjust := B('调整位置',10,164,168,@Adjust,FConfig);
-  FName := E('',10,204,168,FConfig);
-  FName.TextHint := '实例名称';
-  FEnabled := CB('桌面显示',10,240,FConfig);
-  FLocked := CB('锁定位置',10,268,FConfig);
-  FThrough := CB('鼠标穿透',10,296,FConfig);
-  L('显示器',10,330,FConfig);
-  S := '';
-  For I:=0 To Screen.MonitorCount-1 Do
-    Begin
-      If I>0 Then S := S+'|';
-      S := S+'显示器 '+IntToStr(I+1);
-    End;
-  FMonitor := Combo(S,10,352,168,FConfig);
-  FPosition := Combo('自由拖动|左上角|右上角|左下角|右下角',10,388,168,FConfig);
-  FTheme := Combo('样式默认|浅色|深色',10,424,168,FConfig);
-  FFont := Combo('Segoe UI|Microsoft YaHei UI|Consolas|Arial',10,460,168,FConfig);
-  L('不透明度 %',10,498,FConfig);
-  FOpacity := N(100,20,100,108,494,70,FConfig);
-  L('缩放 %',10,534,FConfig);
-  FScale := N(100,60,200,108,530,70,FConfig);
-  B('主题颜色',10,566,80,@ChooseColor,FConfig);
-  B('指针颜色',98,566,80,@ChooseColor,FConfig).Tag:=1;
-  FSeconds := CB('显示秒针 / 秒数',10,602,FConfig);
-  FTicks := CB('显示刻度',10,630,FConfig);
-  F24 := CB('24 小时制',10,658,FConfig);
-  S := '';
-  For I:=0 To High(ZoneNames) Do
-    Begin
-      If I>0 Then S := S+'|';
-      S := S+ZoneNames[I];
-    End;
-  L('时区',10,694,FConfig);
-  FZone := Combo(S,10,716,168,FConfig);
-  FTimerPanel := TPanel.Create(Self);
-  FTimerPanel.Parent := FConfig;
-  FTimerPanel.SetBounds(0,754,185,76);
-  FTimerPanel.BevelOuter := bvNone;
-  FTimerPanel.Color := clWhite;
-  L('倒计时 / 专注（分钟）',10,0,FTimerPanel);
-  FDuration := N(25,1,10080,10,24,168,FTimerPanel);
-  FWorld := TPanel.Create(Self);
-  FWorld.Parent := FConfig;
-  FWorld.SetBounds(0,842,185,200);
-  FWorld.BevelOuter := bvNone;
-  FWorld.Color := clWhite;
-  L('城市数量',10,0,FWorld);
-  FCityCount := N(2,2,4,108,0,70,FWorld);
-  For I:=0 To 3 Do
-    FCities[I] := Combo(S,10,36+I*36,168,FWorld);
-  FWork := TPanel.Create(Self);
-  FWork.Parent := FConfig;
-  FWork.SetBounds(0,1050,185,638);
-  FWork.BevelOuter := bvNone;
-  FWork.Color := clWhite;
-  L('开始 / 结束时间',10,0,FWork);
-  FStart := E('09:00',10,24,78,FWork);
-  FEnd := E('18:00',98,24,78,FWork);
-  L('午休开始',10,60,FWork);
-  FLunchAt := E('12:00',10,84,168,FWork);
-  L('午休分钟',10,120,FWork);
-  FLunch := N(60,0,1439,108,116,70,FWork);
-  L('每日工资',10,160,FWork);
-  FPay := E('0.00',10,184,168,FWork);
-  FDays := TCheckGroup.Create(Self);
-  FDays.Parent := FWork;
-  FDays.SetBounds(10,220,168,100);
-  FDays.Caption := '工作日';
-  FDays.Columns := 3;
-  FDays.Items.Delimiter := '|';
-  FDays.Items.StrictDelimiter := True;
-  FDays.Items.DelimitedText := '周一|周二|周三|周四|周五|周六|周日';
-  L('开始标签 / 结束标签',10,332,FWork);
-  FStartLabel := E('',10,356,78,FWork);
-  FEndLabel := E('',98,356,78,FWork);
-  L('收入标签',10,396,FWork);
-  FIncome := E('',10,420,168,FWork);
-  L('金额前缀',10,460,FWork);
-  FCurrency := E('',10,484,168,FWork);
-  L('标题',10,524,FWork);
-  FTitle := E('',10,548,168,FWork);
-  FAddButton:=B('增加同款实例',10,1710,168,@Duplicate,FConfig);
-  FRemoveButton:=B('删除当前实例',10,1748,168,@Remove,FConfig);
-  If Services.Clocks.Collection.Count=0 Then Services.Clocks.Collection.Add(0);
-  FSelected := Nil;
-  PopulateInstances;
-  FLoading := False;
-  BuildGrid;
-  Fill;
-  FUpdate := TTimer.Create(Self);
-  FUpdate.Interval := 200;
-  FUpdate.OnTimer := @Tick;
-End;
+var I:Integer;S:string;P:TV16Card;
+  function C(const Title:string;H:Integer):TV16Card;
+  begin Result:=V16Card(Self,FConfig,Types.Rect(0,0,185,H),'');with L(Title,8,8,Result)do Font.Style:=[fsBold];end;
+  procedure Row(P:TWinControl;const Title:string;Y:Integer);
+  begin with L(Title,8,Y+7,P)do Font.Height:=-12;if Y>34 then V16Rule(Self,P,Y-1,185);end;
+begin
+  inherited;FLoading:=True;FAdjusted:=TStringList.Create;LoadWorking;Snapshot;
+  FFilter:=Combo('已启用|全部|圆盘时钟|普通时钟|下班倒计时|计时工具|多国时钟',0,0,558);FFilter.Visible:=False;FFilter.ItemIndex:=2;
+  FFilterTabs:=TV16Segments.Create(Self);FFilterTabs.Parent:=Self;FFilterTabs.SetBounds(0,0,572,27);FFilterTabs.Font.Height:=-11;FFilterTabs.Items.Assign(FFilter.Items);FFilterTabs.ItemIndex:=2;FFilterTabs.OnChange:=@Filter;
+  FEnabledCount:=L('',0,39);FEnabledCount.Font.Height:=-11;
+  with B('桌面预览',288,34,60,@DesktopPreview)do begin Height:=25;Font.Height:=-11;end;
+  FGrid:=TScrollBox.Create(Self);FGrid.Parent:=Self;FGrid.SetBounds(0,64,365,338);FGrid.BorderStyle:=bsNone;FGrid.Color:=V16Background;FGrid.HorzScrollBar.Visible:=False;
+  FConfig:=TScrollBox.Create(Self);FConfig.Parent:=Self;FConfig.SetBounds(370,34,202,368);FConfig.BorderStyle:=bsNone;FConfig.Color:=V16Background;FConfig.HorzScrollBar.Visible:=False;
+  FInstances:=Combo('',0,0,160,FConfig);FInstances.Visible:=False;FInstances.OnChange:=@InstanceChanged;
+  FPreviewCard:=C('',198);FPreview:=TPaintBox.Create(Self);FPreview.Parent:=FPreviewCard;FPreview.SetBounds(8,32,169,158);FPreview.OnPaint:=@PreviewPaint;
+  FTimerButton:=B('开始',8,160,82,@TimerAction,FPreviewCard);FTimerReset:=B('复位',96,160,81,@TimerAction,FPreviewCard);FTimerReset.Tag:=1;
+  FAppearance:=C('桌面与外观',407);
+  Row(FAppearance,'启用嵌入',32);FEnabled:=CB('',162,36,FAppearance);FEnabled.Width:=16;FEnabled.OnChange:=@Changed;
+  Row(FAppearance,'位置锁定',64);FLocked:=CB('',162,68,FAppearance);FLocked.Width:=16;FLocked.OnChange:=@Changed;
+  Row(FAppearance,'鼠标穿透',96);FThrough:=CB('',162,100,FAppearance);FThrough.Width:=16;FThrough.OnChange:=@Changed;
+  S:='主显示器';for I:=1 to Screen.MonitorCount-1 do S:=S+'|显示器 '+IntToStr(I+1);
+  Row(FAppearance,'显示器',128);FMonitor:=Combo(S,91,134,86,FAppearance);FMonitor.OnChange:=@Changed;
+  Row(FAppearance,'位置',169);FPosition:=Combo('自由拖动|左上角|右上角|左下角|右下角',91,175,86,FAppearance);FPosition.OnChange:=@Changed;
+  Row(FAppearance,'主题',210);FTheme:=Combo('样式默认|浅色|深色',91,216,86,FAppearance);FTheme.OnChange:=@Changed;
+  Row(FAppearance,'强调色',251);FAccentButton:=B('',91,257,86,@ChooseColor,FAppearance);FAccentButton.Height:=25;TV16Button(FAccentButton).Swatch:=True;
+  Row(FAppearance,'透明度',289);FOpacity:=N(100,20,100,0,0,50,FAppearance);FOpacity.Parent.Visible:=False;FOpacitySlider:=TV16Slider.Create(Self);FOpacitySlider.Parent:=FAppearance;FOpacitySlider.SetBounds(89,295,88,18);FOpacitySlider.Min:=20;FOpacitySlider.Max:=100;FOpacitySlider.OnChange:=@SliderChanged;
+  Row(FAppearance,'缩放',324);FScale:=N(100,60,200,0,0,50,FAppearance);FScale.Parent.Visible:=False;FScaleSlider:=TV16Slider.Create(Self);FScaleSlider.Parent:=FAppearance;FScaleSlider.SetBounds(89,330,88,18);FScaleSlider.Min:=60;FScaleSlider.Max:=200;FScaleSlider.OnChange:=@SliderChanged;
+  Row(FAppearance,'字体',359);FFont:=Combo('Segoe UI|Microsoft YaHei UI|Consolas|Arial',91,365,86,FAppearance);FFont.OnChange:=@Changed;
+  FAddButton:=B('添加同款时钟',0,0,98,@Duplicate,FConfig);FRemoveButton:=B('删除实例',105,0,80,@Remove,FConfig);
+  FAdjust:=B('调整桌面位置',8,0,169,@Adjust,FConfig);
+  S:='';for I:=0 to High(ZoneNames)do begin if I>0 then S:=S+'|';S:=S+ZoneNames[I];end;
+  FZoneCard:=C('时区',80);Row(FZoneCard,'城市',32);FZone:=Combo(S,91,38,86,FZoneCard);FZone.OnChange:=@Changed;
+  FDialCard:=C('表盘设置',172);Row(FDialCard,'显示刻度',32);FTicks:=CB('',162,36,FDialCard);FTicks.Width:=16;FTicks.OnChange:=@Changed;
+  Row(FDialCard,'显示秒针',64);FSeconds:=CB('',162,68,FDialCard);FSeconds.Width:=16;FSeconds.OnChange:=@Changed;
+  Row(FDialCard,'指针颜色',96);FHandButton:=B('',91,102,86,@ChooseColor,FDialCard);FHandButton.Tag:=1;FHandButton.Height:=25;TV16Button(FHandButton).Swatch:=True;
+  B('恢复默认指针色',8,133,111,@ChooseColor,FDialCard).Tag:=2;
+  FTimeCard:=C('时间格式',112);Row(FTimeCard,'时间制',32);FFormat:=Combo('24 小时制|12 小时制',91,38,86,FTimeCard);FFormat.OnChange:=@Changed;Row(FTimeCard,'显示秒数',73);FNormalSeconds:=CB('',162,77,FTimeCard);FNormalSeconds.Width:=16;FNormalSeconds.OnChange:=@Changed;
+  F24:=CB('',0,0,FTimeCard);F24.Visible:=False;
+  FTimerPanel:=C('计时设置',80);L('分钟',8,39,FTimerPanel);FDuration:=N(25,1,10080,91,34,86,FTimerPanel);
+  FWorld:=C('城市设置',204);FCityCount:=N(2,2,4,0,0,50,FWorld);FCityCount.Parent.Visible:=False;
+  for I:=0 to 3 do begin L('城市 '+IntToStr(I+1),8,39+I*41,FWorld);FCities[I]:=Combo(S,91,34+I*41,86,FWorld);FCities[I].OnChange:=@Changed;end;
+  FWork:=C('工作与收入',594);L('开始时间',8,39,FWork);FStart:=E('09:00',91,32,86,FWork);L('结束时间',8,80,FWork);FEnd:=E('18:00',91,73,86,FWork);
+  L('午休开始',8,121,FWork);FLunchAt:=E('12:00',91,114,86,FWork);L('休息分钟',8,162,FWork);FLunch:=N(60,0,1439,91,155,86,FWork);
+  L('每日工资',8,203,FWork);FPay:=E('0.00',91,196,86,FWork);
+  FDays:=TCheckGroup.Create(Self);FDays.Parent:=FWork;FDays.SetBounds(8,235,169,100);FDays.Caption:='工作日';FDays.Columns:=3;FDays.Items.Delimiter:='|';FDays.Items.StrictDelimiter:=True;FDays.Items.DelimitedText:='周一|周二|周三|周四|周五|周六|周日';
+  L('开始标签',8,350,FWork);FStartLabel:=E('',91,343,86,FWork);L('结束标签',8,391,FWork);FEndLabel:=E('',91,384,86,FWork);
+  L('收入标签',8,432,FWork);FIncome:=E('',91,425,86,FWork);L('金额前缀',8,473,FWork);FCurrency:=E('',91,466,86,FWork);L('标题',8,514,FWork);FTitle:=E('',91,507,86,FWork);
+  FName:=E('',8,548,169,FWork);FName.TextHint:='实例名称';
+  if FWorking.Count=0 then FWorking.Add(24);
+  FSelected:=BaseModel(24);if FSelected=nil then FSelected:=FWorking.Add(24);
+  PopulateInstances;FLoading:=False;BuildGrid;Fill;
+  FUpdate:=TTimer.Create(Self);FUpdate.Interval:=200;FUpdate.OnTimer:=@Tick;
+end;
+procedure TClockPage.Snapshot;
+var I:Integer;
+begin FreeAndNil(FSnapshot);FSnapshot:=TJSONArray.Create;for I:=0 to FWorking.Count-1 do FSnapshot.Add(FWorking.Item(I).JSON);end;
+procedure TClockPage.LoadWorking;
+var I:Integer;M,Dest:TClockInstance;O:TJSONObject;
+begin
+  FSelected:=nil;FreeAndNil(FWorking);FWorking:=TClockCollection.Create;
+  while FWorking.Count>0 do FWorking.Remove(FWorking.Item(0));
+  for I:=0 to Services.Clocks.Collection.Count-1 do begin M:=Services.Clocks.Collection.Item(I);Dest:=FWorking.Add(M.TemplateIndex);O:=M.JSON;try Dest.Load(O);Dest.Running:=M.Running;Dest.StartedAt:=M.StartedAt;Dest.AccumulatedMS:=M.AccumulatedMS;finally O.Free;end;end;
+end;
+function TClockPage.LiveInstance(const ID:string):TClockInstance;
+var I:Integer;
+begin Result:=nil;for I:=0 to Services.Clocks.Collection.Count-1 do if Services.Clocks.Collection.Item(I).ID=ID then Exit(Services.Clocks.Collection.Item(I));end;
+procedure TClockPage.CancelChanges;
+begin
+ FLoading:=True;try LoadWorking;FAdjusted.Clear;Snapshot;PopulateInstances;finally FLoading:=False;end;BuildGrid;Fill;
+end;
+destructor TClockPage.Destroy;
+begin if FUpdate<>nil then FUpdate.Enabled:=False;FSnapshot.Free;FAdjusted.Free;FWorking.Free;inherited;end;
+function TClockPage.BaseModel(TemplateIndex:Integer):TClockInstance;
+var I:Integer;
+begin Result:=nil;for I:=0 to FWorking.Count-1 do if FWorking.Item(I).TemplateIndex=TemplateIndex then Exit(FWorking.Item(I));end;
+function TClockPage.TileModel(TagValue:Integer):TClockInstance;
+begin if TagValue>=1000 then begin if TagValue-1000<FWorking.Count then Result:=FWorking.Item(TagValue-1000)else Result:=nil;end else Result:=BaseModel(TagValue);end;
+procedure TClockPage.LayoutConfig;
+var Y,H,I:Integer;RoundFace:Boolean;Heading:TLabel;
+  function D(V:Integer):Integer;var Form:TCustomForm;begin Form:=GetParentForm(Self);if Form=nil then Result:=V else Result:=MulDiv(V,Form.PixelsPerInch,96);end;
+  procedure Place(P:TControl;VisibleValue:Boolean);
+  begin P.Visible:=VisibleValue;if not VisibleValue then Exit;P.Top:=Y;Inc(Y,P.Height+D(8));end;
+begin
+  if FSelected=nil then Exit;RoundFace:=FSelected.TemplateIndex>=24;
+  H:=92;if RoundFace then H:=158;FPreview.Height:=D(H);FPreviewCard.Height:=D(H+40);
+  for I:=0 to FPreviewCard.ControlCount-1 do if FPreviewCard.Controls[I]is TLabel then begin Heading:=TLabel(FPreviewCard.Controls[I]);Heading.Caption:=FWorking.Template(FSelected.TemplateIndex).Name+' · 实时预览';Heading.AutoSize:=False;Heading.Width:=D(169);end;
+  FTimerButton.Visible:=FSelected.TemplateIndex in[14..19];FTimerReset.Visible:=FTimerButton.Visible;
+  if FTimerButton.Visible then begin FTimerButton.Top:=D(H+40);FTimerReset.Top:=D(H+40);FPreviewCard.Height:=D(H+79);end;
+  Y:=0;Place(FPreviewCard,True);Place(FAppearance,True);FAddButton.Top:=Y;FRemoveButton.Top:=Y;Inc(Y,D(39));
+  Place(FZoneCard,not(FSelected.TemplateIndex in[8..23]));Place(FDialCard,RoundFace);Place(FTimeCard,not RoundFace and not(FSelected.TemplateIndex in[8..19]));
+  Place(FTimerPanel,FSelected.TemplateIndex in[17..19]);
+  FWorld.Height:=D(40+ClockCitySlots(FSelected.TemplateIndex)*41);for I:=0 to 3 do FCities[I].Visible:=I<ClockCitySlots(FSelected.TemplateIndex);FCityCount.Value:=ClockCitySlots(FSelected.TemplateIndex);
+  Place(FWorld,FSelected.TemplateIndex in[20..23]);Place(FWork,FSelected.TemplateIndex in[8..13]);
+  FAdjust.Top:=Y;Inc(Y,D(39));FConfig.VertScrollBar.Range:=Y;
+end;
+procedure TClockPage.SliderChanged(Sender:TObject);
+begin if FLoading then Exit;FOpacity.Value:=FOpacitySlider.Position;FScale.Value:=FScaleSlider.Position;Changed(Sender);end;
 Procedure TClockPage.PopulateInstances;
 
 Var I: Integer;
@@ -588,11 +544,11 @@ Var I: Integer;
   S: string;
 Begin
   FInstances.Items.Clear;
-  For I:=0 To Services.Clocks.Collection.Count-1 Do
+  For I:=0 To FWorking.Count-1 Do
     Begin
-      M := Services.Clocks.Collection.Item(I);
+      M := FWorking.Item(I);
       S := M.Name;
-      If S=''Then S := Services.Clocks.Collection.Template(M.TemplateIndex).Name;
+      If S=''Then S := FWorking.Template(M.TemplateIndex).Name;
       FInstances.Items.AddObject(S+' · '+Copy(M.ID,1,4),M);
     End;
   If (FSelected=Nil)And(FInstances.Items.Count>0)Then FSelected := TClockInstance(FInstances.Items.Objects[0])
@@ -600,88 +556,58 @@ Begin
   FInstances.ItemIndex := FInstances.Items.IndexOfObject(FSelected);
 End;
 Procedure TClockPage.BuildGrid;
-
-Var I,J,Category: Integer;
-  P: TPaintBox;
-  Check: TCheckBox;
-  M: TClockInstance;
-Begin
-  While FGrid.ControlCount>0 Do
-    FGrid.Controls[0].Free;
-  J := 0;
-  For I:=0 To 35 Do
-    Begin
-      M := Services.Clocks.Collection.FirstOf(I);
-      Category := 3;
-      If I>=24 Then Category := 2
-      Else If I In[8..13]Then Category := 4
-      Else If I In[14..19]Then Category := 5
-      Else If I In[20..23]Then Category := 6;
-      If (FFilter.ItemIndex=0)And((M=Nil)Or Not M.Enabled)Then Continue;
-      If (FFilter.ItemIndex>=2)And(FFilter.ItemIndex<>Category)Then Continue;
-      P := TPaintBox.Create(Self);
-      P.Parent := FGrid;
-      P.SetBounds((J Mod 3)*110,(J Div 3)*112,102,78);
-      P.Tag := I;
-      P.OnPaint := @TilePaint;
-      P.OnMouseDown := Nil;
-      P.OnClick := @TileClick;
-      Check := CB(Services.Clocks.Collection.Template(I).Name,(J Mod 3)*110,(J Div 3)*112+80,FGrid);
-      Check.Width := 104;
-      Check.Font.Size := 8;
-      Check.Tag := I;
-      Check.Checked := (M<>Nil)And M.Enabled;
-      Check.OnChange := @ToggleTile;
-      ScaleNew(P);
-      ScaleNew(Check);
-      Inc(J);
-    End;
-End;
+var I,J,Category,Index,CountEnabled,RowY,RowH:Integer;M:TClockInstance;Tile:TV16Card;P:TPaintBox;Check:TCheckBox;CaptionLabel:TLabel;
+  procedure AddTile(TagValue,TemplateIndex:Integer;M:TClockInstance);
+  var H:Integer;
+  begin
+    Category:=3;if TemplateIndex>=24 then Category:=2 else if TemplateIndex in[8..13]then Category:=4 else if TemplateIndex in[14..19]then Category:=5 else if TemplateIndex in[20..23]then Category:=6;
+    if(FFilter.ItemIndex=0)and((M=nil)or not M.Enabled)then Exit;if(FFilter.ItemIndex>=2)and(FFilter.ItemIndex<>Category)then Exit;
+    H:=103;if TemplateIndex>=24 then H:=145;
+    Tile:=TV16Card.Create(Self);Tile.Parent:=FGrid;Tile.SetBounds((J mod 2)*177,RowY,172,H);RowH:=Math.Max(RowH,H);Tile.Tag:=TagValue;Tile.Selected:=(M<>nil)and(M=FSelected);Tile.OnClick:=@TileClick;
+    P:=TPaintBox.Create(Self);P.Parent:=Tile;P.SetBounds(5,5,162,H-33);P.Tag:=TagValue;P.OnPaint:=@TilePaint;P.OnClick:=@TileClick;
+    CaptionLabel:=L(FWorking.Template(TemplateIndex).Name,5,H-28,Tile);CaptionLabel.AutoSize:=False;CaptionLabel.Width:=162;CaptionLabel.Height:=23;CaptionLabel.Alignment:=taCenter;CaptionLabel.Font.Height:=-11;CaptionLabel.Tag:=TagValue;CaptionLabel.OnClick:=@TileClick;
+    Check:=CB('',149,6,Tile);Check.Width:=18;Check.Height:=18;Check.Tag:=TagValue;Check.Checked:=(M<>nil)and M.Enabled;Check.OnChange:=@ToggleTile;
+    ScaleNew(Tile);Inc(J);if J mod 2=0 then begin Inc(RowY,RowH+5);RowH:=0;end;
+  end;
+begin
+  FGrid.DisableAlign;try while FGrid.ControlCount>0 do FGrid.Controls[0].Free;J:=0;RowY:=0;RowH:=0;CountEnabled:=0;
+    for I:=0 to FWorking.Count-1 do if FWorking.Item(I).Enabled then Inc(CountEnabled);
+    FEnabledCount.Caption:='已启用 '+IntToStr(CountEnabled)+' 个';
+    for I:=0 to 35 do AddTile(I,I,BaseModel(I));
+    for I:=0 to FWorking.Count-1 do begin M:=FWorking.Item(I);if M<>BaseModel(M.TemplateIndex)then AddTile(1000+I,M.TemplateIndex,M);end;
+  finally FGrid.EnableAlign;end;
+end;
 Procedure TClockPage.TilePaint(Sender:TObject);
-
-Var P: TPaintBox;
-  M: TClockInstance;
-  Temp: Boolean;
-Begin
-  P := TPaintBox(Sender);
-  M := Services.Clocks.Collection.FirstOf(P.Tag);
-  Temp := M=Nil;
-  If Temp Then M := TClockInstance.Create(P.Tag);
-  Try
-    RenderWidget(P.Canvas,P.ClientRect,M,Services.Clocks.Collection.Template(P.Tag),UTCNow);
-  Finally
-    If Temp Then M.Free;
-End;
-End;
+var P:TPaintBox;M:TClockInstance;Temp:Boolean;Index:Integer;F:TCustomForm;
+begin
+  P:=TPaintBox(Sender);M:=TileModel(P.Tag);Temp:=M=nil;Index:=P.Tag;if Index>=1000 then begin if M=nil then Exit;Index:=M.TemplateIndex;end;
+  if Temp then M:=TClockInstance.Create(Index);F:=GetParentForm(Self);
+  try RenderWidget(P.Canvas,P.ClientRect,M,FWorking.Template(Index),UTCNow,False,False,wcLibrary,F.PixelsPerInch);finally if Temp then M.Free;end;
+end;
 Procedure TClockPage.TileClick(Sender:TObject);
-
-Var M: TClockInstance;
-Begin
-  M := Services.Clocks.Collection.FirstOf(TControl(Sender).Tag);
-  If M=Nil Then M := Services.Clocks.Collection.Add(TControl(Sender).Tag);
-  SelectInstance(M);
-End;
+var M:TClockInstance;
+begin
+  M:=TileModel(TControl(Sender).Tag);if M=nil then M:=FWorking.Add(TControl(Sender).Tag);
+  SelectInstance(M);BuildGrid;
+end;
 Procedure TClockPage.ToggleTile(Sender:TObject);
-
-Var M: TClockInstance;
-  C: TCheckBox;
-  I:Integer;
-Begin
-  C := TCheckBox(Sender);
-  M := Services.Clocks.Collection.FirstOf(C.Tag);
-  If M=Nil Then M := Services.Clocks.Collection.Add(C.Tag);
-  M.Enabled := C.Checked;
-  if not C.Checked then for I:=0 to Services.Clocks.Collection.Count-1 do if Services.Clocks.Collection.Item(I).TemplateIndex=C.Tag then Services.Clocks.Collection.Item(I).Enabled:=False;
-  Services.Clocks.Save;
-  Services.Clocks.Refresh;
-  SelectInstance(M);
-End;
+var M:TClockInstance;C:TCheckBox;
+begin
+  C:=TCheckBox(Sender);M:=TileModel(C.Tag);if M=nil then M:=FWorking.Add(C.Tag);
+  if FSelected<>nil then ReadControls;M.Enabled:=C.Checked;SelectInstance(M);BuildGrid;
+end;
 Procedure TClockPage.Filter(Sender:TObject);
 Begin
+  FFilter.ItemIndex:=FFilterTabs.ItemIndex;FGrid.VertScrollBar.Position:=0;
   BuildGrid;
 End;
 Procedure TClockPage.SelectInstance(C:TClockInstance);
+var I:Integer;Draft:TClockInstance;
 Begin
+  if C=nil then Exit;Draft:=nil;for I:=0 to FWorking.Count-1 do if FWorking.Item(I).ID=C.ID then Draft:=FWorking.Item(I);
+  if Draft=nil then begin Draft:=FWorking.Add(C.TemplateIndex);Draft.ID:=C.ID;end;
+  if Draft<>C then begin Draft.X:=C.X;Draft.Y:=C.Y;Draft.Monitor:=C.Monitor;end;C:=Draft;
+  if FSelected<>nil then ReadControls;
   FSelected := C;
   PopulateInstances;
   Fill;
@@ -689,8 +615,7 @@ End;
 Procedure TClockPage.InstanceChanged(Sender:TObject);
 Begin
   If FLoading Then Exit;
-  If FInstances.ItemIndex>=0 Then FSelected := TClockInstance(FInstances.Items.Objects[FInstances.ItemIndex]);
-  Fill;
+  If FInstances.ItemIndex>=0 Then SelectInstance(TClockInstance(FInstances.Items.Objects[FInstances.ItemIndex]));
 End;
 Procedure TClockPage.Fill;
 
@@ -726,7 +651,7 @@ Begin
     FEnabled.Checked := M.Enabled;
     FLocked.Checked := M.Locked;
     FThrough.Checked := M.ClickThrough;
-    FSeconds.Checked := M.Seconds;
+    FSeconds.Checked := M.Seconds;FNormalSeconds.Checked:=M.Seconds;
     FTicks.Checked := M.Ticks;
     F24.Checked := M.Format24;
     FMonitor.ItemIndex := Min(M.Monitor,FMonitor.Items.Count-1);
@@ -755,32 +680,10 @@ Begin
     FIncome.Text := M.IncomeLabel;
     FCurrency.Text := M.Currency;
     FTitle.Text := M.Title;
-    FWork.Visible := M.TemplateIndex In[8..13];
-    FWorld.Visible := M.TemplateIndex In[20..23];
-    FTimerPanel.Visible := M.TemplateIndex In[17..19];
-    FTimerButton.Visible := M.TemplateIndex In[14..19];
-    FTimerReset.Visible := FTimerButton.Visible;
-    FAdjust.Visible := True;
-    Y := 754;
-    If FTimerButton.Visible Then begin FAdjust.Top:=D(Y);Inc(Y,36);end else FAdjust.Top:=D(164);
-    If FTimerPanel.Visible Then
-      Begin
-        FTimerPanel.Top := D(Y);
-        Inc(Y,76);
-      End;
-    If FWorld.Visible Then
-      Begin
-        FWorld.Top := D(Y);
-        Inc(Y,200);
-      End;
-    If FWork.Visible Then
-      Begin
-        FWork.Top := D(Y);
-        Inc(Y,600);
-      End;
-    FAddButton.Top:=D(Y);
-    FRemoveButton.Top:=D(Y+36);
-    FConfig.VertScrollBar.Range := D(Y+80);
+    FOpacitySlider.Position:=M.Opacity;FScaleSlider.Position:=M.Scale;FFormat.ItemIndex:=Ord(not M.Format24);
+    FAccentButton.Color:=M.Accent;FAccentButton.Invalidate;
+    if not TryStrToInt(FHandColor,K)then K:=V16Blue;FHandButton.Color:=K;FHandButton.Invalidate;
+    LayoutConfig;
   Finally
     FLoading := False;
 End;
@@ -827,9 +730,9 @@ Begin
   M.Enabled := FEnabled.Checked;
   M.Locked := FLocked.Checked;
   M.ClickThrough := FThrough.Checked;
-  M.Seconds := FSeconds.Checked;
+  if M.TemplateIndex>=24 then M.Seconds:=FSeconds.Checked else M.Seconds:=FNormalSeconds.Checked;
   M.Ticks := FTicks.Checked;
-  M.Format24 := F24.Checked;
+  M.Format24 := FFormat.ItemIndex=0;
   M.Theme := FTheme.ItemIndex;
   M.Font := FFont.Text;
   M.Opacity := FOpacity.Value;
@@ -852,13 +755,32 @@ Begin
                                                                                                 ItemIndex-1);
 End;
 Procedure TClockPage.Save;
-Begin
-  ReadControls;
-  Services.Clocks.Save;
-  Services.Clocks.Refresh;
-  BuildGrid;
-  PopulateInstances;
-End;
+var I,J,K,At:Integer;M,Dest:TClockInstance;O,Base,Merged:TJSONObject;Found,Running:Boolean;Started,Elapsed:QWord;Key,SelectedID:string;
+  function Original(const ID:string):TJSONObject;
+  var Q:Integer;
+  begin Result:=nil;for Q:=0 to FSnapshot.Count-1 do if FSnapshot.Objects[Q].Get('id','')=ID then Exit(FSnapshot.Objects[Q]);end;
+begin
+ ReadControls;SelectedID:='';if FSelected<>nil then SelectedID:=FSelected.ID;
+ for I:=Services.Clocks.Collection.Count-1 downto 0 do begin M:=Services.Clocks.Collection.Item(I);Found:=False;for J:=0 to FWorking.Count-1 do if FWorking.Item(J).ID=M.ID then Found:=True;if not Found and(Original(M.ID)<>nil)then Services.Clocks.Collection.Remove(M);end;
+ for I:=0 to FWorking.Count-1 do begin
+   M:=FWorking.Item(I);Dest:=LiveInstance(M.ID);Base:=Original(M.ID);O:=M.JSON;
+   try
+     if Dest=nil then begin
+       if(Base<>nil)and(O.AsJSON=Base.AsJSON)then Continue;
+       Dest:=Services.Clocks.Collection.Add(M.TemplateIndex);Dest.Load(O);Dest.Running:=M.Running;Dest.StartedAt:=M.StartedAt;Dest.AccumulatedMS:=M.AccumulatedMS;
+     end else begin
+       Running:=Dest.Running;Started:=Dest.StartedAt;Elapsed:=Dest.AccumulatedMS;Merged:=Dest.JSON;
+       try
+         for J:=0 to O.Count-1 do begin Key:=O.Names[J];if Key='elapsed'then Continue;
+           if(Base=nil)or(Base.Find(Key)=nil)or(O.Items[J].AsJSON<>Base.Find(Key).AsJSON)then begin At:=Merged.IndexOfName(Key);if At>=0 then Merged.Delete(At);Merged.Add(Key,O.Items[J].Clone);end;
+         end;
+         Dest.Load(Merged);Dest.Running:=Running;Dest.StartedAt:=Started;Dest.AccumulatedMS:=Elapsed;
+       finally Merged.Free;end;
+     end;
+   finally O.Free;end;
+ end;
+ Services.Clocks.Save;Services.Clocks.Refresh;FAdjusted.Clear;LoadWorking;for I:=0 to FWorking.Count-1 do if FWorking.Item(I).ID=SelectedID then FSelected:=FWorking.Item(I);Snapshot;BuildGrid;PopulateInstances;Fill;
+end;
 Procedure TClockPage.PreviewPaint(Sender:TObject);
 
 Var Draft: TClockInstance;
@@ -874,8 +796,8 @@ Begin
     Except
       on Exception Do ;
 End;
-RenderWidget(FPreview.Canvas,FPreview.ClientRect,Draft,Services.Clocks.Collection.Template(Draft.TemplateIndex
-),UTCNow);
+RenderWidget(FPreview.Canvas,FPreview.ClientRect,Draft,FWorking.Template(Draft.TemplateIndex
+),UTCNow,False,False,wcConfiguration,GetParentForm(Self).PixelsPerInch);
 Finally
   O.Free;
   Draft.Free;
@@ -889,7 +811,7 @@ Var M: TClockInstance;
 Begin
   If FSelected=Nil Then Exit;
   ReadControls;
-  M := Services.Clocks.Collection.Add(FSelected.TemplateIndex);
+  M := FWorking.Add(FSelected.TemplateIndex);
   ID := M.ID;
   O := FSelected.JSON;
   Try
@@ -903,8 +825,7 @@ Begin
     O.Free;
 End;
 SelectInstance(M);
-Services.Clocks.Save;
-Services.Clocks.Refresh;
+FFilter.ItemIndex:=0;FFilterTabs.ItemIndex:=0;
 BuildGrid;
 End;
 Procedure TClockPage.Remove(Sender:TObject);
@@ -914,21 +835,24 @@ Begin
   M := FSelected;
   If M=Nil Then Exit;
   FSelected := Nil;
-  Services.Clocks.Collection.Remove(M);
+  FWorking.Remove(M);
   Services.Clocks.Refresh;
-  Services.Clocks.Save;
   PopulateInstances;
   Fill;
   BuildGrid;
 End;
 Procedure TClockPage.Changed(Sender:TObject);
 Begin
-  If Not FLoading Then FPreview.Invalidate;
+  If Not FLoading Then begin
+    FPreview.Invalidate;
+    if Sender=FEnabled then begin ReadControls;BuildGrid;end;
+  end;
 End;
 Procedure TClockPage.ChooseColor(Sender:TObject);
 
 Var D: TColorDialog;HandValue:Integer;
 Begin
+  if TControl(Sender).Tag=2 then begin FHandColor:='';FHandButton.Color:=V16Blue;FHandButton.Invalidate;FPreview.Invalidate;Exit;end;
   D := TColorDialog.Create(Self);
   Try
     D.Color := FAccent;
@@ -937,24 +861,32 @@ Begin
   Finally
     D.Free;
 End;
+FAccentButton.Color:=FAccent;FAccentButton.Invalidate;if TryStrToInt(FHandColor,HandValue)then FHandButton.Color:=HandValue;FHandButton.Invalidate;FPreview.Invalidate;
 End;
 Procedure TClockPage.TimerAction(Sender:TObject);
-Begin
-  If FSelected=Nil Then Exit;
-  ReadControls;
-  If TControl(Sender).Tag=1 Then FSelected.ResetTimer
-  Else FSelected.ToggleTimer;
-  Services.Clocks.Save;
-End;
+var M:TClockInstance;
+begin
+ if FSelected=nil then Exit;ReadControls;M:=LiveInstance(FSelected.ID);if M<>nil then begin FSelected.Running:=M.Running;FSelected.StartedAt:=M.StartedAt;FSelected.AccumulatedMS:=M.AccumulatedMS;end;
+ if TControl(Sender).Tag=1 then FSelected.ResetTimer else FSelected.ToggleTimer;
+ M:=LiveInstance(FSelected.ID);if M<>nil then begin M.Running:=FSelected.Running;M.StartedAt:=FSelected.StartedAt;M.AccumulatedMS:=FSelected.AccumulatedMS;Services.Clocks.Save;end;
+ if FSelected.Running then FTimerButton.Caption:='暂停'else FTimerButton.Caption:='开始';FPreview.Invalidate;
+end;
 Procedure TClockPage.Adjust(Sender:TObject);
-Begin
-  ReadControls;
-  Services.Clocks.Adjust(FSelected);
-  GetParentForm(Self).Hide;
-End;
+var M:TClockInstance;O:TJSONObject;
+begin
+ if FSelected=nil then Exit;ReadControls;M:=LiveInstance(FSelected.ID);
+ if M=nil then begin M:=Services.Clocks.Collection.Add(FSelected.TemplateIndex);O:=FSelected.JSON;try M.Load(O);finally O.Free;end;end;
+ FSelected.Enabled:=True;FEnabled.Checked:=True;if FAdjusted.IndexOf(M.ID)<0 then FAdjusted.Add(M.ID);
+ Services.Clocks.Adjust(M);GetParentForm(Self).Hide;
+end;
+procedure TClockPage.DesktopPreview(Sender:TObject);
+begin ReadControls;FAdjusted.Clear;ShowClockDesktopPreview(Self,FWorking);end;
 Procedure TClockPage.Tick(Sender:TObject);
+var I:Integer;M,Live:TClockInstance;
 Begin
-  If Visible Then
+  for I:=0 to FWorking.Count-1 do begin M:=FWorking.Item(I);Live:=LiveInstance(M.ID);if Live<>nil then begin M.Running:=Live.Running;M.StartedAt:=Live.StartedAt;M.AccumulatedMS:=Live.AccumulatedMS;end;end;
+  if FSelected<>nil then begin if FSelected.Running then FTimerButton.Caption:='暂停' else FTimerButton.Caption:='开始';end;
+  If IsVisible Then
     Begin
       FPreview.Invalidate;
       FGrid.Invalidate;
