@@ -2,7 +2,7 @@ program V16SettingsTests;
 {$mode objfpc}{$H+}{$codepage utf8}
 {$R ../app.res}
 uses Interfaces,Forms,Classes,SysUtils,Math,Types,Windows,Controls,Graphics,StdCtrls,
-  ComCtrls,ExtCtrls,Spin,fpjson,LMessages,SettingsDialog,V16Pages,V16Style,
+  ComCtrls,ExtCtrls,Spin,fpjson,LMessages,SettingsDialog,V16Pages,V16Style,V16ScrollBox,
   DesktopServices,WidgetModel,V16Storage,AppConfig,CursorThemes;
 type
   TDriver=class
@@ -94,6 +94,7 @@ begin
   F.Position:=poDesigned;F.ShowInTaskbar:=stNever;F.SetBounds(10000,10000,F.Width,F.Height);Handles(F);
   SetWindowLongPtr(F.Handle,GWL_EXSTYLE,GetWindowLongPtr(F.Handle,GWL_EXSTYLE)or WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW);
   F.Scaled:=False;F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,96,1,1);PPI:=96;
+  F.Visible:=True;ShowWindow(F.Handle,SW_SHOWNOACTIVATE);Application.ProcessMessages;
 end;
 procedure CheckClockGrid(const S:string);
 var K,N,RowTop,RowHeight,Height,Index:Integer;Tile:TV16Card;P:TPaintBox;
@@ -202,7 +203,90 @@ begin
     end;
     Services.Cursors.GetHotspot(0,X,Y);
     Check((X=ExpectedX)and(Y=ExpectedY),'clicking selected cursor theme again preserves custom hotspots');
-  finally HotX.Value:=SavedX;HotY.Value:=SavedY;end;
+  finally HotX.Value:=SavedX;HotY.Value:=SavedY;CancelButton.Click;end;
+end;
+function CursorEnabledBox:TCheckBox;
+var K:Integer;O:TComponent;
+begin
+  Result:=nil;for K:=0 to Cursor.ComponentCount-1 do begin O:=Cursor.Components[K];
+    if(O is TCheckBox)and(TCheckBox(O).Caption='')and(TCheckBox(O).Parent is TV16Card)then
+      if Heading(TCheckBox(O).Parent)=UTF8String('鼠标设置')then Exit(TCheckBox(O));
+  end;
+end;
+procedure CursorApplicationDraftRegression;
+var EnabledBox,AnimatedBox:TCheckBox;Size:TSpinEdit;K,Panda,Original,SelectedIndex,SelectedCount:Integer;SavedState:string;Theme:TV16Card;
+begin
+  EnabledBox:=CursorEnabledBox;Check(EnabledBox<>nil,'cursor activation has a real checkbox in its settings card');
+  CancelButton.Click;Original:=Services.Cursors.Selected;SavedState:=StateText('cursor');
+  Check(not EnabledBox.Checked and not Services.Cursors.Enabled,'fresh cursor selection starts disabled without applying a system scheme');
+  SelectCursorRole(3);Check(not EnabledBox.Checked,'browsing cursor roles does not enable the scheme');
+  TButton(Owned(Cursor,TButton,'换背景')).Click;Check(not EnabledBox.Checked,'changing preview background does not enable the scheme');
+  Panda:=-1;for K:=0 to Services.Cursors.Count-1 do if Services.Cursors.Theme(K).Name=UTF8String('熊猫国宝')then Panda:=K;
+  Check(Panda>=0,'panda theme from the reported user flow exists');Theme:=nil;
+  for K:=0 to CursorGrid.ControlCount-1 do if(CursorGrid.Controls[K]is TV16Card)and(CursorGrid.Controls[K].Tag=Panda)then Theme:=TV16Card(CursorGrid.Controls[K]);
+  Check(Theme<>nil,'panda is selected through its actual visible theme card');Theme.OnClick(Theme);
+  Check((Services.Cursors.Selected=Panda)and EnabledBox.Checked,'choosing panda explicitly arms application on Save');
+  Check(not Services.Cursors.Enabled and(StateText('cursor')=SavedState),'theme selection stays an uncommitted draft with no system Apply');
+  CancelButton.Click;Check((Services.Cursors.Selected=Original)and not EnabledBox.Checked and not Services.Cursors.Enabled,'cancel restores the previous selected theme and disabled state');
+  SelectedIndex:=-1;SelectedCount:=0;
+  for K:=0 to CursorGrid.ControlCount-1 do if(CursorGrid.Controls[K]is TV16Card)and TV16Card(CursorGrid.Controls[K]).Selected then begin
+    SelectedIndex:=CursorGrid.Controls[K].Tag;Inc(SelectedCount);
+  end;
+  Check((SelectedCount=1)and(SelectedIndex=Original),'cancel restores the original highlighted theme card');
+  Size:=nil;AnimatedBox:=nil;
+  for K:=0 to Cursor.ComponentCount-1 do begin
+    if(Cursor.Components[K]is TSpinEdit)and(TSpinEdit(Cursor.Components[K]).MinValue=75)and(TSpinEdit(Cursor.Components[K]).MaxValue=150)then Size:=TSpinEdit(Cursor.Components[K]);
+    if(Cursor.Components[K]is TCheckBox)and(TCheckBox(Cursor.Components[K]).Caption=UTF8String('等待动画'))then AnimatedBox:=TCheckBox(Cursor.Components[K]);
+  end;
+  Check((Size<>nil)and(AnimatedBox<>nil),'cursor size and animation use real editable controls');
+  Size.Value:=125;Check(EnabledBox.Checked and not Services.Cursors.Enabled,'editing size arms a draft without applying it');CancelButton.Click;
+  AnimatedBox.Checked:=not AnimatedBox.Checked;Check(EnabledBox.Checked and not Services.Cursors.Enabled,'editing animation arms a draft without applying it');CancelButton.Click;
+  SelectCursorRole(0);HotX.Value:=(HotX.Value+1)mod 40;
+  Check(EnabledBox.Checked and not Services.Cursors.Enabled,'editing a hotspot arms a draft without applying it');CancelButton.Click;
+  Theme.OnClick(Theme);TButton(Owned(Cursor,TButton,'恢复默认')).Click;
+  Check(not EnabledBox.Checked and not Services.Cursors.Enabled,'restore default explicitly disarms the pending application');CancelButton.Click;
+  Check(StateText('cursor')=SavedState,'all cancelled cursor actions leave the saved configuration untouched');
+end;
+procedure ShareLayoutRegression;
+var Share:TSharePage;URL:TEdit;CopyURL:TButton;K:Integer;Frame:TWinControl;
+  Scroll:TV16ScrollBox;LastCard:TV16Card;Edge,Bottom:TPoint;
+begin
+  F.SelectToolPage(5);Share:=TSharePage(Owned(F,TSharePage));URL:=nil;
+  for K:=0 to Share.ComponentCount-1 do if(Share.Components[K]is TEdit)and TEdit(Share.Components[K]).ReadOnly then URL:=TEdit(Share.Components[K]);
+  CopyURL:=TButton(Owned(Share,TButton,'复制'));
+  Check((URL<>nil)and(CopyURL<>nil),'share URL and copy action are visible native controls');Frame:=URL.Parent;
+  Check(Abs(Frame.Left-MulDiv(13,PPI,96))<=1,'share URL occupies its separate line at '+IntToStr(PPI));
+  Check((Abs(Frame.Top-MulDiv(125,PPI,96))<=1)and(Abs(Frame.Width-MulDiv(467,PPI,96))<=1),'share URL row keeps reference geometry at '+IntToStr(PPI));
+  Check((Abs(CopyURL.Left-MulDiv(488,PPI,96))<=1)and(Abs(CopyURL.Top-Frame.Top)<=1),'copy action aligns beside the URL frame at '+IntToStr(PPI));
+  Check(not Services.Share.Running and not CopyURL.Enabled and(URL.Text=''),'inactive share disables copy and exposes no stale URL');
+  Scroll:=nil;LastCard:=nil;
+  for K:=0 to Share.ComponentCount-1 do begin
+    if Share.Components[K]is TV16ScrollBox then Scroll:=TV16ScrollBox(Share.Components[K]);
+    if(Share.Components[K]is TV16Card)and(Heading(TV16Card(Share.Components[K]))=UTF8String('使用说明'))then LastCard:=TV16Card(Share.Components[K]);
+  end;
+  Check((Scroll<>nil)and(LastCard<>nil),'share page uses the styled native scroll container');
+  Application.ProcessMessages;
+  Scroll.RefreshScrollMetrics;Scroll.VertScrollBar.Position:=Max(0,Scroll.VertScrollBar.Range-Scroll.VertScrollBar.Page);
+  Edge:=Scroll.ClientToScreen(Types.Point(0,Scroll.ClientHeight));Bottom:=LastCard.ClientToScreen(Types.Point(0,LastCard.Height));
+  Check(Edge.Y-Bottom.Y>=MulDiv(16,PPI,96)-1,Format('share last card keeps visible bottom padding at %d (gap=%d range=%d page=%d pos=%d)',[PPI,Edge.Y-Bottom.Y,Scroll.VertScrollBar.Range,Scroll.VertScrollBar.Page,Scroll.VertScrollBar.Position]));
+  Scroll.VertScrollBar.Position:=0;
+end;
+procedure NavigationDPIRegression;
+var K,H:Integer;R:TRect;
+begin
+  for K:=0 to Nav.Items.Count-1 do begin
+    H:=32;if K in[0,2,6]then Inc(H,23);if K=9 then Inc(H,16);
+    R:=Nav.ItemRect(K);
+    Check(Abs((R.Bottom-R.Top)-MulDiv(H,PPI,96))<=1,'native navigation row '+IntToStr(K)+' scales without text overlap at '+IntToStr(PPI));
+  end;
+end;
+procedure PageSurfaceRegression;
+var R:TRect;
+begin
+  Windows.GetClientRect(Pages.Handle,R);Bitmap.SetSize(R.Right,R.Bottom);
+  Bitmap.Canvas.Brush.Color:=clFuchsia;Bitmap.Canvas.FillRect(R);
+  SendMessageW(Pages.Handle,WM_PRINTCLIENT,WPARAM(Bitmap.Canvas.Handle),PRF_CLIENT);
+  Check((Bitmap.Canvas.Pixels[R.Right-2,R.Bottom div 2]=V16Background)and(Bitmap.Canvas.Pixels[R.Right div 2,R.Bottom-2]=V16Background),'full native page surface has no gray right/bottom gutter at '+IntToStr(PPI));
 end;
 function SystemCursorSignature:QWord;
 var K,I:Integer;Info:TIconInfo;BI:TBitmapInfo;B:Windows.BITMAP;DC:HDC;Data:array of Byte;H:HCURSOR;
@@ -263,11 +347,14 @@ begin
       for J:=0 to 2 do begin
         PPI:=96+J*48;F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,PPI,1,1);
         Check((Abs(F.ClientWidth-MulDiv(720,PPI,96))<=1)and(Abs(F.ClientHeight-MulDiv(540,PPI,96))<=1),'window scales to '+IntToStr(PPI));
+        NavigationDPIRegression;
+        PageSurfaceRegression;
         F.SelectClock(C);ClockTabs.ItemIndex:=4;CheckClockGrid('work filter '+IntToStr(PPI));CheckConfiguration(C,'work '+IntToStr(PPI));
         ClockTabs.ItemIndex:=2;CheckClockGrid('round filter '+IntToStr(PPI));Draft:=TClockInstance.Create(24);
         try CheckConfiguration(Draft,'round '+IntToStr(PPI));finally Clock.SelectInstance(C);Draft.Free;end;
         ClockTabs.ItemIndex:=1;CheckClockGrid('mixed filter '+IntToStr(PPI));CheckConfiguration(D,'world '+IntToStr(PPI));
         Check(SaveButton.Top+SaveButton.Height<=F.ClientHeight,'save button remains inside window at '+IntToStr(PPI));
+        ShareLayoutRegression;
       end;
       F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,96,1,1);PPI:=96;F.SelectClock(C);
       Before:=StateText('widgets');NameEdit.Text:='preview only';ClockPreview.OnPaint(ClockPreview);
@@ -283,6 +370,7 @@ begin
         Check((CursorGrid.ControlCount>0)and(Abs(CursorGrid.Controls[0].Width-MulDiv(111,PPI,96))<=1),'rebuilt cursor tile follows 111px reference width at '+IntToStr(PPI));
       end;
       F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,96,1,1);PPI:=96;
+      CursorApplicationDraftRegression;
       CursorSameThemeRegression;
       for I:=0 to 16 do begin SelectCursorRole(I);Services.Cursors.GetHotspot(I,X,Y);
         Check((HotX.Value=X)and(HotY.Value=Y),'cursor role '+IntToStr(I)+' loads its hotspot');OldX:=X;OldY:=Y;

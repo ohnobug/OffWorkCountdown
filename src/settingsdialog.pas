@@ -6,7 +6,7 @@ Interface
 
 Uses Classes,SysUtils,Math,Types,Windows,Forms,Controls,Graphics,StdCtrls,ComCtrls,ExtCtrls,Spin,Dialogs,
 ShellAPI,LCLType,
-AppConfig,ToolsConfig,RecordingListForm,RecordingLibrary,V16Pages,DesktopServices,WidgetModel,V16Style;
+AppConfig,ToolsConfig,RecordingListForm,RecordingLibrary,V16Pages,DesktopServices,WidgetModel,V16Style,V16ScrollBox;
 
 Type
   TClockSettingsForm = Class(TForm)
@@ -57,6 +57,7 @@ Type
       Procedure Minimize(Sender:TObject);
     Public
       constructor CreateSettings(AOwner:TComponent;Const Config:TClockConfig);
+      procedure AutoAdjustLayout(AMode:TLayoutAdjustmentPolicy;const AFromPPI,AToPPI,AOldFormWidth,ANewFormWidth:Integer);override;
       Function Value: TClockConfig;
       Function ToolsValue: TDesktopToolsConfig;
       Function MediaList: TRecordingListForm;
@@ -141,8 +142,8 @@ begin
   FHeadActions:=TPanel.Create(Self);FHeadActions.Parent:=Self;FHeadActions.SetBounds(527,40,182,32);FHeadActions.BevelOuter:=bvNone;FHeadActions.Color:=V16Background;
   FPages:=TV16PageControl.Create(Self);FPages.Parent:=Self;FPages.SetBounds(133,78,580,413);FPages.ShowTabs:=False;FPages.Style:=tsFlatButtons;
   FMediaPage:=Page('文件');Shot:=Page('截屏');Rec:=Page('录屏');Live:=Page('直播');Share:=Page('共享');Cur:=Page('鼠标');Clock:=Page('时钟');Keys:=Page('快捷键');About:=Page('关于');
-  LiveBody:=TScrollBox.Create(Self);LiveBody.Parent:=Live;LiveBody.Align:=alClient;LiveBody.BorderStyle:=bsNone;LiveBody.Color:=V16Background;LiveBody.HorzScrollBar.Visible:=False;
-  KeysBody:=TScrollBox.Create(Self);KeysBody.Parent:=Keys;KeysBody.Align:=alClient;KeysBody.BorderStyle:=bsNone;KeysBody.Color:=V16Background;KeysBody.HorzScrollBar.Visible:=False;
+  LiveBody:=TV16ScrollBox.Create(Self);LiveBody.Parent:=Live;LiveBody.Align:=alClient;LiveBody.BorderStyle:=bsNone;LiveBody.Color:=V16Background;LiveBody.HorzScrollBar.Visible:=False;
+  KeysBody:=TV16ScrollBox.Create(Self);KeysBody.Parent:=Keys;KeysBody.Align:=alClient;KeysBody.BorderStyle:=bsNone;KeysBody.Color:=V16Background;KeysBody.HorzScrollBar.Visible:=False;
   Basic:=Card(Shot,'基本设置',0,157);LabelAt(Basic,'快捷键',12,35);Small(Basic,'全局快捷键',12,60);FShotKey:=EditAt(Basic,FTools.ScreenshotKey,408,42,150);
   LabelAt(Basic,'保存目录',12,92);FShotDir:=EditAt(Basic,FTools.ScreenshotDir,12,115,492);ButtonAt(Basic,'浏览',512,115,46,@Browse);
   Options:=Card(Shot,'截图选项',165,77);LabelAt(Options,'自动保存截图到列表',12,41);FHistory:=TV16CheckBox.Create(Self);FHistory.Parent:=Options;FHistory.Caption:='启用';FHistory.SetBounds(513,39,46,24);FHistory.Checked:=FTools.SaveScreenshotHistory;
@@ -167,7 +168,7 @@ begin
   Options:=Card(KeysBody,'编辑快捷键',185,540);KeyRow:=0;
   Key('Ctrl+C / 双击','复制截图');Key('Ctrl+S','保存截图');Key('Ctrl+Z / Ctrl+Y','撤销 / 重做');Key('Alt','像素放大镜');Key('Alt+Shift / Alt+C','切换颜色格式 / 复制颜色');Key('Enter / Esc','保存位置 / 取消');Key('Ctrl+Alt+D','录像框：绘图');Key('Ctrl+Alt+H','录像框：显示 / 隐藏工具条');Key('Ctrl+Shift+F / Ctrl+F','录像框：重新选择区域');Key('Ctrl+U','录像框：自定义尺寸');Key('Ctrl+Enter','录像框：全屏');Key('Ctrl+1 … Ctrl+9','录像框：尺寸预设');Key('方向键 / Shift+方向键','录像框：微调位置 / 尺寸');
   FShotKey.OnChange:=@HotkeyChanged;FRecordKey.OnChange:=@HotkeyChanged;FLiveKey.OnChange:=@HotkeyChanged;FAllShotKey.OnChange:=@HotkeyChanged;FAllRecordKey.OnChange:=@HotkeyChanged;FAllLiveKey.OnChange:=@HotkeyChanged;
-  FAboutScroll:=TScrollBox.Create(Self);FAboutScroll.Parent:=About;FAboutScroll.Align:=alClient;FAboutScroll.BorderStyle:=bsNone;FAboutScroll.Color:=V16Background;FAboutScroll.HorzScrollBar.Visible:=False;
+  FAboutScroll:=TV16ScrollBox.Create(Self);FAboutScroll.Parent:=About;FAboutScroll.Align:=alClient;FAboutScroll.BorderStyle:=bsNone;FAboutScroll.Color:=V16Background;FAboutScroll.HorzScrollBar.Visible:=False;
   Basic:=Card(FAboutScroll,'',0,64);Logo:=TPaintBox.Create(Self);Logo.Parent:=Basic;Logo.SetBounds(13,18,27,27);Logo.OnPaint:=@PaintLogo;
   with LabelAt(Basic,'桌面工具',49,10)do begin Font.Height:=-17;Font.Style:=[fsBold];end;Small(Basic,'截图 · 录屏 · 桌面直播 · 时钟',49,35);Small(Basic,'原生便携版',475,27);
   ComponentCard:=Card(FAboutScroll,'项目与联系',72,135);LabelAt(ComponentCard,'作者',12,41);with LabelAt(ComponentCard,'ohnobug ↗',468,41)do begin Font.Color:=V16Blue;Cursor:=crHandPoint;OnClick:=@OpenLink;end;
@@ -211,9 +212,21 @@ begin
  for I:=0 to 2 do begin FQuestions[I].Top:=Y;Inc(Y,Scale96ToForm(32));if FAnswers[I].Visible then begin FAnswers[I].Top:=Y;Inc(Y,FAnswers[I].Height);end;end;
  FAboutFaq.Height:=Y+Scale96ToForm(11);FAboutScroll.VertScrollBar.Range:=FAboutFaq.Top+FAboutFaq.Height;
 end;
+procedure TClockSettingsForm.AutoAdjustLayout(AMode:TLayoutAdjustmentPolicy;const AFromPPI,AToPPI,AOldFormWidth,ANewFormWidth:Integer);
+var I,H:Integer;
+begin
+  inherited AutoAdjustLayout(AMode,AFromPPI,AToPPI,AOldFormWidth,ANewFormWidth);
+  // Win32 caches owner-drawn variable item heights independently of the font.
+  if(FNavigation<>nil)and FNavigation.HandleAllocated then begin
+    for I:=0 to FNavigation.Items.Count-1 do begin
+      MeasureNavigation(FNavigation,I,H);SendMessageW(FNavigation.Handle,LB_SETITEMHEIGHT,I,H);
+    end;
+    FNavigation.Invalidate;
+  end;
+end;
 procedure TClockSettingsForm.PaintLogo(Sender:TObject);
 var C:TCanvas;
-begin C:=TPaintBox(Sender).Canvas;C.Brush.Color:=V16Blue;C.Pen.Style:=psClear;C.RoundRect(0,0,27,27,10,10);C.Pen.Style:=psSolid;DrawV16Icon(C,Types.Rect(5,5,22,22),8,clWhite);end;
+begin C:=TPaintBox(Sender).Canvas;C.Brush.Color:=V16Blue;C.Pen.Style:=psClear;C.RoundRect(0,0,TPaintBox(Sender).Width,TPaintBox(Sender).Height,Scale96ToForm(10),Scale96ToForm(10));C.Pen.Style:=psSolid;DrawV16Icon(C,Types.Rect(Scale96ToForm(5),Scale96ToForm(5),Scale96ToForm(22),Scale96ToForm(22)),8,clWhite);end;
 procedure TClockSettingsForm.MeasureNavigation(Control:TWinControl;Index:Integer;var AHeight:Integer);
 begin AHeight:=Scale96ToForm(32);if Index in[0,2,6]then Inc(AHeight,Scale96ToForm(23));if Index=9 then Inc(AHeight,Scale96ToForm(16));end;
 procedure TClockSettingsForm.MediaChanged(Sender:TObject);

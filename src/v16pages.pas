@@ -5,7 +5,7 @@ Unit V16Pages;
 Interface
 
 Uses Classes,SysUtils,Math,Types,Windows,Forms,Controls,Graphics,StdCtrls,ExtCtrls,Spin,Dialogs,Clipbrd,
-WidgetModel,WidgetRenderer,WidgetManager,CursorThemes,NativeShare,DesktopServices,WorkClock,V16Style,fpjson;
+WidgetModel,WidgetRenderer,WidgetManager,CursorThemes,NativeShare,DesktopServices,WorkClock,V16Style,V16ScrollBox,fpjson;
 
 Type
   TNativePage = Class(TPanel)
@@ -25,7 +25,7 @@ Type
       FPort: TSpinEdit;
       FUpload: TCheckBox;
       FStatus: TLabel;
-      FStart,FBrowse,FURLLink:TButton;FPermission:TLabel;
+      FStart,FBrowse,FCopyURL:TButton;FPermission:TLabel;
       procedure UpdateState;
       Procedure Browse(Sender:TObject);
       Procedure Toggle(Sender:TObject);
@@ -192,17 +192,17 @@ constructor TSharePage.Create(AOwner:TComponent);
 var C:TShareConfig;Scroll:TScrollBox;Card:TV16Card;
 begin
   inherited;C:=Services.Share.Config;
-  Scroll:=TScrollBox.Create(Self);Scroll.Parent:=Self;Scroll.SetBounds(0,0,572,409);Scroll.BorderStyle:=bsNone;Scroll.Color:=V16Background;Scroll.HorzScrollBar.Visible:=False;
+  Scroll:=TV16ScrollBox.Create(Self);Scroll.Parent:=Self;Scroll.SetBounds(0,0,572,409);Scroll.BorderStyle:=bsNone;Scroll.Color:=V16Background;Scroll.HorzScrollBar.Visible:=False;
   Card:=V16Card(Self,Scroll,Types.Rect(0,0,555,181),'共享设置');
   L('共享目录',13,35,Card);FRoot:=E(C.Root,13,58,451,Card);FBrowse:=B('选择目录',472,58,72,@Browse,Card);
   L('服务端口',13,108,Card);FPort:=N(C.Port,1024,65535,444,101,100,Card);V16Rule(Self,Card,138,555);
   L('允许接收文件',13,146,Card);FUpload:=CB('',527,143,Card);FUpload.Width:=16;FUpload.Checked:=C.Upload;
-  Card:=V16Card(Self,Scroll,Types.Rect(0,189,555,324),'服务状态');
+  Card:=V16Card(Self,Scroll,Types.Rect(0,189,555,360),'服务状态');
   L('运行状态',13,41,Card);FStatus:=L('● 未运行',430,41,Card);FStatus.AutoSize:=False;FStatus.Width:=114;FStatus.Alignment:=taRightJustify;
-  L('访问地址',13,71,Card);FURL:=E('',175,65,369,Card);FURL.ReadOnly:=True;FURL.Parent.Visible:=False;
-  FURLLink:=B('http://本机IP:8080/',175,65,369,@CopyURL,Card);TV16Button(FURLLink).Flat:=True;TV16Button(FURLLink).TextAlign:=taRightJustify;
-  L('访问权限',13,101,Card);FPermission:=L('仅浏览、下载',375,101,Card);with FPermission do begin AutoSize:=False;Width:=169;Alignment:=taRightJustify;end;
-  Card:=V16Card(Self,Scroll,Types.Rect(0,332,555,492),'使用说明');
+  L('访问权限',13,71,Card);FPermission:=L('仅浏览、下载',375,71,Card);with FPermission do begin AutoSize:=False;Width:=169;Alignment:=taRightJustify;end;
+  L('访问地址',13,101,Card);FURL:=E('',13,125,467,Card);FURL.ReadOnly:=True;FURL.TextHint:='服务未启动';
+  FCopyURL:=B('复制',488,125,54,@CopyURL,Card);
+  Card:=V16Card(Self,Scroll,Types.Rect(0,368,555,528),'使用说明');
   with L('同一网络的设备可通过浏览器下载文件；允许接收文件后，',13,39,Card)do Font.Height:=-12;
   with L('对方把文件拖入网页即可上传。',13,60,Card)do Font.Height:=-12;
   L('监听地址',13,96,Card);FAddress:=Combo('',235,89,309,Card);FAddress.Style:=csDropDown;ShareAddresses(FAddress.Items);FAddress.Text:=C.Address;
@@ -213,8 +213,8 @@ procedure TSharePage.UpdateState;
 var Active:Boolean;
 begin
  Active:=Services.Share.Running;FRoot.Enabled:=not Active;FBrowse.Enabled:=not Active;FPort.Enabled:=not Active;FUpload.Enabled:=not Active;FAddress.Enabled:=not Active;
- FStart.Caption:='开启服务';FStatus.Caption:='● 未运行';FStatus.Font.Color:=V16Muted;FURLLink.Caption:='http://本机IP:'+IntToStr(FPort.Value)+'/';FURLLink.Enabled:=Active;
- if Active then begin FStart.Caption:='停止服务';FStatus.Caption:='● 共享中';FStatus.Font.Color:=$5E8625;FURL.Text:=Services.Share.URL;FURLLink.Caption:=FURL.Text;end;
+ FStart.Caption:='开启服务';FStatus.Caption:='● 未运行';FStatus.Font.Color:=V16Muted;FURL.Text:='';FCopyURL.Enabled:=Active;
+ if Active then begin FStart.Caption:='停止服务';FStatus.Caption:='● 共享中';FStatus.Font.Color:=$5E8625;FURL.Text:=Services.Share.URL;end;
  FPermission.Caption:='仅浏览、下载';if FUpload.Checked then FPermission.Caption:='浏览、下载、上传';
 end;
 procedure TSharePage.SetFooterVisible(Value:Boolean);
@@ -280,8 +280,8 @@ begin
   inherited;
   FTheme:=Combo('全部|萌宠|甜美自然|像素与个性',0,0,170);FTheme.Visible:=False;
   FFilterTabs:=TV16Segments.Create(Self);FFilterTabs.Parent:=Self;FFilterTabs.SetBounds(0,0,359,31);FFilterTabs.Items.Assign(FTheme.Items);FFilterTabs.Filled:=True;FFilterTabs.OnChange:=@Filter;
-  FGrid:=TScrollBox.Create(Self);FGrid.Parent:=Self;FGrid.SetBounds(0,39,359,363);FGrid.BorderStyle:=bsNone;FGrid.Color:=V16Background;FGrid.HorzScrollBar.Visible:=False;
-  Scroll:=TScrollBox.Create(Self);Scroll.Parent:=Self;Scroll.SetBounds(367,39,190,363);Scroll.BorderStyle:=bsNone;Scroll.Color:=V16Background;Scroll.HorzScrollBar.Visible:=False;
+  FGrid:=TV16ScrollBox.Create(Self);FGrid.Parent:=Self;FGrid.SetBounds(0,39,359,363);FGrid.BorderStyle:=bsNone;FGrid.Color:=V16Background;FGrid.HorzScrollBar.Visible:=False;
+  Scroll:=TV16ScrollBox.Create(Self);Scroll.Parent:=Self;Scroll.SetBounds(367,39,190,363);Scroll.BorderStyle:=bsNone;Scroll.Color:=V16Background;Scroll.HorzScrollBar.Visible:=False;
   Card:=V16Card(Self,Scroll,Types.Rect(0,0,173,141),'');with L('实时体验',9,9,Card)do Font.Style:=[fsBold];
   with B('换背景',126,9,40,@Background,Card)do begin Height:=20;Font.Height:=-10;end;
   FPreview:=TPaintBox.Create(Self);FPreview.Parent:=Card;FPreview.SetBounds(9,32,155,100);FPreview.OnPaint:=@PaintPreview;
@@ -315,6 +315,7 @@ begin
   for I:=0 to 16 do Services.Cursors.SetHotspot(I,FCursorSnapshot.Get('x'+IntToStr(I),2),FCursorSnapshot.Get('y'+IntToStr(I),2));
   FLoading:=True;FEnabled.Checked:=FCursorSnapshot.Get('enabled',False);FScale.Value:=Services.Cursors.Scale;FAnimated.Checked:=Services.Cursors.Animated;FLoading:=False;
   for I:=0 to 16 do FRoleImages[I].Picture.LoadFromFile(Services.Cursors.ImagePath(Services.Cursors.Selected,I));Selection(FRole);
+  for I:=0 to FGrid.ControlCount-1 do if FGrid.Controls[I]is TV16Card then begin TV16Card(FGrid.Controls[I]).Selected:=FGrid.Controls[I].Tag=Services.Cursors.Selected;FGrid.Controls[I].Invalidate;end;
 end;
 procedure TCursorPage.Background(Sender:TObject);
 begin FDark.Checked:=not FDark.Checked;FPreview.Invalidate;end;
@@ -367,6 +368,7 @@ Procedure TCursorPage.ThemeClick(Sender:TObject);
 Var I: Integer;
 Begin
   if Services.Cursors.Selected<>TControl(Sender).Tag then Services.Cursors.SelectTheme(TControl(Sender).Tag);
+  FEnabled.Checked:=True;
   For I:=0 To 16 Do
     FRoleImages[I].Picture.LoadFromFile(Services.Cursors.ImagePath(Services.Cursors.Selected,I));
   Selection(FRole);
@@ -394,6 +396,7 @@ Begin
   If FLoading Then Exit;
   FLoading := True;
   Try
+    if(Sender=FScale)or(Sender=FAnimated)or(Sender=FX)or(Sender=FY)then FEnabled.Checked:=True;
     If Sender=FRole Then
       Begin
         Services.Cursors.GetHotspot(FRole.ItemIndex,X,Y);
@@ -451,8 +454,8 @@ begin
   FFilterTabs:=TV16Segments.Create(Self);FFilterTabs.Parent:=Self;FFilterTabs.SetBounds(0,0,572,27);FFilterTabs.Font.Height:=-11;FFilterTabs.Items.Assign(FFilter.Items);FFilterTabs.ItemIndex:=2;FFilterTabs.OnChange:=@Filter;
   FEnabledCount:=L('',0,39);FEnabledCount.Font.Height:=-11;
   with B('桌面预览',288,34,60,@DesktopPreview)do begin Height:=25;Font.Height:=-11;end;
-  FGrid:=TScrollBox.Create(Self);FGrid.Parent:=Self;FGrid.SetBounds(0,64,365,338);FGrid.BorderStyle:=bsNone;FGrid.Color:=V16Background;FGrid.HorzScrollBar.Visible:=False;
-  FConfig:=TScrollBox.Create(Self);FConfig.Parent:=Self;FConfig.SetBounds(370,34,202,368);FConfig.BorderStyle:=bsNone;FConfig.Color:=V16Background;FConfig.HorzScrollBar.Visible:=False;
+  FGrid:=TV16ScrollBox.Create(Self);FGrid.Parent:=Self;FGrid.SetBounds(0,64,365,338);FGrid.BorderStyle:=bsNone;FGrid.Color:=V16Background;FGrid.HorzScrollBar.Visible:=False;
+  FConfig:=TV16ScrollBox.Create(Self);FConfig.Parent:=Self;FConfig.SetBounds(370,34,202,368);FConfig.BorderStyle:=bsNone;FConfig.Color:=V16Background;FConfig.HorzScrollBar.Visible:=False;
   FInstances:=Combo('',0,0,160,FConfig);FInstances.Visible:=False;FInstances.OnChange:=@InstanceChanged;
   FPreviewCard:=C('',198);FPreview:=TPaintBox.Create(Self);FPreview.Parent:=FPreviewCard;FPreview.SetBounds(8,32,169,158);FPreview.OnPaint:=@PreviewPaint;
   FTimerButton:=B('开始',8,160,82,@TimerAction,FPreviewCard);FTimerReset:=B('复位',96,160,81,@TimerAction,FPreviewCard);FTimerReset.Tag:=1;

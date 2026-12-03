@@ -21,7 +21,7 @@ Type
     Private FThemes: array Of TCursorTheme;
       FBackup: array[0..16] Of HCURSOR;
       FSelected,FScale: Integer;
-      FEnabled,FAnimated: Boolean;
+      FEnabled,FAnimated,FOwnsSystem: Boolean;
       FX,FY: array[0..16] Of Integer;
       Function MakeCursor(Role,Frame:Integer): TMemoryStream;
       Procedure WriteANI(Const Path:String; Role:Integer);
@@ -78,7 +78,10 @@ Begin
   FAnimated := True;
   O := LoadState('cursor');
   Try
-    If O.Get('dirty',False) Then SystemParametersInfoW($57,0,Nil,0);
+    If O.Get('dirty',False) Then begin
+      if not SystemParametersInfoW($57,0,Nil,0)then RaiseLastOSError;
+      MarkDirty(False);
+    end;
     FSelected := O.Get('selected',0);
     FScale := EnsureRange(O.Get('scale',100),75,150);
     FAnimated := O.Get('animated',True);
@@ -125,7 +128,9 @@ destructor TCursorManager.Destroy;
 
 Var I: Integer;
 Begin
-  Restore(False);
+  // A preview-only manager must not overwrite another running instance's
+  // scheme when it closes. Only restore cursors this instance actually set.
+  If FOwnsSystem Then Restore(False);
   For I:=0 To 16 Do
     If FBackup[I]<>0 Then DestroyCursor(FBackup[I]);
   inherited;
@@ -374,6 +379,9 @@ Begin
     If C[I]=0 Then raise Exception.CreateFmt('无法加载光标状态 %d',[I]);
 End;
 MarkDirty(True);
+  // Set this before replacement begins: a partial failure must also restore
+  // every system role that may already have been replaced in this attempt.
+  FOwnsSystem := True;
 For I:=0 To 16 Do
   Begin
     If Not ReplaceCursor(C[I],SystemCursorIDs[I])Then
@@ -396,12 +404,14 @@ Procedure TCursorManager.Restore(Disable:Boolean);
 Var I: Integer;
   C: HCURSOR;
 Begin
-  For I:=0 To 16 Do
-    If FBackup[I]<>0 Then
-      Begin
-        C := HCURSOR(CopyImage(FBackup[I],IMAGE_CURSOR,0,0,0));
-        If C<>0 Then ReplaceCursor(C,SystemCursorIDs[I]);
-      End;
+  If FOwnsSystem Then
+    For I:=0 To 16 Do
+      If FBackup[I]<>0 Then
+        Begin
+          C := HCURSOR(CopyImage(FBackup[I],IMAGE_CURSOR,0,0,0));
+          If C<>0 Then ReplaceCursor(C,SystemCursorIDs[I]);
+        End;
+  FOwnsSystem := False;
   If Disable Then
     Begin
       FEnabled := False;

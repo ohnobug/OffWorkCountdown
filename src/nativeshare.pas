@@ -54,9 +54,9 @@ procedure ShareAddresses(List:TStrings);
 type PPInAddr=^PInAddr;
 var W:TWSAData;Name:array[0..255]of AnsiChar;Host:PHostEnt;A:PPInAddr;IP:string;
 begin
-  List.Clear;if WSAStartup($202,W)<>0 then Exit;
+  List.Clear;List.Add('0.0.0.0');if WSAStartup($202,W)<>0 then begin List.Add('127.0.0.1');Exit;end;
   try if gethostname(Name,SizeOf(Name)-1)=0 then begin Host:=gethostbyname(Name);if Host<>nil then begin A:=PPInAddr(Host^.h_addr_list);while A^<>nil do begin IP:=string(inet_ntoa(A^^));if(IP<>'127.0.0.1')and(List.IndexOf(IP)<0)then List.Add(IP);Inc(A);end;end;end;
-  finally WSACleanup;end;List.Add('127.0.0.1');List.Add('0.0.0.0');
+  finally WSACleanup;end;List.Add('127.0.0.1');
 end;
 function HTMLSafe(const S:string):string;
 begin Result:=StringReplace(S,'&','&amp;',[rfReplaceAll]); Result:=StringReplace(Result,'<','&lt;',[rfReplaceAll]); Result:=StringReplace(Result,'>','&gt;',[rfReplaceAll]); Result:=StringReplace(Result,'"','&quot;',[rfReplaceAll]); Result:=StringReplace(Result,'''','&#39;',[rfReplaceAll]); end;
@@ -232,7 +232,7 @@ var O:TJSONObject;
 begin
   inherited; FSocket:=INVALID_SOCKET; FClients:=TThreadList.Create;FUploadGuard:=TCriticalSection.Create;
   try RecoverUploads;except on E:Exception do FError:='无法恢复上传记录：'+E.Message;end;
-  O:=LoadState('share'); try FConfig.Root:=ReadPortablePath(O.Get('root','')); FConfig.Address:=O.Get('address','127.0.0.1'); FConfig.Port:=O.Get('port',8080); FConfig.Upload:=O.Get('upload',False); FConfig.Enabled:=O.Get('enabled',False); finally O.Free; end;
+  O:=LoadState('share'); try FConfig.Root:=ReadPortablePath(O.Get('root','')); FConfig.Address:=O.Get('address','0.0.0.0'); FConfig.Port:=O.Get('port',8080); FConfig.Upload:=O.Get('upload',False); FConfig.Enabled:=O.Get('enabled',False); finally O.Free; end;
   if FConfig.Enabled then try Start(FConfig); except on E:Exception do FError:=E.Message; end;
 end;
 destructor TNativeShare.Destroy;
@@ -359,6 +359,16 @@ end;
 function TNativeShare.Running:Boolean;
 begin Result:=(FThread<>nil)and not FThread.Finished;end;
 function TNativeShare.URL:string;
-var A:string;L:TStringList;
-begin A:=FConfig.Address;if A='0.0.0.0' then begin L:=TStringList.Create;try ShareAddresses(L);if L.Count>0 then A:=L[0]else A:='127.0.0.1';finally L.Free;end;end;Result:=Format('http://%s:%d/%s/',[A,FConfig.Port,FToken]);end;
+var A:string;L:TStringList;I:Integer;
+begin
+  A:=FConfig.Address;
+  if A='0.0.0.0' then begin
+    L:=TStringList.Create;
+    try
+      ShareAddresses(L);A:='127.0.0.1';
+      for I:=0 to L.Count-1 do if(L[I]<>'0.0.0.0')and(L[I]<>'127.0.0.1')then begin A:=L[I];Break;end;
+    finally L.Free;end;
+  end;
+  Result:=Format('http://%s:%d/%s/',[A,FConfig.Port,FToken]);
+end;
 end.

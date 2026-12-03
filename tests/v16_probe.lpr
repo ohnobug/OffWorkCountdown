@@ -3,8 +3,8 @@ Program V16Probe;
 {$mode objfpc}{$H+}{$codepage utf8}
 {$R ../app.res}
 
-Uses Interfaces,Forms,SysUtils,Classes,Types,Windows,Graphics,Controls,StdCtrls,LMessages,SettingsDialog,
-AppConfig,
+Uses Interfaces,Forms,SysUtils,Classes,Types,Math,Windows,Graphics,Controls,StdCtrls,LMessages,SettingsDialog,
+AppConfig,V16ScrollBox,V16Pages,
 DesktopServices,WidgetModel,WidgetRenderer,V16Storage,NativeShare,CursorThemes,fpjson,TypInfo;
 
 type TControlAccess=class(TControl)
@@ -13,7 +13,8 @@ end;
 
 Var Settings: TClockSettingsForm;
   Nav: TListBox;
-  I,J,DPI: Integer;
+  I,J,DPI,DPIProbeIndex: Integer;
+  BottomScroll:TV16ScrollBox;
   Base: string;
   Bitmap,Sheet: TBitmap;
   PNG: TPortableNetworkGraphic;
@@ -180,6 +181,17 @@ Try
       Nav.ItemIndex := I;
       Nav.OnSelectionChange(Nav,False);
       Render('page-'+IntToStr(I)+'-'+IntToStr(DPI));
+      if I=5 then begin
+        for J:=0 to Settings.ComponentCount-1 do if Settings.Components[J]is TSharePage then begin
+          with TSharePage(Settings.Components[J])do begin
+            for DPIProbeIndex:=0 to ComponentCount-1 do if Components[DPIProbeIndex]is TV16ScrollBox then begin
+              BottomScroll:=TV16ScrollBox(Components[DPIProbeIndex]);BottomScroll.RefreshScrollMetrics;
+              BottomScroll.VertScrollBar.Position:=Max(0,BottomScroll.VertScrollBar.Range-BottomScroll.VertScrollBar.Page);
+              Render('page-5-bottom-'+IntToStr(DPI));BottomScroll.VertScrollBar.Position:=0;
+            end;
+          end;
+        end;
+      end;
     End;
   Sheet.SetSize(6*240,6*160);
   For I:=0 To 35 Do

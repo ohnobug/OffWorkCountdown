@@ -2,7 +2,7 @@ program ShareStateTests;
 {$mode objfpc}{$H+}{$codepage utf8}
 uses Classes,SysUtils,Windows,WinSock,fpjson,NativeShare,V16Storage,AppConfig;
 var Base,Folder,OtherFolder,OriginalURL,OriginalDisk,PrimaryPath,PrimaryDisk,ExpectedShare,BackupDisk:string;S:TNativeShare;C,Before:TShareConfig;
-  W:TWSAData;Busy:TSocket;A:TSockAddrIn;N,Count:Integer;O:TJSONObject;Files:TSearchRec;
+  W:TWSAData;Busy:TSocket;A:TSockAddrIn;N,Count:Integer;O:TJSONObject;Files:TSearchRec;Addresses:TStringList;
 procedure Check(OK:Boolean;const Name:string);
 begin Inc(Count);if not OK then raise Exception.Create('FAIL '+Name);WriteLn('PASS ',Name);end;
 function ReadText(const Path:string):string;
@@ -51,6 +51,9 @@ begin
       Folder:=Base+'\files';OtherFolder:=Base+'\other';ForceDirectories(Folder);ForceDirectories(OtherFolder);
       S:=TNativeShare.Create;
       try
+        Check(S.Config.Address='0.0.0.0','fresh sharing configuration listens on all interfaces');
+        Addresses:=TStringList.Create;
+        try ShareAddresses(Addresses);Check((Addresses.Count>0)and(Addresses[0]='0.0.0.0'),'all interfaces is the first listening-address choice');finally Addresses.Free;end;
         C.Root:=Folder;C.Address:='127.0.0.1';C.Port:=FreePort;C.Upload:=True;C.Enabled:=True;S.Start(C);
         Before:=S.Config;OriginalURL:=S.URL;OriginalDisk:=Disk;
         Check(S.Running and S.Config.Enabled,'start commits running configuration');
@@ -77,6 +80,7 @@ begin
         ForceDirectories(StatePath('share')+'.tmp');
         try C:=Before;C.Address:='0.0.0.0';InvalidStart(C,'overlapping interface save failure restores original listener and token');finally RemoveDir(StatePath('share')+'.tmp');end;
         C:=Before;C.Address:='0.0.0.0';S.Start(C);Check(S.Running and(S.Config.Address='0.0.0.0'),'same-port switch to wildcard succeeds');
+        Check((Pos('http://0.0.0.0:',S.URL)=0)and(Pos('http://',S.URL)=1),'wildcard listener advertises a usable host address');
         C.Address:='127.0.0.1';S.Start(C);Check(S.Running and(S.Config.Address='127.0.0.1'),'same-port switch back to selected interface succeeds');
         S.Stop;Check(not S.Running,'stop terminates listener');
         C.Port:=FreePort;S.Start(C);Check(S.Running,'restart creates a fresh listener');

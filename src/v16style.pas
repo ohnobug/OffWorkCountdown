@@ -106,6 +106,7 @@ begin
     if(Msg=WM_MOUSEMOVE)and not TV16CheckBox(C).FHover then begin TV16CheckBox(C).FHover:=True;FillChar(Track,SizeOf(Track),0);Track.cbSize:=SizeOf(Track);Track.dwFlags:=TME_LEAVE;Track.hwndTrack:=Wnd;TrackMouseEvent(Track);TV16CheckBox(C).Invalidate;end;
     if Msg=WM_MOUSELEAVE then begin TV16CheckBox(C).FHover:=False;TV16CheckBox(C).Invalidate;end;
   end;
+  if(C is TV16PageControl)and(Msg=WM_ERASEBKGND)then begin TV16PageControl(C).Draw(HDC(WP));Exit(1);end;
   if(C is TV16PageControl)and(Msg=WM_PRINT)then begin Result:=CallWindowProcW(WNDPROC(Old),Wnd,Msg,WP,LP);TV16PageControl(C).DrawFrame(HDC(WP));Exit;end;
   if(Msg=WM_PAINT)or(Msg=WM_PRINTCLIENT)or((C is TV16CheckBox)and(Msg=WM_PRINT))then begin
     Handled:=(C is TV16CheckBox)or(C is TV16PageControl)or(C is TV16Button)or(C is TV16Segments)or(C is TV16Slider)or((C is TV16Combo)and(TV16Combo(C).Style=csDropDownList));
@@ -127,7 +128,12 @@ var B:HBRUSH;R:TRect;S:Integer;
 begin B:=CreateSolidBrush(ColorToRGB(V16Background));S:=MulDiv(4,GetParentForm(Self).PixelsPerInch,96);R:=Types.Rect(0,0,Width,S);Windows.FillRect(DC,R,B);R:=Types.Rect(0,0,S,Height);Windows.FillRect(DC,R,B);R:=Types.Rect(Width-S,0,Width,Height);Windows.FillRect(DC,R,B);R:=Types.Rect(0,Height-S,Width,Height);Windows.FillRect(DC,R,B);DeleteObject(B);end;
 procedure TV16PageControl.Draw(DC:HDC);
 var B:HBRUSH;R:TRect;
-begin R:=ClientRect;B:=CreateSolidBrush(ColorToRGB(V16Background));Windows.FillRect(DC,R,B);DeleteObject(B);end;
+begin
+  // LCL ClientRect excludes the native tab frame. Painting only that smaller
+  // area leaves an 8px system-gray strip along the real HWND's right/bottom.
+  Windows.GetClientRect(Handle,R);B:=CreateSolidBrush(ColorToRGB(V16Background));
+  try Windows.FillRect(DC,R,B);finally DeleteObject(B);end;
+end;
 procedure TV16Button.CreateWnd;
 begin inherited;SetPropW(Handle,'OWC.V16.Style',THandle(Self));FOldProc:=Pointer(SetWindowLongPtrW(Handle,GWLP_WNDPROC,PtrInt(@StyledProc)));end;
 procedure TV16Button.DestroyWnd;
@@ -158,7 +164,7 @@ begin
   if not Enabled then begin Edge:=$B6B6B6;Fill:=$F0F0F0;if Checked then Fill:=$D9C5B6;end;
   B.SetSize(52,52);D:=B.Canvas;D.Brush.Color:=Back;D.FillRect(0,0,52,52);D.Pen.Width:=4;D.Pen.Color:=Edge;D.Brush.Color:=Fill;D.RoundRect(2,2,50,50,8,8);
   if State=cbGrayed then begin D.Pen.Color:=Tick;D.Pen.Width:=7;D.Line(13,26,39,26);end else if Checked then begin D.Pen.Color:=Tick;D.Pen.Width:=7;D.Polyline([Types.Point(12,26),Types.Point(22,35),Types.Point(40,16)]);end;
-  SetStretchBltMode(DC,HALFTONE);C.StretchDraw(Box,B);C.Font.Assign(Font);C.Font.Color:=V16Text;if not Enabled then C.Font.Color:=$A59A8D;
+  SetStretchBltMode(DC,HALFTONE);C.StretchDraw(Box,B);C.Font.Assign(Font);C.Font.Height:=Font.Height;C.Font.Color:=V16Text;if not Enabled then C.Font.Color:=$A59A8D;
   if Caption<>''then begin R:=ClientRect;R.Left:=X+Size+ScaleFor(Self,6);V16TextOut(C,Caption,R,DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);end;
   if Focused and((SendMessageW(Handle,WM_QUERYUISTATE,0,0)and UISF_HIDEFOCUS)=0)then begin C.Brush.Style:=bsClear;C.Pen.Color:=V16Blue;C.Pen.Width:=1;C.RoundRect(Box.Left-2,Box.Top-2,Box.Right+2,Box.Bottom+2,6,6);end;
  finally C.Handle:=0;C.Free;B.Free;end;
@@ -200,7 +206,7 @@ begin
     if not Enabled then begin Back:=$FAF8F5;Ink:=$A59A8D;Border:=V16Border;if FFlat then begin Back:=ParentInk(Self);Border:=Back;end;end;
     C.Brush.Color:=ParentInk(Self);C.FillRect(R);C.Brush.Color:=Back;C.Pen.Color:=Border;Rad:=ScaleFor(Self,5);C.RoundRect(0,0,Width-1,Height-1,Rad*2,Rad*2);
     if Focused then begin C.Brush.Style:=bsClear;C.Pen.Color:=V16Blue;C.RoundRect(2,2,Width-3,Height-3,Rad*2,Rad*2);C.Brush.Style:=bsSolid;end;
-    C.Font.Assign(Font);C.Font.Color:=Ink;Flags:=DT_CENTER;if FTextAlign=taLeftJustify then begin Flags:=DT_LEFT;Inc(R.Left,ScaleFor(Self,8));end else if FTextAlign=taRightJustify then begin Flags:=DT_RIGHT;Dec(R.Right,ScaleFor(Self,8));end;V16TextOut(C,Caption,R,Flags or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
+    C.Font.Assign(Font);C.Font.Height:=Font.Height;C.Font.Color:=Ink;Flags:=DT_CENTER;if FTextAlign=taLeftJustify then begin Flags:=DT_LEFT;Inc(R.Left,ScaleFor(Self,8));end else if FTextAlign=taRightJustify then begin Flags:=DT_RIGHT;Dec(R.Right,ScaleFor(Self,8));end;V16TextOut(C,Caption,R,Flags or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
     if FSwatch then begin C.Brush.Color:=Color;C.Pen.Color:=$C2B7AA;C.Rectangle(4,4,Width-4,Height-4);end;
   finally C.Handle:=0;C.Free;end;
 end;
@@ -222,7 +228,7 @@ begin inherited;AutoSize:=False;Style:=csDropDownList;Color:=clWhite;ItemHeight:
 procedure TV16Combo.DrawClosed(DC:HDC);
 var C:TCanvas;R:TRect;X,Y,S:Integer;
 begin
-  C:=TCanvas.Create;try C.Handle:=DC;R:=ClientRect;C.Brush.Color:=ParentInk(Self);C.FillRect(R);C.Pen.Color:=V16InputBorder;if Focused then C.Pen.Color:=V16Blue;C.Brush.Color:=clWhite;S:=ScaleFor(Self,5);C.RoundRect(0,0,Width-1,Height-1,S*2,S*2);C.Font.Assign(Font);C.Font.Color:=$544134;R.Left:=ScaleFor(Self,7);R.Right:=Width-ScaleFor(Self,22);V16TextOut(C,Text,R,DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);X:=Width-ScaleFor(Self,12);Y:=Height div 2;C.Pen.Color:=$977D64;C.Line(X-3,Y-2,X,Y+1);C.Line(X,Y+1,X+3,Y-2);
+  C:=TCanvas.Create;try C.Handle:=DC;R:=ClientRect;C.Brush.Color:=ParentInk(Self);C.FillRect(R);C.Pen.Color:=V16InputBorder;if Focused then C.Pen.Color:=V16Blue;C.Brush.Color:=clWhite;S:=ScaleFor(Self,5);C.RoundRect(0,0,Width-1,Height-1,S*2,S*2);C.Font.Assign(Font);C.Font.Height:=Font.Height;C.Font.Color:=$544134;R.Left:=ScaleFor(Self,7);R.Right:=Width-ScaleFor(Self,22);V16TextOut(C,Text,R,DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);X:=Width-ScaleFor(Self,12);Y:=Height div 2;C.Pen.Color:=$977D64;C.Line(X-3,Y-2,X,Y+1);C.Line(X,Y+1,X+3,Y-2);
   finally C.Handle:=0;C.Free;end;
 end;
 procedure TV16Combo.WndProc(var M:TLMessage);
@@ -273,7 +279,7 @@ procedure TV16Segments.SetIndex(Value:Integer);begin if FIndex=Value then Exit;F
 procedure TV16Segments.Paint;
 var I,X,W,Pad:Integer;R:TRect;
 begin
-  Canvas.Font.Assign(Font);Canvas.Brush.Color:=V16Background;Canvas.FillRect(ClientRect);X:=0;SetLength(FRects,FItems.Count);Pad:=ScaleFor(Self,8);
+  Canvas.Font.Assign(Font);Canvas.Font.Height:=Font.Height;Canvas.Brush.Color:=V16Background;Canvas.FillRect(ClientRect);X:=0;SetLength(FRects,FItems.Count);Pad:=ScaleFor(Self,8);
   for I:=0 to FItems.Count-1 do begin W:=Canvas.TextWidth(FItems[I])+Pad*2+2;if FFilled and(FItems.Count=4)then case I of 0,1:W:=ScaleFor(Self,46);2:W:=ScaleFor(Self,72);3:W:=ScaleFor(Self,85);end else if(FItems.Count=7)then case I of 0:W:=ScaleFor(Self,51);1:W:=ScaleFor(Self,40);2,3,5,6:W:=ScaleFor(Self,62);4:W:=ScaleFor(Self,73);end;R:=Types.Rect(X,0,X+W,Height-1);FRects[I]:=R;Canvas.Pen.Color:=V16InputBorder;Canvas.Brush.Color:=clWhite;Canvas.Font.Color:=$756153;
     if I=FIndex then begin Canvas.Pen.Color:=$F6C3A9;Canvas.Brush.Color:=$FFEDE4;Canvas.Font.Color:=V16SelectedInk;if FFilled then begin Canvas.Pen.Color:=V16Blue;Canvas.Brush.Color:=V16Blue;Canvas.Font.Color:=clWhite;end;end;
     Canvas.RoundRect(R.Left,R.Top,R.Right,R.Bottom,8,8);V16TextOut(Canvas,FItems[I],R,DT_CENTER or DT_VCENTER or DT_SINGLELINE);if FFilled then Inc(X,W+ScaleFor(Self,4))else Inc(X,W+ScaleFor(Self,5));

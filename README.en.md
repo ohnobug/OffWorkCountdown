@@ -11,7 +11,7 @@ Double-click the tray icon to open the recording library. The ten sidebar pages 
 - **F1:** select a screenshot region; the image stays in place, can be dragged and double-clicked to copy. OCR runs only when explicitly requested.
 - **F2:** select a region, start recording, pause/resume and stop to save MP4. The attached toolbar provides drawing, sizes, countdown and opacity controls.
 - **F3:** select a region and start a LAN stream; viewers open the complete URL in a browser. Multiple viewers and a configurable limit are supported.
-- Native Free Pascal HTTP sharing provides directory browsing, downloads and optional browser drag-and-drop uploads (100 MB per file, no overwrite).
+- Native Free Pascal HTTP sharing provides directory browsing, downloads and optional browser drag-and-drop uploads (100 MB per file, no overwrite). It listens on `0.0.0.0` by default and provides a separate address row with a Copy button.
 - 25 cursor themes, 17 roles, adjustable hotspots and scale, native ANI waiting animation, and restoration on exit.
 - 36 clock styles with multiple independent instances, work/income schedules excluding lunch, time zones/DST, monitor placement, locking and click-through.
 
