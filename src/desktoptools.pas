@@ -98,6 +98,7 @@ type
     procedure ShowLibrary(Sender:TObject);
     procedure ShowSettings(Sender:TObject);
     procedure ShowClocks(Sender:TObject);
+    procedure AdjustClockLayout(Sender:TObject);
     property OnSettingsChanged:TNotifyEvent read FOnSettingsChanged write FOnSettingsChanged;
     property OnAdjustPosition:TNotifyEvent read FOnAdjustPosition write FOnAdjustPosition;
     procedure Poll;
@@ -112,7 +113,7 @@ type
   end;
 const HK_CAPTURE=31001;HK_RECORD=31002;HK_LIVE=31003;HK_RECORD_STOP=31004;HK_RECORD_PAUSE=31005;HK_LIVE_STOP=31006;
 implementation
-uses DesktopHost, AppConfig, ShellAPI, DesktopServices,WinMediaFoundation;
+uses DesktopHost, AppConfig, ShellAPI, DesktopServices,WinMediaFoundation,V16Style;
 function NativeSetWindowDisplayAffinity(Wnd:HWND; Affinity:DWORD):BOOL;
   stdcall; external 'user32.dll' name 'SetWindowDisplayAffinity';
 procedure SavePNG(Image:TBitmap; const Path:string);
@@ -151,7 +152,7 @@ begin
   FLiveLabel:=TLabel.Create(FLiveBar); FLiveLabel.Parent:=FLiveBar;
   FLiveLabel.SetBounds(12,10,350,22); FLiveLabel.Caption:='正在启动直播…';
   FLiveLabel.OnMouseDown:=@MoveBar;
-  FURL:=TComboBox.Create(FLiveBar); FURL.Parent:=FLiveBar; FURL.Style:=csDropDownList;
+  FURL:=TV16Combo.Create(FLiveBar); FURL.Parent:=FLiveBar; FURL.Style:=csDropDownList;
   FURL.SetBounds(12,40,356,28);
   FURL.OnChange:=@LiveURLChanged;
   FCopyURL:=TButton.Create(FLiveBar); FCopyURL.Parent:=FLiveBar;
@@ -527,6 +528,15 @@ procedure TDesktopTools.ConfigureClock(Sender:TObject);
 begin EnsureWorkspace; FWorkspace.SelectClock(Services.Clocks.Selected); FWorkspace.Show; FWorkspace.BringToFront; WorkspacePageChanged(nil); end;
 procedure TDesktopTools.ShowClocks(Sender:TObject);
 begin ConfigureClock(Sender); end;
+procedure TDesktopTools.AdjustClockLayout(Sender:TObject);
+var I,J:Integer;
+begin
+  if Services.Clocks.Collection.Count=0 then begin ConfigureClock(Sender);Exit;end;
+  I:=0;
+  for J:=0 to Services.Clocks.Collection.Count-1 do
+    if Services.Clocks.Collection.Item(J).Enabled then begin I:=J;Break;end;
+  Services.Clocks.Adjust(Services.Clocks.Collection.Item(I));
+end;
 procedure TDesktopTools.WorkspaceLiveCommand(Sender:TObject;Command:TLivePageCommand);
 begin
  case Command of

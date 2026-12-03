@@ -483,7 +483,7 @@ begin
 end;
 
 procedure TCountdownForm.BeginEdit(Sender: TObject);
-begin FTools.ShowClocks(Sender); end;
+begin FTools.AdjustClockLayout(Sender); end;
 
 function TCountdownForm.AttachToDesktop: Boolean;
 begin

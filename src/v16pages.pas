@@ -897,15 +897,20 @@ begin
  if FSelected.Running then FTimerButton.Caption:='暂停'else FTimerButton.Caption:='开始';FPreview.Invalidate;
 end;
 Procedure TClockPage.Adjust(Sender:TObject);
-var M:TClockInstance;O:TJSONObject;
 begin
- if FSelected=nil then Exit;ReadControls;M:=LiveInstance(FSelected.ID);
- if M=nil then begin M:=Services.Clocks.Collection.Add(FSelected.TemplateIndex);O:=FSelected.JSON;try M.Load(O);finally O.Free;end;end;
- FSelected.Enabled:=True;FEnabled.Checked:=True;if FAdjusted.IndexOf(M.ID)<0 then FAdjusted.Add(M.ID);
- Services.Clocks.Adjust(M);GetParentForm(Self).Hide;
+ if FSelected=nil then Exit;
+ ReadControls;
+ if EditClockDesktopLayout(Self,FWorking,FSelected.ID)then begin
+   // Refresh controls before Save reads them, preserving the editor's enabled/monitor choices.
+   Fill;Save;
+ end;
 end;
 procedure TClockPage.DesktopPreview(Sender:TObject);
-begin ReadControls;FAdjusted.Clear;ShowClockDesktopPreview(Self,FWorking);end;
+var SelectedID:string;
+begin
+ ReadControls;SelectedID:='';if FSelected<>nil then SelectedID:=FSelected.ID;
+ if EditClockDesktopLayout(Self,FWorking,SelectedID)then begin Fill;Save;end;
+end;
 Procedure TClockPage.Tick(Sender:TObject);
 var I:Integer;M,Live:TClockInstance;
 Begin

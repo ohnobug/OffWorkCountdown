@@ -28,7 +28,7 @@ begin
     else begin S.Tag:=I+1; S.OnClick:=@Command; end;
     if I=9 then FUndoButton:=S; if I=10 then FRedoButton:=S;
   end;
-  C:=TComboBox.Create(Self); C.Parent:=FToolbar; C.Style:=csDropDownList;
+  C:=TV16Combo.Create(Self); C.Parent:=FToolbar; C.Style:=csDropDownList;
   C.SetBounds(397,9,51,26); C.Items.Add('2 px'); C.Items.Add('3 px'); C.Items.Add('6 px'); C.Items.Add('10 px');
   C.ItemIndex:=1; C.OnChange:=@WidthChanged; C.Hint:='线宽'; C.ShowHint:=True;
   for I:=0 to 4 do

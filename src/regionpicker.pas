@@ -484,6 +484,7 @@ end;
 procedure TRegionPicker.SetInputSuspended(Value:Boolean);
 begin
  FInputSuspended:=Value;
+ if Value then DismissMenus;
  if not Value and(FormStyle<>fsStayOnTop)then begin
   SetWindowPos(Handle,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);
   SetWindowPos(FHeader.Handle,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE);

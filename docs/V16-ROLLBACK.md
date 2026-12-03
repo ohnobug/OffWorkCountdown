@@ -1,5 +1,23 @@
 # V16 本地版本检查点与回退
 
+## dev 全屏时钟布局与尺寸调节
+
+本轮开发在 `dev` 分支进行。大改前基线提交为 `8470f7a1ebcdf26413c0b4a6a48097db6e8e9c72`，标签 `checkpoint-2026-12-03-before-fullscreen-clock-editor` 已推送后才开始改造。完成点使用 `checkpoint-2026-12-03-dev-fullscreen-clock-layout` 标记；未创建 GitHub Release，也未替换线上发布版本。
+
+只撤销本轮全屏布局、四角尺寸调节及随附交互修正：
+
+```powershell
+git revert --no-edit checkpoint-2026-12-03-dev-fullscreen-clock-layout
+```
+
+共享网页改版另有独立提交 `4a1cb71cdcb176c85e3e081697afba981e0ee185`。仅回退共享网页时使用：
+
+```powershell
+git revert --no-edit 4a1cb71cdcb176c85e3e081697afba981e0ee185
+```
+
+回退代码前退出测试程序，保留 `config.json`、便携 `data`、截图、录像和接收文件。时钟缩放只在保存布局时更新；代码回退不删除已保存的数据。当前使用的旧测试 EXE 和本轮新版的 SHA256 记录于本地 `lib/feedback-integration/verification.txt`；原发布版本保持不变。
+
 ## 单文件配置改造
 
 基线为 `a2eb1438`，已推送标签 `checkpoint-2026-12-03-before-single-json-config`。本地完成点由 `checkpoint-2026-12-03-after-single-json-local` 标记：

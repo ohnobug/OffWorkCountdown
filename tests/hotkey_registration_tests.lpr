@@ -49,7 +49,7 @@ begin
 end;
 procedure WriteKeys(const A,B,C:string);
 begin
- Settings:=TJsonSettings.Create('tools');try Settings.WriteString('Screenshot','Hotkey',A);Settings.WriteString('Recording','Hotkey',B);Settings.WriteString('Live','Hotkey',C);Settings.UpdateFile;finally FreeAndNil(Settings);end;
+ Settings:=TJsonSettings.Create('tools');try Settings.WriteString('Screenshot','Hotkey',A);Settings.WriteString('Recording','Hotkey',B);Settings.WriteString('Recording','StopHotkey',B);Settings.WriteString('Recording','PauseHotkey','');Settings.WriteString('Live','Hotkey',C);Settings.WriteString('Live','StopHotkey',C);Settings.UpdateFile;finally FreeAndNil(Settings);end;
 end;
 
 begin
@@ -79,7 +79,7 @@ begin
   // Hold any available unmodified F1/F2/F3. If another app already owns one,
   // leave it alone. Either case prevents an accidental default-key fallback.
   for I:=0 to 2 do Windows.RegisterHotKey(Probe.Handle,ProbeFirst+20+I,HotkeyNoRepeat,VK_F1+I);
-  Config:=LoadToolsConfig;Config.ScreenshotKey:=InitialKeys[0].Caption;Config.RecordKey:=InitialKeys[1].Caption;Config.LiveKey:=InitialKeys[2].Caption;
+  Config:=LoadToolsConfig;Config.ScreenshotKey:=InitialKeys[0].Caption;Config.RecordKey:=InitialKeys[1].Caption;Config.RecordStopKey:=Config.RecordKey;Config.RecordPauseKey:='';Config.LiveKey:=InitialKeys[2].Caption;Config.LiveStopKey:=Config.LiveKey;
   Config.ScreenshotDir:=Base+'\shots';Config.RecordDir:=Base+'\recordings';SaveToolsConfig(Config);
   Check(ValidateToolsConfig(Config,ErrorText),'configured custom combinations pass production validation');
   Observer:=TObserver.Create;Tools:=TDesktopTools.Create(Owner,@Observer.Notice);

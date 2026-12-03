@@ -3,22 +3,78 @@ program V16SettingsTests;
 {$R ../app.res}
 uses Interfaces,Forms,Classes,SysUtils,Math,Types,Windows,Controls,Graphics,StdCtrls,
   ComCtrls,ExtCtrls,Spin,fpjson,LMessages,SettingsDialog,V16Pages,V16Style,V16ScrollBox,
-  DesktopServices,WidgetModel,V16Storage,AppConfig,CursorThemes;
+  DesktopServices,WidgetModel,V16Storage,AppConfig,CursorThemes,V16DesktopPreview;
 type
   TDriver=class
     Cancelled:Integer;
     procedure Cancel(Sender:TObject);
+    procedure CancelStage(Sender:TObject);
   end;
 var F:TClockSettingsForm;Clock:TClockPage;Cursor:TCursorPage;Nav:TListBox;Pages:TPageControl;
   ClockTabs,CursorTabs:TV16Segments;Instances,Roles:TComboBox;Grid,ConfigGrid,CursorGrid:TScrollBox;
   NameEdit:TEdit;HotX,HotY:TSpinEdit;SaveButton,CancelButton,CopyButton,DeleteButton,AdjustButton,TimerButton:TButton;
   C,D,TimerModel,Draft,DuplicateModel:TClockInstance;Driver:TDriver;Bitmap:TBitmap;
   Base,OldBase,Before,OldID,DuplicateID:string;I,J,PPI,Checks,X,Y,OldX,OldY,OldCount,OldInk:Integer;
+  StageMessageHook,StageActivationHook:HHOOK;StageWindow:HWND;StageOriginalProc:WNDPROC;
+  StageCancelled:Boolean;StageError:string;
 
 procedure Check(OK:Boolean;const S:string);
 begin Inc(Checks);if not OK then raise Exception.Create(S);WriteLn('PASS ',S);end;
 procedure TDriver.Cancel(Sender:TObject);
 begin Inc(Cancelled);end;
+// Only this test thread's fullscreen editor is moved offscreen and prevented
+// from activating. The real modal and its Cancel button still execute.
+function OffscreenStageProc(Wnd:HWND;Msg:UINT;WP:WPARAM;LP:LPARAM):LRESULT;stdcall;
+var Pos:PWindowPos;
+begin
+  Result:=CallWindowProcW(StageOriginalProc,Wnd,Msg,WP,LP);
+  if Msg=WM_WINDOWPOSCHANGING then begin Pos:=PWindowPos(LP);Pos^.x:=20000;Pos^.y:=20000;Pos^.flags:=Pos^.flags and not SWP_NOMOVE;end;
+  if Msg=WM_NCDESTROY then begin StageWindow:=0;StageOriginalProc:=nil;end;
+end;
+function StageMessages(Code:Integer;WP:WPARAM;LP:LPARAM):LRESULT;stdcall;
+var M:PCWPSTRUCT;Win:TWinControl;
+begin
+  if Code>=0 then begin M:=PCWPSTRUCT(LP);Win:=FindControl(M^.hwnd);
+    if(Win<>nil)and(Win.Name='ClockLayoutStage')and(StageWindow=0)then begin
+      StageWindow:=M^.hwnd;StageOriginalProc:=WNDPROC(SetWindowLongPtrW(StageWindow,GWLP_WNDPROC,PtrInt(@OffscreenStageProc)));
+      SetWindowLongPtrW(StageWindow,GWL_EXSTYLE,GetWindowLongPtrW(StageWindow,GWL_EXSTYLE)or WS_EX_NOACTIVATE);
+    end;
+  end;
+  Result:=CallNextHookEx(StageMessageHook,Code,WP,LP);
+end;
+function StageActivation(Code:Integer;WP:WPARAM;LP:LPARAM):LRESULT;stdcall;
+var Win:TWinControl;
+begin
+  if Code=HCBT_ACTIVATE then begin Win:=FindControl(HWND(WP));if(Win<>nil)and(Win.Name='ClockLayoutStage')then Exit(1);end;
+  Result:=CallNextHookEx(StageActivationHook,Code,WP,LP);
+end;
+procedure TDriver.CancelStage(Sender:TObject);
+var K:Integer;Stage:TForm;B:TButton;Bounds:TRect;
+begin
+  for K:=0 to Screen.FormCount-1 do if(Screen.Forms[K].Name='ClockLayoutStage')and Screen.Forms[K].Visible then begin
+    Stage:=Screen.Forms[K];TTimer(Sender).Enabled:=False;GetWindowRect(Stage.Handle,Bounds);
+    if(Bounds.Left<9000)or(Bounds.Top<9000)then StageError:='fullscreen regression did not stay offscreen';
+    B:=TButton(Stage.FindComponent('ClockLayoutCancel'));StageCancelled:=B<>nil;
+    if B<>nil then SendMessageW(B.Handle,BM_CLICK,0,0)else Stage.ModalResult:=mrCancel;
+    Exit;
+  end;
+end;
+procedure CancelledAdjustment;
+var Timer:TTimer;
+begin
+  StageCancelled:=False;StageError:='';StageWindow:=0;StageOriginalProc:=nil;
+  StageMessageHook:=SetWindowsHookExW(WH_CALLWNDPROC,@StageMessages,0,GetCurrentThreadID);
+  StageActivationHook:=SetWindowsHookExW(WH_CBT,@StageActivation,0,GetCurrentThreadID);
+  Timer:=TTimer.Create(nil);Timer.Enabled:=False;Timer.Interval:=20;Timer.OnTimer:=@Driver.CancelStage;
+  try
+    Check((StageMessageHook<>0)and(StageActivationHook<>0),'settings adjustment test isolates its actual modal offscreen');
+    Timer.Enabled:=True;AdjustButton.Click;
+    Check(StageCancelled and(StageError=''),'settings Adjust opens the full stage and its real Cancel button discards the draft');
+  finally
+    Timer.Free;if(StageWindow<>0)and Assigned(StageOriginalProc)then SetWindowLongPtrW(StageWindow,GWLP_WNDPROC,PtrInt(StageOriginalProc));
+    if StageActivationHook<>0 then UnhookWindowsHookEx(StageActivationHook);if StageMessageHook<>0 then UnhookWindowsHookEx(StageMessageHook);
+  end;
+end;
 function Owned(Owner:TComponent;Kind:TClass;const Caption:string=''):TComponent;
 var K:Integer;O:TComponent;Text:string;
 begin
@@ -244,7 +300,7 @@ begin
   Loaded:=DiskModel(AID);try Check((Loaded<>nil)and(Loaded.Name='first'),'starting timer does not commit unrelated draft fields');finally Loaded.Free;end;
   CancelButton.Click;Check(TimerModel.Running,'cancel configuration preserves explicitly started timer');TimerModel.ToggleTimer;
   TimerModel.AccumulatedMS:=93000;Services.Clocks.Save;
-  Clock.SelectInstance(C);NameEdit.Text:='must not follow adjust';AdjustButton.Click;
+  Clock.SelectInstance(C);NameEdit.Text:='must not follow adjust';CancelledAdjustment;
   Check(C.Name='first','adjust action does not copy configuration draft to live model');
   Services.Clocks.Save;Loaded:=DiskModel(AID);try Check((Loaded<>nil)and(Loaded.Name='first'),'position save cannot persist a configuration draft');finally Loaded.Free;end;
   CancelButton.Click;Clock.SelectInstance(C);Check(NameEdit.Text='first','adjusting position does not reset the cancellation baseline');C.Enabled:=False;Services.Clocks.Refresh;

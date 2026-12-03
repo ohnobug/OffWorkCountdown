@@ -22,7 +22,7 @@ begin
   SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));
   Driver:=TDriver.Create; Owner:=TForm.CreateNew(nil); Tools:=nil;
   try
-    Config:=LoadToolsConfig; Config.ScreenshotKey:='Ctrl+Shift+F10'; Config.RecordKey:='Ctrl+Shift+F11'; Config.LiveKey:='Ctrl+Shift+F13';
+    Config:=LoadToolsConfig; Config.ScreenshotKey:='Ctrl+Shift+F10'; Config.RecordKey:='Ctrl+Shift+F11';Config.RecordStopKey:=Config.RecordKey;Config.RecordPauseKey:=''; Config.LiveKey:='Ctrl+Shift+F13';Config.LiveStopKey:=Config.LiveKey;
     Config.ScreenshotDir:=Base+'\shots'; Config.RecordDir:=Base+'\recordings'; SaveToolsConfig(Config);
     Tools:=TDesktopTools.Create(Owner,nil); Tools.OnSettingsChanged:=@Driver.SettingsChanged;
     Tools.ShowLibrary(nil); Workspace:=FindWorkspace;

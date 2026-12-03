@@ -66,7 +66,7 @@ begin
  Baseline:=Screen.FormCount;Commands.Count:=0;
  EditScreenshotAt(Source,Types.Point(10000,10000),@Commands.Receive,False);
  Editor:=FindEditor;Check(Editor<>nil,'captured pixels open a temporary editing window');
- PinButton:=FindButton(Editor,'贴到屏幕');Check((PinButton<>nil)and(PinButton.Hint='贴到屏幕 Ctrl+T'),'temporary editor offers the explicit pin action');
+ PinButton:=FindButton(Editor,'贴到屏幕');Check((PinButton<>nil)and(PinButton.Tag=8)and Assigned(PinButton.OnClick),'temporary editor offers the explicit pin action');
  Tools:=TForm(PinButton.Parent);Picture:=nil;PenButton:=nil;
  for J:=0 to Editor.ComponentCount-1 do begin
   if Editor.Components[J]is TPaintBox then Picture:=TPaintBox(Editor.Components[J]);

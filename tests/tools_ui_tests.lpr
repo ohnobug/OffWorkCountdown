@@ -119,7 +119,7 @@ begin
       Check(Picker.Active and Picker.Visible,'active session keeps the outline and attached controls visible');
       Picker.OnMouseDown(Picker,mbLeft,[],1,1); Picker.OnMouseMove(Picker,[ssLeft],30,30);
       Check((Picker.Region.Left=100)and(Picker.Region.Right=500),'active region stays fixed to encoder coordinates');
-      Picker.Start; Check((Driver.Starts=1)and(Driver.LastCommand=rcCopyURL),'live primary control copies URL without restarting session');
+      Picker.Start; Check((Driver.Starts=1)and(Driver.LastCommand=rcStop),'live primary control stops an active session without restarting it');
       Picker.PopupMenu.OnPopup(Picker.PopupMenu);
       ReselectItem:=CommandItem(Picker.PopupMenu.Items,10);
       Check((ReselectItem<>nil)and not ReselectItem.Enabled,'region reselection is disabled during active streaming');
