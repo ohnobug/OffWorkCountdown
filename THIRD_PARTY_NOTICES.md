@@ -5,6 +5,7 @@ OffWorkCountdown's own source is licensed under MIT; see [LICENSE](LICENSE). Com
 | Component | Use | License / source |
 | --- | --- | --- |
 | Lazarus LCL / Free Pascal | Native Windows application | Their respective licenses and linking exceptions; [Lazarus](https://www.lazarus-ide.org/), [Free Pascal](https://www.freepascal.org/) |
+| quirc | Offline QR recognition and decoding in every package, including NoOCR | ISC; source pinned to [`f2e4271ae43a15d9263704e07bc86cba5697d74d`](https://github.com/dlbeer/quirc/tree/f2e4271ae43a15d9263704e07bc86cba5697d74d). Copyright Daniel Beer. Full notice retained in `native/quirc/upstream/LICENSE` and distributed as `runtime/qr/quirc-LICENSE.txt`; built with static CRT, without Python or OpenCV. |
 | Python | On-demand local OCR worker | PSF license; portable distribution retains `LICENSE.txt`; [python.org](https://www.python.org/) |
 | lighttpd native Windows build | Viewer HTTP page and WHEP reverse proxy | BSD-style license retained in `runtime/live/lighttpd-LICENSE.txt`; source commit `2ddc51389a139d2b08daf310596c951c1d53dc8d`; [source](https://github.com/lighttpd/lighttpd1.4) |
 | SRS v8.0-d3 / 8.0.74, native Windows x64 | RTMP ingress and browser WebRTC distribution | MIT; `runtime/live/SRS-LICENSE.txt`; linked dependencies retain their own terms listed in [SRS notices](https://www.ossrs.net/lts/en-us/license); [exact upstream source](https://github.com/ossrs/srs/tree/v8.0-d3). Official ZIP and executable SHA256 values are pinned in `tools/live-runtime.json`. |

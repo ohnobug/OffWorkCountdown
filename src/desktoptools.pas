@@ -49,7 +49,7 @@ type
     FPreviousState:TRecordingState;
     FNotice:TToolsNotice;
     procedure ScreenshotCommand(Action:TCaptureAction; Image:TBitmap);
-    procedure StartOCR(Image:TBitmap);
+    function FinishScreenshot(Action:TCaptureAction;Image:TBitmap):Boolean;
     procedure PauseClicked(Sender:TObject);
     procedure StopClicked(Sender:TObject);
     procedure StopLiveClicked(Sender:TObject);
@@ -71,6 +71,9 @@ type
     procedure ReselectLiveRegion;
     function MakeBar(const Title:string; Height:Integer):TForm;
   protected
+    procedure StartOCR(Image:TBitmap);virtual;
+    procedure WriteScreenshotClipboard(Image:TBitmap);virtual;
+    function ChooseScreenshotPath(out Path:string):Boolean;virtual;
     function CreateWorkspace:TClockSettingsForm;virtual;
     procedure ExecuteGlobalAction(Action:TGlobalAction);virtual;
     function RecordingActive:Boolean;virtual;
@@ -258,11 +261,12 @@ begin
    try
     Action:=Selector.Execute(R,Image);
     try
-     if(Action<>caNone)and Assigned(Image)and FConfig.SaveScreenshotHistory then
-      try ArchiveScreenshot(Image,'');except on E:Exception do Notify('截图已保留，但自动保存失败：'+E.Message);end;
-     if Action=caEdit then Selector.EditSelection(Image,@ScreenshotCommand)
-     else if Action=caPin then ShowScreenshotAt(Image,Types.Point(R.Left,R.Top),@ScreenshotCommand)
-     else if Action<>caNone then ScreenshotCommand(Action,Image);
+     if Action=caEdit then Selector.EditSelection(Image,@ScreenshotCommand,@FinishScreenshot,InteractiveSessionWindows)
+     else if Action=caPin then begin FinishScreenshot(caPin,Image);ShowScreenshotAt(Image,Types.Point(R.Left,R.Top),@ScreenshotCommand,InteractiveSessionWindows);end
+     else if Action<>caNone then begin
+       if Action=caCopy then FinishScreenshot(caCopy,Image);
+       ScreenshotCommand(Action,Image);
+     end;
     finally Image.Free;end;
    finally Selector.Free;FPreviousSelectorShow:=nil;end;
   except on E:Exception do Notify('截屏失败：'+E.Message);end;
@@ -284,23 +288,38 @@ end;
 procedure TDesktopTools.OpenScreenshot(Image:TBitmap);
 begin ShowScreenshot(Image,@ScreenshotCommand); end;
 procedure TDesktopTools.ScreenshotCommand(Action:TCaptureAction; Image:TBitmap);
-var D:TSaveDialog;
 begin
   try
     case Action of
-      caCopy:Clipboard.Assign(Image);
-      caSave:begin
-        ForceDirectories(FConfig.ScreenshotDir); D:=TSaveDialog.Create(nil);
-        try
-          D.Title:='保存截图'; D.InitialDir:=FConfig.ScreenshotDir;
-          D.FileName:='截图-'+FormatDateTime('yyyymmdd-hhnnss',Now)+'.png';
-          D.DefaultExt:='png'; D.Filter:='PNG 图片|*.png'; D.Options:=[ofOverwritePrompt,ofPathMustExist];
-          if D.Execute then ArchiveScreenshot(Image,D.FileName);
-        finally D.Free; end;
-      end;
+      caCopy:WriteScreenshotClipboard(Image);
+      caSave:FinishScreenshot(caSave,Image);
       caOcr:StartOCR(Image);
     end;
   except on E:Exception do Notify(E.Message); end;
+end;
+procedure TDesktopTools.WriteScreenshotClipboard(Image:TBitmap);
+begin Clipboard.Assign(Image);end;
+function TDesktopTools.ChooseScreenshotPath(out Path:string):Boolean;
+var D:TSaveDialog;
+begin
+ Path:='';ForceDirectories(FConfig.ScreenshotDir);D:=TSaveDialog.Create(nil);
+ try
+  D.Title:='保存截图';D.InitialDir:=FConfig.ScreenshotDir;D.FileName:='截图-'+FormatDateTime('yyyymmdd-hhnnss',Now)+'.png';
+  D.DefaultExt:='png';D.Filter:='PNG 图片|*.png';D.Options:=[ofOverwritePrompt,ofPathMustExist];
+  Result:=D.Execute;if Result then Path:=D.FileName;
+ finally D.Free;end;
+end;
+function TDesktopTools.FinishScreenshot(Action:TCaptureAction;Image:TBitmap):Boolean;
+var Path:string;
+begin
+ Result:=False;
+ try
+  if Action=caSave then begin
+   if not ChooseScreenshotPath(Path)then Exit;ArchiveScreenshot(Image,Path);Result:=True;
+  end else if Action in[caCopy,caPin]then begin
+   if FConfig.SaveScreenshotHistory then ArchiveScreenshot(Image,'');Result:=True;
+  end;
+ except on E:Exception do Notify('截图已保留，但保存失败：'+E.Message);end;
 end;
 procedure TDesktopTools.ArchiveScreenshot(Image:TBitmap; const Path:string);
 var Target:string; G:TGUID;LibraryIndex:TRecordingLibrary;

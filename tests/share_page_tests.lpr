@@ -9,7 +9,7 @@ begin
  E[1].Name:='{{TITLE}} <script>alert(1)</script>.txt';E[1].RelativePath:=E[1].Name;
  E[2].Name:='目录';E[2].RelativePath:='目录';E[2].Directory:=True;
  Page:=RenderSharePage('test-token','','test-csrf',E,True);
- Check(Pos('<title>IM文件共享 · 桌面工具</title>',Page)>0,'share page uses its IM file sharing product name');
+ Check(Pos('<title>IM文件共享 · 办工具王</title>',Page)>0,'share page uses its IM file sharing product name');
  Check((Pos('id="chat-panel"',Page)>0)and(Pos('id="chat-compose"',Page)>0),'chat includes actual history and compose controls');
  Check(Pos('data-root="/test-token/"',Page)>0,'chat endpoint is anchored at the service root');
  Check(Pos('crypto.getRandomValues',Page)>0,'default numbered nickname uses HTTP-compatible cryptographic random values');

@@ -1,23 +1,140 @@
+param([string]$OutputDirectory=$PSScriptRoot,[string]$DiagnosticsDirectory='')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-$bitmap = [System.Drawing.Bitmap]::new(64, 64)
-$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-$graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-$graphics.Clear([System.Drawing.Color]::Transparent)
-$brush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(22, 28, 38))
-$graphics.FillEllipse($brush, 1, 1, 62, 62)
-$pen = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(151, 233, 182), 4)
-$graphics.DrawEllipse($pen, 12, 12, 40, 40)
-$pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
-$pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-$graphics.DrawLine($pen, 32, 20, 32, 33)
-$graphics.DrawLine($pen, 32, 33, 41, 38)
-$icon = [System.Drawing.Icon]::FromHandle($bitmap.GetHicon())
-$stream = [System.IO.File]::Create((Join-Path $PSScriptRoot 'clock.ico'))
-try { $icon.Save($stream) } finally { $stream.Dispose() }
-$bitmap.Save((Join-Path $PSScriptRoot 'clock.png'), [System.Drawing.Imaging.ImageFormat]::Png)
-$icon.Dispose()
-$pen.Dispose()
-$brush.Dispose()
-$graphics.Dispose()
-$bitmap.Dispose()
+
+# Build actual target-size frames rather than asking GetHicon/Icon.Save to
+# quantize one 64px bitmap into a palette icon. No unmanaged HICON is created.
+$source = @'
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+
+public static class OWCClockIconBuilder {
+    sealed class Frame { public int Size; public byte[] Premultiplied; public byte[] Straight; public byte[] PNG; }
+
+    static Frame Render(int size) {
+        const int samples = 8;
+        int side = size * samples;
+        byte[] high = new byte[side * side * 4];
+        using (Bitmap bitmap = new Bitmap(side, side, PixelFormat.Format32bppPArgb)) {
+            using (Graphics graphics = Graphics.FromImage(bitmap)) {
+                graphics.Clear(Color.Transparent);
+                graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                graphics.CompositingQuality = CompositingQuality.HighQuality;
+                graphics.ScaleTransform(samples, samples);
+                float margin = Math.Max(.375f, size / 64f);
+                using (SolidBrush face = new SolidBrush(Color.FromArgb(22,28,38)))
+                    graphics.FillEllipse(face, margin, margin, size-2*margin, size-2*margin);
+                float width = size / 16f;
+                using (Pen hand = new Pen(Color.FromArgb(151,233,182), width)) {
+                    graphics.DrawEllipse(hand, size*12/64f, size*12/64f, size*40/64f, size*40/64f);
+                    hand.StartCap = LineCap.Round;
+                    hand.EndCap = LineCap.Round;
+                    hand.LineJoin = LineJoin.Round;
+                    if (size == 16) {
+                        // A one-pixel vertical hand sits on pixel centers.
+                        graphics.DrawLine(hand,8.5f,5.5f,8.5f,8.5f);
+                        graphics.DrawLine(hand,8.5f,8.5f,10.5f,9.5f);
+                    } else {
+                        graphics.DrawLine(hand,size/2f,size*20/64f,size/2f,size*33/64f);
+                        graphics.DrawLine(hand,size/2f,size*33/64f,size*41/64f,size*38/64f);
+                    }
+                }
+            }
+            BitmapData data = bitmap.LockBits(new Rectangle(0,0,side,side),ImageLockMode.ReadOnly,PixelFormat.Format32bppPArgb);
+            try { for(int y=0;y<side;y++) Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),high,y*side*4,side*4); }
+            finally { bitmap.UnlockBits(data); }
+        }
+        Frame frame = new Frame { Size=size, Premultiplied=new byte[size*size*4], Straight=new byte[size*size*4] };
+        int count = samples*samples;
+        for(int y=0;y<size;y++) for(int x=0;x<size;x++) {
+            int target=(y*size+x)*4;
+            for(int c=0;c<4;c++) {
+                int sum=0;
+                for(int sy=0;sy<samples;sy++) for(int sx=0;sx<samples;sx++)
+                    sum+=high[((y*samples+sy)*side+x*samples+sx)*4+c];
+                frame.Premultiplied[target+c]=(byte)((sum+count/2)/count);
+            }
+            int alpha=frame.Premultiplied[target+3];
+            frame.Straight[target+3]=(byte)alpha;
+            for(int c=0;c<3;c++) {
+                int value=frame.Premultiplied[target+c];
+                if(value>alpha) throw new InvalidDataException("Invalid premultiplied source pixel.");
+                frame.Straight[target+c]=alpha==0?(byte)0:(byte)Math.Min(255,(value*255+alpha/2)/alpha);
+            }
+        }
+        using(Bitmap bitmap = new Bitmap(size,size,PixelFormat.Format32bppArgb)) {
+            BitmapData data=bitmap.LockBits(new Rectangle(0,0,size,size),ImageLockMode.WriteOnly,PixelFormat.Format32bppArgb);
+            try { for(int y=0;y<size;y++) Marshal.Copy(frame.Straight,y*size*4,IntPtr.Add(data.Scan0,y*data.Stride),size*4); }
+            finally { bitmap.UnlockBits(data); }
+            using(MemoryStream stream=new MemoryStream()) { bitmap.Save(stream,ImageFormat.Png);frame.PNG=stream.ToArray(); }
+        }
+        return frame;
+    }
+
+    static byte[] DIB(Frame frame,bool premultiplied) {
+        int size=frame.Size, maskStride=((size+31)/32)*4;
+        byte[] pixels=premultiplied?frame.Premultiplied:frame.Straight;
+        using(MemoryStream stream=new MemoryStream()) using(BinaryWriter writer=new BinaryWriter(stream)) {
+            writer.Write((uint)40);writer.Write(size);writer.Write(size*2);
+            writer.Write((ushort)1);writer.Write((ushort)32);writer.Write((uint)0);
+            writer.Write((uint)(size*size*4+maskStride*size));
+            writer.Write(0);writer.Write(0);writer.Write((uint)0);writer.Write((uint)0);
+            for(int y=size-1;y>=0;y--) writer.Write(pixels,y*size*4,size*4);
+            for(int y=size-1;y>=0;y--) {
+                byte[] mask=new byte[maskStride];
+                for(int x=0;x<size;x++) if(frame.Premultiplied[(y*size+x)*4+3]==0) mask[x/8]|=(byte)(0x80>>(x%8));
+                writer.Write(mask);
+            }
+            return stream.ToArray();
+        }
+    }
+
+    static void SaveICO(string filename,List<Frame> frames,bool premultiplied) {
+        List<byte[]> images=new List<byte[]>();
+        foreach(Frame frame in frames) images.Add(frame.Size==256?frame.PNG:DIB(frame,premultiplied));
+        using(FileStream stream=File.Create(filename)) using(BinaryWriter writer=new BinaryWriter(stream)) {
+            writer.Write((ushort)0);writer.Write((ushort)1);writer.Write((ushort)frames.Count);
+            int offset=6+16*frames.Count;
+            for(int i=0;i<frames.Count;i++) {
+                writer.Write((byte)(frames[i].Size==256?0:frames[i].Size));writer.Write((byte)(frames[i].Size==256?0:frames[i].Size));
+                writer.Write((byte)0);writer.Write((byte)0);writer.Write((ushort)1);writer.Write((ushort)32);
+                writer.Write((uint)images[i].Length);writer.Write((uint)offset);offset+=images[i].Length;
+            }
+            foreach(byte[] image in images) writer.Write(image);
+        }
+    }
+
+    public static void Generate(string directory,string diagnostics) {
+        Directory.CreateDirectory(directory);
+        List<Frame> frames=new List<Frame>();
+        foreach(int size in new int[]{16,20,24,32,40,48,64,128,256}) frames.Add(Render(size));
+        // ICO DIB pixels are unassociated BGRA. Windows performs its own
+        // premultiplication when loading HICON; filtering still used PArgb.
+        SaveICO(Path.Combine(directory,"clock.ico"),frames,false);
+        File.WriteAllBytes(Path.Combine(directory,"clock.png"),frames[frames.Count-1].PNG);
+        if(!String.IsNullOrEmpty(diagnostics)) {
+            Directory.CreateDirectory(diagnostics);
+            foreach(Frame frame in frames) File.WriteAllBytes(Path.Combine(diagnostics,"clock-"+frame.Size+".png"),frame.PNG);
+            SaveICO(Path.Combine(diagnostics,"clock-premult-debug.ico"),frames,true);
+        }
+    }
+}
+'@
+if (-not ('OWCClockIconBuilder' -as [type])) {
+    $references = @([System.Drawing.Bitmap].Assembly.Location,[System.Drawing.Color].Assembly.Location) | Select-Object -Unique
+    $collections = Join-Path $PSHOME 'ref\System.Collections.dll'
+    if (Test-Path -LiteralPath $collections) { $references += $collections }
+    # Current PowerShell's System.Drawing splits the GDI interfaces into
+    # private Windows assemblies; Windows PowerShell 5 keeps them together.
+    $drawingDirectory = Split-Path -Parent ([System.Drawing.Bitmap].Assembly.Location)
+    $references += @(Get-ChildItem -LiteralPath $drawingDirectory -Filter 'System.Private.Windows.*.dll' | Select-Object -ExpandProperty FullName)
+    Add-Type -TypeDefinition $source -ReferencedAssemblies $references
+}
+[OWCClockIconBuilder]::Generate([IO.Path]::GetFullPath($OutputDirectory),$(if($DiagnosticsDirectory){[IO.Path]::GetFullPath($DiagnosticsDirectory)}else{''}))
+Write-Output 'Generated transparent 32-bit clock frames: 16,20,24,32,40,48,64,128,256.'

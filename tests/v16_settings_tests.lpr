@@ -350,7 +350,7 @@ begin
   Loaded:=DiskModel(AID);try Check((Loaded<>nil)and(Loaded.Name='first'),'starting timer does not commit unrelated draft fields');finally Loaded.Free;end;
   CancelButton.Click;Check(TimerModel.Running,'cancel configuration preserves explicitly started timer');TimerModel.ToggleTimer;
   TimerModel.AccumulatedMS:=93000;Services.Clocks.Save;
-  Clock.SelectInstance(C);NameEdit.Text:='must not follow adjust';CancelledAdjustment;
+  Clock.SelectInstance(C);ClockEnabledBox.Checked:=True;Application.ProcessMessages;Check(AdjustButton.Enabled,'layout entry becomes available after explicitly enabling the working clock');NameEdit.Text:='must not follow adjust';CancelledAdjustment;
   Check(C.Name='first','adjust action does not copy configuration draft to live model');
   Services.Clocks.Save;Loaded:=DiskModel(AID);try Check((Loaded<>nil)and(Loaded.Name='first'),'position save cannot persist a configuration draft');finally Loaded.Free;end;
   CancelButton.Click;Clock.SelectInstance(C);Check(NameEdit.Text='first','adjusting position does not reset the cancellation baseline');C.Enabled:=False;Services.Clocks.Refresh;

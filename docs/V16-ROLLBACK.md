@@ -1,5 +1,23 @@
 # V16 本地版本检查点与回退
 
+## dev 办工具王整合（2026-12-04）
+
+本轮从 `1060b26ac9409f25771d263ea04f3a919b2744a9` 开始。快捷键下拉与原生 IM 基础提交为 `49c302d`，继续截图/二维码改造前已推送标签 `checkpoint-2026-12-04-before-capture-qr-integration`。最终整合提交由 `checkpoint-2026-12-04-dev-im-capture-qr` 标记，其提交号可用 `git rev-parse checkpoint-2026-12-04-dev-im-capture-qr^{commit}` 查询。这里只更新 dev 和本地 2.4.0-dev 测试包，不创建 Release；线上发布版本不变。
+
+仅撤销后续整合，保留快捷键下拉与 IM 基础：
+
+```powershell
+git revert --no-edit checkpoint-2026-12-04-dev-im-capture-qr
+```
+
+撤销本轮全部两笔任务提交、回到本轮开工前功能：
+
+```powershell
+git revert --no-edit checkpoint-2026-12-04-dev-im-capture-qr 49c302d
+```
+
+保留 `config.json`、便携 `data`、截图、录像、共享文件和迁移备份。开机启动是用户主动启用后写入当前 Windows 用户的 Run 项；代码回退不会替用户更改该系统设置，需要关闭时先在新版取消勾选并保存。程序文件回退使用前一份已验证完整包，并继续保留数据。当前生产 EXE/DLL 与 ZIP 的 SHA256 和专项验证汇总记录于本地 `lib/root-integration/`。
+
 ## dev 首开列宽与响应修复（2026-12-04）
 
 基线提交为 `6bcfe1706a4c463566627fb1f2295fe9f8f62221`，改动前已推送标签 `checkpoint-2026-12-04-before-startup-layout-fix`。完成点用 `checkpoint-2026-12-04-dev-startup-layout-fix` 标记，不创建 Release，也不变更线上发布版本。

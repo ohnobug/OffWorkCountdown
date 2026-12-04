@@ -15,7 +15,8 @@ begin
     Instance := CreateMutex(nil, True, 'Local\OffWorkCountdown.SingleInstance.v1');
   if not PreviewMode and (GetLastError = ERROR_ALREADY_EXISTS) then
   begin
-    RequestEvent := OpenEvent(EVENT_MODIFY_STATE, False,
+    RequestEvent:=0;
+    if not FindCmdLineSwitch('startup')then RequestEvent := OpenEvent(EVENT_MODIFY_STATE, False,
       'Local\OffWorkCountdown.OpenSettings.v1');
     if RequestEvent <> 0 then
     begin
@@ -25,7 +26,7 @@ begin
     if Instance <> 0 then CloseHandle(Instance);
     Halt(0);
   end;
-  Application.Title := '桌面工具';
+  Application.Title := '办工具王';
   Application.Scaled := True;
   Application.Initialize;
   Application.ShowMainForm := False;

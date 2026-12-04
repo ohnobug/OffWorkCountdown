@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.15)
+cmake_policy(SET CMP0091 NEW)
+project(OffWorkCountdownQRCode LANGUAGES C)
+if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "Build the Windows x64 DLL with MSVC and static CRT.")
+endif()
+add_library(QRCodeNative SHARED
+  upstream/lib/decode.c upstream/lib/identify.c upstream/lib/quirc.c
+  upstream/lib/version_db.c abi.c exports.def)
+target_include_directories(QRCodeNative PRIVATE upstream/lib)
+target_compile_features(QRCodeNative PRIVATE c_std_11)
+target_compile_definitions(QRCodeNative PRIVATE QUIRC_MAX_REGIONS=65534)
+set_property(TARGET QRCodeNative PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)
+target_compile_options(QRCodeNative PRIVATE /O2 /W3 /utf-8)
+target_link_options(QRCodeNative PRIVATE /OPT:REF /OPT:ICF /INCREMENTAL:NO)

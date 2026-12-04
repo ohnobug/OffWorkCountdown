@@ -1,4 +1,7 @@
 lib/
+!native/quirc/upstream/lib/
+!native/quirc/upstream/lib/*.c
+!native/quirc/upstream/lib/*.h
 bin/
 backup/
 dist/

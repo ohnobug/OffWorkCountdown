@@ -65,9 +65,9 @@ procedure TinyFile(const Path:string);
 var S:TFileStream;B:Byte;
 begin S:=TFileStream.Create(Path,fmCreate);try B:=1;S.WriteBuffer(B,1);finally S.Free;end;end;
 procedure CheckColumns(Recording:Boolean);
-var N,K,Total:Integer;Info:TScrollInfo;
+var N,K,Total:Integer;Info:TScrollInfo;Row:TRect;
 begin
- Pump;N:=4+Ord(Recording);Check(List.Columns.Count=N,'real list has '+IntToStr(N)+' columns at '+IntToStr(PPI));
+ Pump;if List.Items.Count>0 then begin Row:=List.Items[0].DisplayRect(drBounds);Check((Row.Bottom-Row.Top>=MulDiv(34,PPI,96))and(Row.Bottom-Row.Top<=MulDiv(38,PPI,96)),'native media row scales without clipping its icon at '+IntToStr(PPI));end;N:=4+Ord(Recording);Check(List.Columns.Count=N,'real list has '+IntToStr(N)+' columns at '+IntToStr(PPI));
  for K:=0 to List.Columns.Count-1 do if not Recording then Check(List.Columns[K].Caption<>'时长','screenshots do not expose a duration column');
  Total:=0;for K:=0 to List.Columns.Count-1 do Inc(Total,SendMessageW(List.Handle,LVM_GETCOLUMNWIDTH,K,0));Windows.GetClientRect(List.Handle,R);
  Check(Abs(Total-(R.Right-R.Left-1))<=1,Format('columns fill actual native client at %d (sum=%d, client=%d)',[PPI,Total,R.Right-R.Left]));

@@ -63,13 +63,24 @@ begin
       Pic.Free;Pic:=nil;Bitmap.Free;Bitmap:=nil;
       A.X:=Screen.Monitors[0].WorkareaRect.Left+90;A.Y:=Screen.Monitors[0].WorkareaRect.Top+180;A.Monitor:=0;A.Enabled:=False;Before:=LayoutString(A);
       Stage:=TStageAccess.CreateEditor(nil,C,A.ID);
+      Check((Stage.SelectedClock=nil)and not Stage.Session.Find(A.ID).Enabled,'disabled selection is never made visible or enabled by layout editor');
+      Check(Stage.FindComponent('ClockLayoutEnable')=nil,'layout editor cannot enable an unchecked instance');
+      Stage.Session.Commit;Check(not A.Enabled and(C.Count=1),'saving empty adjustment preserves disabled instances');Stage.Free;Stage:=nil;
+      A.Enabled:=True;Before:=LayoutString(A);
+      B:=C.Add(0);B.Enabled:=False;B.Monitor:=0;B.X:=A.X+500;B.Y:=A.Y;
+      Stage:=TStageAccess.CreateEditor(nil,C,B.ID);Stage.SetBounds(20000,20000,Stage.Width,Stage.Height);
+      Check((Stage.SelectedClock<>nil)and(Stage.SelectedClock.ID=A.ID),'unchecked sidebar selection falls back to an already-enabled clock');
+      R:=Stage.WidgetRect(Stage.Session.Find(B.ID));Check(Stage.ContextMenuAt(R.Left+20,R.Top+20)=nil,'disabled clock has no visible or interactive adjustment target');
+      Stage.Session.Commit;Check((C.Count=2)and not B.Enabled,'saving visible clocks retains the disabled configuration');
+      Stage.Free;Stage:=nil;C.Remove(B);Before:=LayoutString(A);
+      Stage:=TStageAccess.CreateEditor(nil,C,A.ID);
       Wall:=TPaintBox(Stage.FindComponent('ClockLayoutCanvas'));Combo:=TComboBox(Stage.FindComponent('ClockLayoutMonitor'));
       Save:=TButton(Stage.FindComponent('ClockLayoutSave'));Cancel:=TButton(Stage.FindComponent('ClockLayoutCancel'));Enable:=TCheckBox(Stage.FindComponent('ClockLayoutEnable'));
       Check((Stage.Name='ClockLayoutStage')and(Wall<>nil)and(Combo<>nil)and(Save<>nil)and(Cancel<>nil),'native fullscreen editor exposes real controls');
       R:=Screen.Monitors[0].BoundsRect;Check(EqualRect(Stage.BoundsRect,R),'editor covers selected physical monitor bounds exactly');
       Check((Combo.Items.Count=Screen.MonitorCount)and(Pos('×',Combo.Items[0])>0),'monitor selector lists every real display with resolution');
       Check(not Save.Default and not Cancel.Cancel,'buttons do not bypass configured confirm/cancel keys');
-      Check(Enable.Visible and Enable.Checked,'disabled selected instance explicitly offers enabling on Save');
+      Check(Enable=nil,'adjustment toolbar contains only display, scale, save and cancel');
       Check(LayoutString(A)=Before,'opening fullscreen editor has no formal-model side effects');
       Stage.SetBounds(20000,20000,Stage.Width,Stage.Height); // never show over the user desktop
       Bitmap:=TBitmap.Create;try Bitmap.SetSize(Stage.Width,Stage.Height);Stage.RenderScene(Bitmap.Canvas);

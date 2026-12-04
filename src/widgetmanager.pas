@@ -268,7 +268,7 @@ Type
                                           '复位','删除');
 
     Var I: Integer;
-      MI: TMenuItem;
+      MI,DisplaysMenu: TMenuItem;
     Begin
       inherited Create;
       FHostOverride:=HostOverride;
@@ -283,6 +283,11 @@ Type
           MI.OnClick := @MenuClick;
           FMenu.Items.Add(MI);
         End;
+      DisplaysMenu:=TMenuItem.Create(FMenu);DisplaysMenu.Caption:='移动到显示器';FMenu.Items.Add(DisplaysMenu);
+      for I:=0 to Screen.MonitorCount-1 do begin
+        MI:=TMenuItem.Create(FMenu);MI.Caption:='屏 '+IntToStr(I+1);if Screen.Monitors[I].Primary then MI.Caption:=MI.Caption+' · 主屏';
+        MI.Tag:=1000+I;MI.RadioItem:=True;MI.OnClick:=@MenuClick;DisplaysMenu.Add(MI);
+      end;
       FTimer := TTimer.Create(Nil);
       FTimer.Interval := 33;
       FTimer.OnTimer := @Tick;
@@ -485,19 +490,23 @@ Begin
 End;
 Procedure TWidgetManager.Popup(W:TDesktopWidget);
 
-Var P: TPoint;
+Var P: TPoint;I:Integer;
 Begin
   FSelected := W.Model;
   FMenu.Items[1].Checked := FSelected.Locked;
   FMenu.Items[2].Checked := FSelected.ClickThrough;
   FMenu.Items[3].Visible := FSelected.TemplateIndex In[14..19];
   FMenu.Items[4].Visible := FMenu.Items[3].Visible;
+  for I:=0 to FMenu.Items[6].Count-1 do FMenu.Items[6].Items[I].Checked:=I=FSelected.Monitor;
   GetCursorPos(P);
   FMenu.PopUp(P.X,P.Y);
 End;
 Procedure TWidgetManager.MenuClick(Sender:TObject);
 Begin
   If FSelected=Nil Then Exit;
+  if TMenuItem(Sender).Tag>=1000 then begin
+    MoveToMonitor(FSelected,TMenuItem(Sender).Tag-1000,0);Save;Refresh;Exit;
+  end;
   Case TMenuItem(Sender).Tag Of
     0: Configure(FSelected);
     1: FSelected.Locked := Not FSelected.Locked;

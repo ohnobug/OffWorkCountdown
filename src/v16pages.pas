@@ -25,10 +25,14 @@ Type
       FPort: TSpinEdit;
       FUpload: TCheckBox;
       FStatus: TLabel;
-      FStart,FBrowse,FCopyURL:TButton;FPermission:TLabel;
+      FStart,FBrowse,FCopyURL:TButton;
+      FFixed:TV16CheckBox;FAddressMode:TLabel;
       FUpdatingUpload:Boolean;
       procedure UpdateState;
       procedure UploadChanged(Sender:TObject);
+      procedure UploadLabelClick(Sender:TObject);
+      procedure FixedChanged(Sender:TObject);
+      procedure FixedLabelClick(Sender:TObject);
       Procedure Browse(Sender:TObject);
       Procedure Toggle(Sender:TObject);
       Procedure CopyURL(Sender:TObject);
@@ -209,14 +213,17 @@ begin
   Card:=V16Card(Self,Scroll,Types.Rect(0,0,555,181),'共享设置');
   L('共享目录',13,35,Card);FRoot:=E(C.Root,13,58,451,Card);FBrowse:=B('选择目录',472,58,72,@Browse,Card);
   L('服务端口',13,108,Card);FPort:=N(C.Port,1024,65535,444,101,100,Card);V16Rule(Self,Card,138,555);
-  L('允许接收文件',13,146,Card);FUpload:=CB('',527,143,Card);FUpload.Width:=16;FUpload.Checked:=C.Upload;FUpload.OnChange:=@UploadChanged;
+  with L('允许上传',13,146,Card)do begin Name:='ShareUploadLabel';Cursor:=crHandPoint;OnClick:=@UploadLabelClick;end;
+  FUpload:=CB('',527,143,Card);FUpload.Name:='ShareUploadAllowed';FUpload.Width:=16;FUpload.Checked:=C.Upload;FUpload.OnChange:=@UploadChanged;
   Card:=V16Card(Self,Scroll,Types.Rect(0,189,555,360),'服务状态');
   L('运行状态',13,41,Card);FStatus:=L('● 未运行',430,41,Card);FStatus.AutoSize:=False;FStatus.Width:=114;FStatus.Alignment:=taRightJustify;
-  L('访问权限',13,71,Card);FPermission:=L('仅浏览、下载',375,71,Card);with FPermission do begin AutoSize:=False;Width:=169;Alignment:=taRightJustify;end;
+  L('地址模式',13,71,Card);
+  FAddressMode:=L('',405,71,Card);FAddressMode.AutoSize:=False;FAddressMode.Width:=88;FAddressMode.Alignment:=taRightJustify;FAddressMode.Cursor:=crHandPoint;FAddressMode.OnClick:=@FixedLabelClick;
+  FFixed:=TV16CheckBox.Create(Self);FFixed.Name:='ShareFixedAddress';FFixed.Caption:='';FFixed.Parent:=Card;FFixed.SetBounds(505,66,38,24);FFixed.SwitchStyle:=True;FFixed.OnChange:=@FixedChanged;
   L('访问地址',13,101,Card);FURL:=E('',13,125,467,Card);FURL.ReadOnly:=True;FURL.TextHint:='服务未启动';
   FCopyURL:=B('复制',488,125,54,@CopyURL,Card);
   Card:=V16Card(Self,Scroll,Types.Rect(0,368,555,528),'使用说明');
-  with L('同一网络的设备可通过浏览器下载文件；允许接收文件后，',13,39,Card)do Font.Height:=-12;
+  with L('同一网络的设备可通过浏览器聊天、下载文件；允许上传后，',13,39,Card)do Font.Height:=-12;
   with L('对方把文件拖入网页即可上传。',13,60,Card)do Font.Height:=-12;
   L('监听地址',13,96,Card);FAddress:=Combo('',235,89,309,Card);FAddress.Style:=csDropDown;ShareAddresses(FAddress.Items);FAddress.Text:=C.Address;
   FStart:=B('开启服务',472,510,72,@Toggle,Scroll);TV16Button(FStart).Primary:=True;
@@ -226,10 +233,20 @@ procedure TSharePage.UpdateState;
 var Active:Boolean;
 begin
  Active:=Services.Share.Running;FRoot.Enabled:=not Active;FBrowse.Enabled:=not Active;FPort.Enabled:=not Active;FUpload.Enabled:=True;FAddress.Enabled:=not Active;
- FUpdatingUpload:=True;try FUpload.Checked:=Services.Share.UploadAllowed;finally FUpdatingUpload:=False;end;
+ FUpdatingUpload:=True;try FUpload.Checked:=Services.Share.UploadAllowed;FFixed.Checked:=Services.Share.FixedAddress;finally FUpdatingUpload:=False;end;
  FStart.Caption:='开启服务';FStatus.Caption:='● 未运行';FStatus.Font.Color:=V16Muted;FURL.Text:='';FCopyURL.Enabled:=Active;
  if Active then begin FStart.Caption:='停止服务';FStatus.Caption:='● 共享中';FStatus.Font.Color:=$5E8625;FURL.Text:=Services.Share.URL;end;
- FPermission.Caption:='仅浏览、下载';if FUpload.Checked then FPermission.Caption:='浏览、下载、上传';
+ if FFixed.Checked then FAddressMode.Caption:='固定地址'else FAddressMode.Caption:='随机地址';
+end;
+procedure TSharePage.UploadLabelClick(Sender:TObject);
+begin FUpload.Checked:=not FUpload.Checked;end;
+procedure TSharePage.FixedLabelClick(Sender:TObject);
+begin FFixed.Checked:=not FFixed.Checked;end;
+procedure TSharePage.FixedChanged(Sender:TObject);
+begin
+ if FUpdatingUpload then Exit;
+ try Services.Share.SetFixedAddress(FFixed.Checked);UpdateState;
+ except on E:Exception do begin UpdateState;MessageDlg(E.Message,mtError,[mbOK],0);end;end;
 end;
 procedure TSharePage.UploadChanged(Sender:TObject);
 begin
@@ -659,6 +676,7 @@ begin
   FGrid.DisableAlign;try while FGrid.ControlCount>0 do FGrid.Controls[0].Free;J:=0;RowY:=0;RowH:=0;CountEnabled:=0;
     for I:=0 to FWorking.Count-1 do if FWorking.Item(I).Enabled then Inc(CountEnabled);
     FEnabledCount.Caption:='已启用 '+IntToStr(CountEnabled)+' 个';
+    FAdjust.Enabled:=CountEnabled>0;
     for I:=0 to 35 do AddTile(I,I,BaseModel(I));
     for I:=0 to FWorking.Count-1 do begin M:=FWorking.Item(I);if M<>BaseModel(M.TemplateIndex)then AddTile(1000+I,M.TemplateIndex,M);end;
   finally FGrid.EnableAlign;end;
@@ -989,8 +1007,10 @@ end;
 Procedure TClockPage.Adjust(Sender:TObject);
 var SelectedID:string;I:Integer;
 begin
- if FSelected=nil then Exit;
- ReadControls;SelectedID:=FSelected.ID;
+ if FSelected<>nil then ReadControls;
+ SelectedID:='';if(FSelected<>nil)and FSelected.Enabled then SelectedID:=FSelected.ID;
+ if SelectedID=''then for I:=0 to FWorking.Count-1 do if FWorking.Item(I).Enabled then begin SelectedID:=FWorking.Item(I).ID;Break;end;
+ if SelectedID=''then Exit;
  if EditClockDesktopLayout(Self,FWorking,SelectedID)then begin
    // A stage deletion can remove the former sidebar selection.
    FSelected:=nil;for I:=0 to FWorking.Count-1 do if FWorking.Item(I).ID=SelectedID then FSelected:=FWorking.Item(I);

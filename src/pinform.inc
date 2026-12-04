@@ -1,12 +1,18 @@
-constructor TPinForm.CreatePin(Image:TBitmap;const Origin:TPoint;Handler:TScreenshotCommand;Editing,ShowNow:Boolean;DesktopSource:TBitmap;const DesktopArea:TRect);
+constructor TPinForm.CreatePin(Image:TBitmap;const Origin:TPoint;Handler:TScreenshotCommand;Editing,ShowNow:Boolean;DesktopSource:TBitmap;const DesktopArea:TRect;Completion:TScreenshotCompletion);
 var I:Integer;B:TButton;S:TSpeedButton;C:TComboBox;LabelColor:TLabel;
-const Names:array[0..4]of string=('收起工具栏','提取文本','保存','复制','关闭');
-      Tags:array[0..4]of Integer=(4,2,1,0,3);
+const Names:array[0..5]of string=('收起工具栏','提取文本','二维码','保存','复制','关闭');
+      Tags:array[0..5]of Integer=(4,2,9,1,0,3);
       Hints:array[0..11]of string=('移动图片','矩形','椭圆','箭头','画笔','荧光笔','马赛克','文字','橡皮擦（恢复原图）','撤销','重做','标注颜色');
       Colors:array[0..7]of TColor=($00284DFF,$0000BFFF,$004BD5F6,$0067B94C,$00EBA84C,$00CD6A9E,clWhite,clBlack);
       ColorNames:array[0..7]of string=('红色','橙色','黄色','绿色','蓝色','紫色','白色','黑色');
 begin
-  inherited CreateNew(nil); FEditor:=TImageEditor.Create(Image); FHandler:=Handler;
+  inherited CreateNew(nil); FEditor:=TImageEditor.Create(Image); FHandler:=Handler;FCompletion:=Completion;
+  FEditor.SetSourceOrigin(Origin);FShownViewport:=FEditor.Viewport;
+  if Editing then begin
+    FFrozen:=TBitmap.Create;
+    if DesktopSource<>nil then begin FFrozen.SetSize(DesktopSource.Width,DesktopSource.Height);FFrozen.Canvas.Draw(0,0,DesktopSource);FSourceArea:=DesktopArea;end
+    else begin FFrozen.SetSize(Image.Width,Image.Height);FFrozen.Canvas.Draw(0,0,Image);FSourceArea:=FEditor.Viewport;end;
+  end;
   FZoom:=100; FShowTools:=True; FTool:=atMove;FEditing:=Editing;FInteractive:=ShowNow;
   BorderStyle:=bsNone; FormStyle:=fsStayOnTop; ShowInTaskbar:=stNever; Scaled:=False;
   Caption:='截图 · 拖动图片移动'; Color:=$00251B11; Font.Name:='Microsoft YaHei UI';
@@ -17,12 +23,13 @@ begin
   FToolbar.BorderStyle:=bsNone; FToolbar.FormStyle:=fsStayOnTop; FToolbar.ShowInTaskbar:=stNever;
   FToolbar.Position:=poDesigned; FToolbar.Scaled:=False; FToolbar.Color:=Color;
   FToolbar.Font.Assign(Font); FToolbar.Font.PixelsPerInch:=96; FToolbar.PopupMode:=pmExplicit; FToolbar.PopupParent:=Self;
-  FToolbar.SetBounds(0,0,CaptureToolbarWidth,CaptureToolbarHeight);FToolbar.OnMouseDown:=@MoveImage;
+  FToolbar.SetBounds(0,0,CaptureToolbarWidth,CaptureToolbarHeight);FToolbar.OnMouseDown:=@MoveImage;FToolbar.OnMouseMove:=@PaintMove;FToolbar.OnMouseUp:=@PaintUp;
   FToolbar.OnClose:=@CloseToolbar; FToolbar.KeyPreview:=True; FToolbar.OnKeyDown:=@ClosePin;
   for I:=0 to 11 do
   begin
     S:=TCaptureIconButton.Create(Self); S.Parent:=FToolbar; TCaptureIconButton(S).Kind:=I;
     S.Hint:=Hints[I]; S.ShowHint:=True;
+    if(I=0)and FEditing then S.Hint:='移动选区';
     S.Font.Name:='Segoe UI Symbol'; S.Font.Size:=15; S.Font.Color:=$00E8DED2;
     S.SetBounds(8+I*32,5,30,32); S.Flat:=True;
     if I<=8 then begin S.GroupIndex:=1; S.Tag:=I; S.Down:=I=0; S.OnClick:=@SelectTool; end
@@ -44,11 +51,12 @@ begin
   end;
   B:=TV16Button.Create(Self);B.Parent:=FToolbar;B.Caption:='更多颜色…';B.Tag:=12;TV16Button(B).Dark:=True;B.Font.Height:=-11;
   B.SetBounds(320,44,128,26);B.OnClick:=@Command;
-  for I:=0 to 4 do
+  for I:=0 to 5 do
   begin
     B:=TV16Button.Create(Self);B.Parent:=FToolbar;B.Caption:=Names[I];B.Tag:=Tags[I];TV16Button(B).Dark:=True;B.Font.Height:=-11;
     if(I=0)and FEditing then begin B.Caption:='贴到屏幕';B.Tag:=8;B.Hint:='贴到屏幕';B.ShowHint:=True;TV16Button(B).Primary:=True;end;
-    B.SetBounds(8+I*88,78,80,27);B.OnClick:=@Command;
+    if I=2 then begin B.Hint:='识别二维码';B.ShowHint:=True;end;
+    B.SetBounds(8+I*74,78,70,27);B.OnClick:=@Command;
   end;
   FPicture:=TPaintBox.Create(Self); FPicture.Parent:=Self; FPicture.Align:=alClient;
   FPicture.OnPaint:=@DrawImage; FPicture.OnMouseDown:=@MoveImage;
@@ -57,7 +65,10 @@ begin
   BuildMenu; FPicture.PopupMenu:=FMenu; PopupMenu:=FMenu;
   OnKeyDown:=@ClosePin;OnClose:=@ReleasePin;KeyPreview:=True;
   FShadow:=TImageShadow.Create(Handle);FShadow.SetVisible(False);
-  if FEditing then FOverlay:=TCaptureEditOverlay.CreateOverlay(Self,DesktopSource,DesktopArea);
+  if FEditing then begin
+    FOverlay:=TCaptureEditOverlay.CreateOverlay(Self,DesktopSource,DesktopArea);
+    FOverlay.OnMouseDown:=@OverlayDown;FOverlay.OnMouseMove:=@OverlayMove;FOverlay.OnMouseUp:=@OverlayUp;
+  end;
   SyncColor;RefreshImage;PositionToolbar(nil);
   if ShowNow then begin
     if FOverlay<>nil then begin FOverlay.Visible:=True;ShowWindow(FOverlay.Handle,SW_SHOWNOACTIVATE);end;
@@ -66,11 +77,14 @@ begin
 end;
 
 destructor TPinForm.Destroy;
-begin FreeAndNil(FOverlay);FreeAndNil(FShadow);FreeAndNil(FToolbar);FEditor.Free;inherited Destroy;end;
+begin
+ if(FResizeCapture<>nil)and(GetCaptureControl=FResizeCapture)then SetCaptureControl(nil);
+ FreeAndNil(FResizePreview);FreeAndNil(FFrozen);FreeAndNil(FOverlay);FreeAndNil(FShadow);FreeAndNil(FToolbar);FEditor.Free;inherited Destroy;
+end;
 procedure TPinForm.PositionToolbar(Sender:TObject);
 var Work,R:TRect;W,H,DPI:Integer;ImageMonitor:TMonitor;
 begin
-  if Assigned(FShadow) then FShadow.Update(BoundsRect);
+  if Assigned(FShadow)and not FResizing then FShadow.Update(BoundsRect);
   if FToolbar=nil then Exit;
   ImageMonitor:=Screen.MonitorFromRect(BoundsRect);DPI:=ImageMonitor.PixelsPerInch;
   Work:=ImageMonitor.WorkareaRect;
@@ -82,7 +96,11 @@ begin
   W:=MulDiv(CaptureToolbarWidth,DPI,96);H:=MulDiv(CaptureToolbarHeight,DPI,96);
   R:=ImageToolbarBounds(BoundsRect,Work,W,H,MulDiv(8,ImageMonitor.PixelsPerInch,96));
   FToolbar.SetBounds(R.Left,R.Top,R.Right-R.Left,R.Bottom-R.Top);
-  if FOverlay<>nil then FOverlay.UpdateExclusions(BoundsRect,FToolbar.BoundsRect,FShowTools);
+  if FOverlay<>nil then begin
+    if FResizing then FOverlay.SetSelectionChrome(True,FResizeViewport.Right-FResizeViewport.Left,FResizeViewport.Bottom-FResizeViewport.Top,ImageMonitor.PixelsPerInch)
+    else FOverlay.SetSelectionChrome(True,FEditor.Bitmap.Width,FEditor.Bitmap.Height,ImageMonitor.PixelsPerInch);
+    FOverlay.UpdateExclusions(BoundsRect,FToolbar.BoundsRect,FShowTools);
+  end;
   if FPicture<>nil then UpdateToolCursor;
 end;
 procedure TPinForm.CloseToolbar(Sender:TObject; var AAction:TCloseAction);
@@ -91,13 +109,92 @@ begin
   FShowTools:=False;FToolbar.Hide;
 end;
 procedure TPinForm.DrawImage(Sender:TObject);
-begin FPicture.Canvas.StretchDraw(FPicture.ClientRect,FEditor.Bitmap); end;
-procedure TPinForm.RefreshImage;
+var DPI,W,H:Integer;
 begin
-  SetBounds(Left,Top,Max(1,Round(FEditor.Bitmap.Width*FZoom/100)),Max(1,Round(FEditor.Bitmap.Height*FZoom/100)));
+ if FResizing and(FResizePreview<>nil)then FPicture.Canvas.StretchDraw(FPicture.ClientRect,FResizePreview)
+ else FPicture.Canvas.StretchDraw(FPicture.ClientRect,FEditor.Bitmap);
+ if FEditing then begin
+  DPI:=Screen.MonitorFromRect(BoundsRect).PixelsPerInch;DrawCaptureSelection(FPicture.Canvas,FPicture.ClientRect,DPI);
+  if(FOverlay<>nil)and(Top-MulDiv(42,DPI,96)<FOverlay.Top)then begin
+   if FResizing then begin W:=FResizeViewport.Right-FResizeViewport.Left;H:=FResizeViewport.Bottom-FResizeViewport.Top;end else begin W:=FEditor.Bitmap.Width;H:=FEditor.Bitmap.Height;end;
+   DrawCaptureSize(FPicture.Canvas,FPicture.ClientRect,FPicture.ClientRect,W,H,DPI);
+  end;
+ end;
+end;
+procedure TPinForm.RefreshImage;
+var NewLeft,NewTop:Integer;Viewport:TRect;
+begin
+  NewLeft:=Left;NewTop:=Top;Viewport:=FEditor.Viewport;
+  if FEditing then begin Inc(NewLeft,Round((Viewport.Left-FShownViewport.Left)*FZoom/100));Inc(NewTop,Round((Viewport.Top-FShownViewport.Top)*FZoom/100));end;
+  FShownViewport:=Viewport;
+  SetBounds(NewLeft,NewTop,Max(1,Round(FEditor.Bitmap.Width*FZoom/100)),Max(1,Round(FEditor.Bitmap.Height*FZoom/100)));
   FUndoButton.Enabled:=FEditor.CanUndo; FRedoButton.Enabled:=FEditor.CanRedo;
   FPicture.Invalidate;
 end;
+function TPinForm.ResizeHit(const P:TPoint):Integer;
+var DPI:Integer;
+begin
+ Result:=0;if not FEditing or(FFrozen=nil)or(FFrozen.Width<2)or(FFrozen.Height<2)then Exit;
+ DPI:=Screen.MonitorFromRect(BoundsRect).PixelsPerInch;Result:=CaptureHandleAt(BoundsRect,P,Max(5,MulDiv(6,DPI,96)));
+end;
+function TPinForm.CropFrozen(const Viewport:TRect):TBitmap;
+var Local:TRect;
+begin
+ Result:=TBitmap.Create;
+ try
+  Result.SetSize(Viewport.Right-Viewport.Left,Viewport.Bottom-Viewport.Top);Local:=Viewport;OffsetRect(Local,-FSourceArea.Left,-FSourceArea.Top);
+  Result.Canvas.CopyRect(Types.Rect(0,0,Result.Width,Result.Height),FFrozen.Canvas,Local);
+ except Result.Free;raise;end;
+end;
+procedure TPinForm.BeginResize(Sender:TControl;Index:Integer;const P:TPoint);
+begin
+ FResizeHandle:=Index;FResizeDown:=P;FResizeStart:=FEditor.Viewport;FResizeViewport:=FResizeStart;FResizeWindow:=BoundsRect;
+ FResizing:=True;FMovePending:=False;FDrawing:=False;FResizeCapture:=Sender;
+ if FShadow<>nil then FShadow.SetVisible(False);
+ if FInteractive and Visible then SetCaptureControl(Sender);
+end;
+procedure TPinForm.UpdateResize(const P:TPoint);
+var Viewport:TRect;Base,Preview:TBitmap;DX,DY:Integer;
+begin
+ if not FResizing then Exit;
+ DX:=Round((P.X-FResizeDown.X)*100/FZoom);DY:=Round((P.Y-FResizeDown.Y)*100/FZoom);
+ if FResizeHandle=0 then begin
+   DX:=EnsureRange(DX,FSourceArea.Left-FResizeStart.Left,FSourceArea.Right-FResizeStart.Right);DY:=EnsureRange(DY,FSourceArea.Top-FResizeStart.Top,FSourceArea.Bottom-FResizeStart.Bottom);
+   Viewport:=FResizeStart;OffsetRect(Viewport,DX,DY);
+ end else Viewport:=ResizeCaptureROI(FResizeStart,FSourceArea,FResizeHandle,DX,DY);
+ if EqualRect(Viewport,FResizeViewport)then Exit;
+ Base:=CropFrozen(Viewport);
+ try Preview:=FEditor.ReframePreview(Base,Viewport);finally Base.Free;end;
+ FreeAndNil(FResizePreview);FResizePreview:=Preview;FResizeViewport:=Viewport;
+ SetBounds(FResizeWindow.Left+Round((Viewport.Left-FResizeStart.Left)*FZoom/100),FResizeWindow.Top+Round((Viewport.Top-FResizeStart.Top)*FZoom/100),
+   Max(1,Round((Viewport.Right-Viewport.Left)*FZoom/100)),Max(1,Round((Viewport.Bottom-Viewport.Top)*FZoom/100)));
+ FPicture.Invalidate;
+end;
+procedure TPinForm.EndResize;
+var Base:TBitmap;
+begin
+ if not FResizing then Exit;
+ if(FResizeCapture<>nil)and(GetCaptureControl=FResizeCapture)then SetCaptureControl(nil);FResizeCapture:=nil;
+ try
+  if not EqualRect(FResizeStart,FResizeViewport)then begin Base:=CropFrozen(FResizeViewport);try FEditor.Reframe(Base,FResizeViewport);finally Base.Free;end;end;
+  FShownViewport:=FEditor.Viewport;
+ finally FResizing:=False;FreeAndNil(FResizePreview);RefreshImage;if FShadow<>nil then FShadow.SetVisible(FInteractive);end;
+end;
+procedure TPinForm.OverlayDown(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
+var P:TPoint;Index:Integer;
+begin
+ if(Button<>mbLeft)or not FEditing then Exit;P:=FOverlay.ClientToScreen(Types.Point(X,Y));Index:=ResizeHit(P);
+ if Index<>0 then BeginResize(FOverlay,Index,P)else CommitPin(True);
+end;
+procedure TPinForm.OverlayMove(Sender:TObject;Shift:TShiftState;X,Y:Integer);
+var P:TPoint;Index:Integer;
+begin
+ if not FEditing or(FOverlay=nil)then Exit;
+ P:=FOverlay.ClientToScreen(Types.Point(X,Y));
+ if FResizing then UpdateResize(P)else begin Index:=ResizeHit(P);FOverlay.Cursor:=CaptureHandleCursor(Index);end;
+end;
+procedure TPinForm.OverlayUp(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
+begin if(Button=mbLeft)and FResizing then begin UpdateResize(FOverlay.ClientToScreen(Types.Point(X,Y)));EndResize;end;end;
 function TPinForm.SourcePoint(X,Y:Integer):TPoint;
 begin
   Result:=Types.Point(EnsureRange(Round(X*100/FZoom),0,FEditor.Bitmap.Width-1),
@@ -137,7 +234,7 @@ const Zooms:array[0..6]of Integer=(25,50,75,100,150,200,400);
 begin
   FMenu:=TPopupMenu.Create(Self); FMenu.OnPopup:=@PrepareMenu;
   FPinMenu:=Item(FMenu.Items,'贴到屏幕',8);FPinMenu.Visible:=FEditing;
-  Item(FMenu.Items,'复制图像',0); Item(FMenu.Items,'图像另存为…',1); Item(FMenu.Items,'提取文本',2);
+  Item(FMenu.Items,'复制图像',0); Item(FMenu.Items,'图像另存为…',1); Item(FMenu.Items,'提取文本',2);Item(FMenu.Items,'识别二维码',9);
   Item(FMenu.Items,'-',-1);
   FToolbarMenu:=Item(FMenu.Items,'显示工具栏',4); FShadowMenu:=Item(FMenu.Items,'窗口阴影',5);
   Sub:=Item(FMenu.Items,'缩放',-1);
@@ -183,7 +280,9 @@ var CaptureAction:TCaptureAction; CommandId,I:Integer; D:TColorDialog; B:TBitmap
 begin
   CommandId:=TComponent(Sender).Tag;
   case CommandId of
-    0:begin CopyImage;Exit;end;1:CaptureAction:=caSave;2:CaptureAction:=caOcr;
+    0:begin CopyImage;Exit;end;
+    1:begin if Assigned(FCompletion)then begin CompleteCapture(caSave);Exit;end;CaptureAction:=caSave;end;
+    2:CaptureAction:=caOcr;
     3:begin Close; Exit; end;
     4:begin
       if FEditing then begin FShowTools:=True;FToolbar.Visible:=FInteractive;PositionToolbar(nil);Exit;end;
@@ -204,6 +303,7 @@ begin
       Exit;
     end;
     8:begin CommitPin;Exit;end;
+    9:begin ShowScreenshotQRCode(Self,FEditor.Bitmap,FInteractive);Exit;end;
     10:begin FEditor.Undo; RefreshImage; Exit; end;
     11:begin FEditor.Redo; RefreshImage; Exit; end;
     12:begin
@@ -221,14 +321,17 @@ begin
   else if CaptureAction=caCopy then Clipboard.Assign(FEditor.Bitmap);
 end;
 procedure TPinForm.MoveImage(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
-var AnnotationText:string;
+var AnnotationText:string;Index:Integer;P:TPoint;
 begin
   if Button<>mbLeft then Exit;
   if Sender=FToolbar then
   begin
     if FLocked then Exit;
+    if FEditing then begin FMoveDown:=FToolbar.ClientToScreen(Types.Point(X,Y));FMoveOrigin:=Types.Point(Left,Top);FMovePending:=True;if FInteractive and Visible then SetCaptureControl(FToolbar);Exit;end;
     SetCaptureControl(nil); Windows.ReleaseCapture; SendMessage(Handle,WM_NCLBUTTONDOWN,HTCAPTION,0); Exit;
   end;
+  P:=FPicture.ClientToScreen(Types.Point(X,Y));Index:=ResizeHit(P);
+  if Index<>0 then begin BeginResize(FPicture,Index,P);Exit;end;
   if FTool=atMove then
   begin
     if FLocked then Exit;
@@ -243,18 +346,27 @@ begin
   FDrawing:=True;if Visible then SetCaptureControl(FPicture);FEditor.BeginStroke(FTool,SourcePoint(X,Y));
 end;
 procedure TPinForm.PaintMove(Sender:TObject; Shift:TShiftState; X,Y:Integer);
-var P:TPoint; DX,DY:Integer;
+var P:TPoint; DX,DY,Index:Integer;Input:TControl;
 begin
+  Input:=FPicture;if Sender is TControl then Input:=TControl(Sender);P:=Input.ClientToScreen(Types.Point(X,Y));
+  if FResizing then begin UpdateResize(P);Exit;end;
   if FMovePending then
   begin
-    P:=FPicture.ClientToScreen(Types.Point(X,Y)); DX:=P.X-FMoveDown.X; DY:=P.Y-FMoveDown.Y;
-    if (Abs(DX)>=GetSystemMetrics(SM_CXDRAG))or(Abs(DY)>=GetSystemMetrics(SM_CYDRAG)) then SetBounds(FMoveOrigin.X+DX,FMoveOrigin.Y+DY,Width,Height);
+    DX:=P.X-FMoveDown.X; DY:=P.Y-FMoveDown.Y;
+    if (Abs(DX)>=GetSystemMetrics(SM_CXDRAG))or(Abs(DY)>=GetSystemMetrics(SM_CYDRAG))then begin
+      if FEditing then begin FMovePending:=False;BeginResize(Input,0,FMoveDown);UpdateResize(P);end
+      else SetBounds(FMoveOrigin.X+DX,FMoveOrigin.Y+DY,Width,Height);
+    end;
   end
-  else if FDrawing then begin FEditor.MoveStroke(SourcePoint(X,Y)); FPicture.Invalidate; end;
+  else if FDrawing then begin FEditor.MoveStroke(SourcePoint(X,Y)); FPicture.Invalidate;end
+  else begin Index:=ResizeHit(P);if Index<>0 then FPicture.Cursor:=CaptureHandleCursor(Index)else UpdateToolCursor;end;
 end;
 procedure TPinForm.PaintUp(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
+var Input:TControl;
 begin
-  if (Button=mbLeft)and FMovePending then begin FMovePending:=False;if GetCaptureControl=FPicture then SetCaptureControl(nil);Exit;end;
+  Input:=FPicture;if Sender is TControl then Input:=TControl(Sender);
+  if(Button=mbLeft)and FResizing then begin UpdateResize(Input.ClientToScreen(Types.Point(X,Y)));EndResize;Exit;end;
+  if (Button=mbLeft)and FMovePending then begin FMovePending:=False;if(GetCaptureControl=FPicture)or(GetCaptureControl=FToolbar)then SetCaptureControl(nil);Exit;end;
   if (Button<>mbLeft)or not FDrawing then Exit;
   FDrawing:=False;if GetCaptureControl=FPicture then SetCaptureControl(nil);FEditor.EndStroke(SourcePoint(X,Y));RefreshImage;
 end;
@@ -264,20 +376,37 @@ begin
 end;
 procedure TPinForm.CopyImage;
 begin
+  if FResizing then EndResize;
   FMovePending:=False;if GetCaptureControl=FPicture then SetCaptureControl(nil);
   if Assigned(FHandler) then FHandler(caCopy,FEditor.Bitmap) else Clipboard.Assign(FEditor.Bitmap);
+  CompleteCapture(caCopy);
   if FEditing then Close;
 end;
-procedure TPinForm.CommitPin;
-var I:Integer;
+function TPinForm.CompleteCapture(CaptureAction:TCaptureAction):Boolean;
+begin
+ Result:=False;if not Assigned(FCompletion)then Exit;
+ if FResizing then EndResize;
+ if FCompleted and(CaptureAction<>caSave)and(not FEditing or(FCompletedRevision=FEditor.Revision))then Exit(True);
+ Result:=FCompletion(CaptureAction,FEditor.Bitmap);if Result then begin FCompleted:=True;FCompletedRevision:=FEditor.Revision;end;
+end;
+procedure TPinForm.CommitPin(DeferOverlay:Boolean);
+var I:Integer;Overlay:TCaptureEditOverlay;
 begin
   if not FEditing then Exit;
-  FreeAndNil(FOverlay);
+  if FResizing then EndResize;
+  CompleteCapture(caPin);
+  if DeferOverlay and(FOverlay<>nil)then begin
+    // A mask click is dispatched by this very form. Hide immediately, then
+    // let LCL release it after the current native mouse message has returned.
+    Overlay:=FOverlay;FOverlay:=nil;Overlay.Hide;Overlay.Release;
+  end else FreeAndNil(FOverlay);
+  FreeAndNil(FFrozen);
   FEditing:=False;Caption:='截图 · 拖动图片移动';FTool:=atMove;FPicture.Cursor:=crSizeAll;
   FMovePending:=False;FDrawing:=False;if GetCaptureControl=FPicture then SetCaptureControl(nil);
   FShowTools:=False;FToolbar.Hide;FPinMenu.Visible:=False;
+  FPicture.Invalidate;
   for I:=0 to ComponentCount-1 do
-    if(Components[I]is TSpeedButton)and(TSpeedButton(Components[I]).GroupIndex=1)then TSpeedButton(Components[I]).Down:=TSpeedButton(Components[I]).Tag=0;
+    if(Components[I]is TSpeedButton)and(TSpeedButton(Components[I]).GroupIndex=1)then begin TSpeedButton(Components[I]).Down:=TSpeedButton(Components[I]).Tag=0;if TSpeedButton(Components[I]).Tag=0 then TSpeedButton(Components[I]).Hint:='移动图片';end;
   for I:=0 to ComponentCount-1 do
     if(Components[I]is TButton)and(TButton(Components[I]).Tag=8)then begin TButton(Components[I]).Tag:=4;TButton(Components[I]).Caption:='收起工具栏';TButton(Components[I]).Hint:='';if Components[I]is TV16Button then TV16Button(Components[I]).Primary:=False;end;
 end;
@@ -289,7 +418,7 @@ begin
   if EditorShortcutMatches(eaPin,Key,Shift)then begin CommitPin;Key:=0;Exit;end;
   if EditorShortcutMatches(eaUndo,Key,Shift)then begin FEditor.Undo;RefreshImage;Key:=0;Exit;end;
   if EditorShortcutMatches(eaRedo,Key,Shift)then begin FEditor.Redo;RefreshImage;Key:=0;Exit;end;
-  if EditorShortcutMatches(eaSave,Key,Shift)then begin if Assigned(FHandler)then FHandler(caSave,FEditor.Bitmap);Key:=0;Exit;end;
+  if EditorShortcutMatches(eaSave,Key,Shift)then begin if Assigned(FCompletion)then CompleteCapture(caSave)else if Assigned(FHandler)then FHandler(caSave,FEditor.Bitmap);Key:=0;Exit;end;
   if EditorShortcutMatches(eaOCR,Key,Shift)then begin if Assigned(FHandler)then FHandler(caOcr,FEditor.Bitmap);Key:=0;Exit;end;
 end;
 procedure TPinForm.ReleasePin(Sender:TObject; var AAction:TCloseAction);

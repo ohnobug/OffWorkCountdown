@@ -6,7 +6,8 @@ type
   TAnnotationTool=(atMove,atRectangle,atEllipse,atArrow,atPen,atHighlight,atMosaic,atText,atEraser);
   TImageEditSnapshot=class
     Image,Base:TBitmap;
-    constructor Create(Current,Original:TBitmap);
+    Viewport:TRect;
+    constructor Create(Current,Original:TBitmap;const SourceViewport:TRect);
     destructor Destroy; override;
   end;
   TImageEditor=class
@@ -19,6 +20,8 @@ type
     FStroke:Boolean;
     FColor:TColor;
     FWidth:Integer;
+    FViewport:TRect;
+    FRevision:QWord;
     procedure ClearHistory(List:TList);
     procedure PushUndo;
     procedure DrawShape(const P:TPoint; Final:Boolean);
@@ -36,17 +39,22 @@ type
     procedure Redo;
     procedure Transform(Kind:Integer);
     procedure Replace(Image:TBitmap);
+    procedure SetSourceOrigin(const Origin:TPoint);
+    function ReframePreview(NewBase:TBitmap;const NewViewport:TRect):TBitmap;
+    procedure Reframe(NewBase:TBitmap;const NewViewport:TRect);
     function CanUndo:Boolean;
     function CanRedo:Boolean;
     property Bitmap:TBitmap read FImage;
     property Color:TColor read FColor write FColor;
     property LineWidth:Integer read FWidth write FWidth;
+    property Viewport:TRect read FViewport;
+    property Revision:QWord read FRevision;
   end;
 implementation
 function BlendImage(DC:HDC; X,Y,W,H:Integer; SrcDC:HDC; SX,SY,SW,SH:Integer;
   Blend:BLENDFUNCTION):BOOL; stdcall; external 'msimg32.dll' name 'AlphaBlend';
-constructor TImageEditSnapshot.Create(Current,Original:TBitmap);
-begin inherited Create; Image:=TBitmap.Create; Base:=TBitmap.Create; Image.Assign(Current); Base.Assign(Original); end;
+constructor TImageEditSnapshot.Create(Current,Original:TBitmap;const SourceViewport:TRect);
+begin inherited Create; Image:=TBitmap.Create; Base:=TBitmap.Create; Image.Assign(Current); Base.Assign(Original);Viewport:=SourceViewport;end;
 destructor TImageEditSnapshot.Destroy;
 begin Image.Free; Base.Free; inherited Destroy; end;
 constructor TImageEditor.Create(Image:TBitmap);
@@ -54,6 +62,7 @@ begin
   inherited Create; FImage:=TBitmap.Create; FBase:=TBitmap.Create; FBefore:=TBitmap.Create;
   FImage.Assign(Image); FBase.Assign(FImage);
   FUndo:=TList.Create; FRedo:=TList.Create; FColor:=$00284DFF; FWidth:=3;
+  FViewport:=Types.Rect(0,0,Image.Width,Image.Height);
 end;
 destructor TImageEditor.Destroy;
 begin ClearHistory(FUndo); ClearHistory(FRedo); FUndo.Free; FRedo.Free; FImage.Free; FBase.Free; FBefore.Free; inherited Destroy; end;
@@ -63,7 +72,8 @@ begin for I:=0 to List.Count-1 do TObject(List[I]).Free; List.Clear; end;
 procedure TImageEditor.PushUndo;
 var Limit:Integer;
 begin
-  FUndo.Add(TImageEditSnapshot.Create(FImage,FBase)); ClearHistory(FRedo);
+  Inc(FRevision);
+  FUndo.Add(TImageEditSnapshot.Create(FImage,FBase,FViewport)); ClearHistory(FRedo);
   Limit:=Max(1,Min(20,(64*1024*1024) div Max(1,Int64(FImage.Width)*FImage.Height*6)));
   while FUndo.Count>Limit do begin TObject(FUndo[0]).Free; FUndo.Delete(0); end;
 end;
@@ -75,15 +85,17 @@ procedure TImageEditor.Undo;
 var S:TImageEditSnapshot;
 begin
   if not CanUndo then Exit;
-  FRedo.Add(TImageEditSnapshot.Create(FImage,FBase)); S:=TImageEditSnapshot(FUndo.Last); FUndo.Delete(FUndo.Count-1);
-  FImage.Assign(S.Image); FBase.Assign(S.Base); S.Free;
+  Inc(FRevision);
+  FRedo.Add(TImageEditSnapshot.Create(FImage,FBase,FViewport)); S:=TImageEditSnapshot(FUndo.Last); FUndo.Delete(FUndo.Count-1);
+  FImage.Assign(S.Image); FBase.Assign(S.Base);FViewport:=S.Viewport;S.Free;
 end;
 procedure TImageEditor.Redo;
 var S:TImageEditSnapshot;
 begin
   if not CanRedo then Exit;
-  FUndo.Add(TImageEditSnapshot.Create(FImage,FBase)); S:=TImageEditSnapshot(FRedo.Last); FRedo.Delete(FRedo.Count-1);
-  FImage.Assign(S.Image); FBase.Assign(S.Base); S.Free;
+  Inc(FRevision);
+  FUndo.Add(TImageEditSnapshot.Create(FImage,FBase,FViewport)); S:=TImageEditSnapshot(FRedo.Last); FRedo.Delete(FRedo.Count-1);
+  FImage.Assign(S.Image); FBase.Assign(S.Base);FViewport:=S.Viewport;S.Free;
 end;
 procedure TImageEditor.BeginStroke(Tool:TAnnotationTool; const P:TPoint);
 begin
@@ -208,7 +220,39 @@ begin
   finally Source.Free; Dest.Free; end;
 end;
 procedure TImageEditor.Transform(Kind:Integer);
-begin PushUndo; ApplyTransform(FImage,Kind); ApplyTransform(FBase,Kind); end;
+begin PushUndo; ApplyTransform(FImage,Kind); ApplyTransform(FBase,Kind);FViewport.Right:=FViewport.Left+FImage.Width;FViewport.Bottom:=FViewport.Top+FImage.Height;end;
 procedure TImageEditor.Replace(Image:TBitmap);
-begin PushUndo; FImage.Assign(Image); FBase.Assign(FImage); end;
+begin PushUndo; FImage.Assign(Image); FBase.Assign(FImage);FViewport.Right:=FViewport.Left+FImage.Width;FViewport.Bottom:=FViewport.Top+FImage.Height;end;
+procedure TImageEditor.SetSourceOrigin(const Origin:TPoint);
+begin FViewport:=Types.Rect(Origin.X,Origin.Y,Origin.X+FImage.Width,Origin.Y+FImage.Height);end;
+procedure CopyViewportOverlap(Dest:TBitmap;const DestViewport:TRect;Source:TBitmap;const SourceViewport:TRect);
+var Shared,FromRect,ToRect:TRect;
+begin
+ if not IntersectRect(Shared,SourceViewport,DestViewport)then Exit;
+ FromRect:=Shared;OffsetRect(FromRect,-SourceViewport.Left,-SourceViewport.Top);
+ ToRect:=Shared;OffsetRect(ToRect,-DestViewport.Left,-DestViewport.Top);
+ Dest.Canvas.CopyRect(ToRect,Source.Canvas,FromRect);
+end;
+function TImageEditor.ReframePreview(NewBase:TBitmap;const NewViewport:TRect):TBitmap;
+begin
+ if(NewBase=nil)or(NewBase.Width<>NewViewport.Right-NewViewport.Left)or(NewBase.Height<>NewViewport.Bottom-NewViewport.Top)then raise Exception.Create('Invalid screenshot viewport');
+ Result:=TBitmap.Create;
+ try
+  Result.SetSize(NewBase.Width,NewBase.Height);Result.Canvas.Draw(0,0,NewBase);
+  // Keep exact existing edited pixels in the overlap; expose new frozen source
+  // pixels at the expanded edges. This is a pixel crop, never a bitmap zoom.
+  CopyViewportOverlap(Result,NewViewport,FImage,FViewport);
+ except Result.Free;raise;end;
+end;
+procedure TImageEditor.Reframe(NewBase:TBitmap;const NewViewport:TRect);
+var Image,Clean:TBitmap;
+begin
+ Image:=ReframePreview(NewBase,NewViewport);Clean:=TBitmap.Create;
+ try
+  Clean.SetSize(NewBase.Width,NewBase.Height);Clean.Canvas.Draw(0,0,NewBase);
+  // The eraser also retains an already transformed clean base in the overlap.
+  CopyViewportOverlap(Clean,NewViewport,FBase,FViewport);
+  PushUndo;FImage.Assign(Image);FBase.Assign(Clean);FViewport:=NewViewport;
+ finally Clean.Free;Image.Free;end;
+end;
 end.

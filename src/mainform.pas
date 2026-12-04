@@ -92,7 +92,7 @@ constructor TCountdownForm.Create(AOwner: TComponent);
 var PanelTitle: TLabel; CloseButton: TSpeedButton;
 begin
   inherited CreateNew(AOwner);
-  Caption := '下班倒计时';
+  Caption := '办工具王';
   BorderStyle := bsNone;
   ShowInTaskBar := stNever;
   Position := poDesigned;
@@ -190,8 +190,10 @@ begin
   FOpacitySlider.PageSize := 5;
   FOpacitySlider.OnChange := @OpacityChanged;
   FTray := TTrayIcon.Create(Self);
-  FTray.Icon.LoadFromResourceName(HInstance, 'MAINICON');
-  Application.Icon.Assign(FTray.Icon);
+  Application.Icon.LoadFromResourceName(HInstance,'MAINICON');
+  FTray.Icon.Clear;
+  FTray.Icon.SetSize(GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON));
+  FTray.Icon.LoadFromResourceName(HInstance,'MAINICON');
   FTray.PopupMenu := FMenu;
   FTray.Hint := '单击打开截图与录像 · 右键设置';
   FTray.Visible := not (FindCmdLineSwitch('preview') or FindCmdLineSwitch('-preview'));
@@ -392,8 +394,8 @@ begin
   if GetTickCount64 >= FNextTrayUpdate then
   begin
     FNextTrayUpdate := GetTickCount64 + 1000;
-    FTray.Hint := UTF8String('下班倒计时 ') + CountdownText(FInfo.RemainingSeconds) +
-      UTF8String(' · 单击打开截图与录像 / 右键设置');
+    FTray.Hint := UTF8String('办工具王 ') + CountdownText(FInfo.RemainingSeconds) +
+      UTF8String(' · 单击打开 / 右键菜单');
   end;
   Invalidate;
   if not FEditing and (FComposition <> nil) then
@@ -563,7 +565,7 @@ begin FConfig:=LoadConfig; UpdateMenuCaptions(nil); end;
 
 procedure TCountdownForm.TrayMessage(const AText: string);
 begin
-  FTray.BalloonTitle := '桌面工具';
+  FTray.BalloonTitle := '办工具王';
   FTray.BalloonHint := AText;
   FTray.BalloonFlags := bfInfo;
   FTray.ShowBalloonHint;

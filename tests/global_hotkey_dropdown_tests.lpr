@@ -53,11 +53,17 @@ begin
      Check(Abs(Boxes[I].Width-MulDiv(150,PPI,96))<=1,'global dropdown retains logical width at '+IntToStr(PPI)+' field '+IntToStr(I));
      Boxes[I].HandleNeeded;N:=Boxes[I].ItemIndex;SendMessageW(Boxes[I].Handle,WM_MOUSEWHEEL,WPARAM(Word(SmallInt(-120)))shl 16,0);
      if I=0 then begin Windows.GetWindowRect(Boxes[I].Handle,Bounds);WriteLn('INFO global combo dpi=',PPI,' LCLHeight=',Boxes[I].Height,' nativeHeight=',Bounds.Bottom-Bounds.Top,' selectionHeight=',SendMessageW(Boxes[I].Handle,CB_GETITEMHEIGHT,WPARAM(-1),0));end;
+     Windows.GetWindowRect(Boxes[I].Handle,Bounds);Check((Abs(Boxes[I].Height-MulDiv(31,PPI,96))<=1)and(Abs((Bounds.Bottom-Bounds.Top)-Boxes[I].Height)<=1),'logical and native dropdown heights match at '+IntToStr(PPI));
      Check(Boxes[I].ItemIndex=N,'wheel cannot modify a closed hotkey selection at '+IntToStr(PPI)+' field '+IntToStr(I));
      FillChar(Info,SizeOf(Info),0);Info.cbSize:=SizeOf(Info);Check(Windows.GetComboBoxInfo(Boxes[I].Handle,@Info),'global combo owns a native dropdown list');
      SendMessageW(Info.hwndList,WM_MOUSEWHEEL,WPARAM(Word(SmallInt(-120)))shl 16,0);Check(Boxes[I].ItemIndex=N,'wheel cannot modify the native list choice');
     end;
    end;
+   for J:=0 to 2 do begin
+    N:=96+J*48;Boxes[0].Font.Height:=-MulDiv(13,N,96);TV16Combo(Boxes[0]).LayoutDPI:=N;Windows.GetWindowRect(Boxes[0].Handle,Bounds);
+    Check((Boxes[0].Height=MulDiv(31,N,96))and(Bounds.Bottom-Bounds.Top=Boxes[0].Height),Format('manual monitor DPI %d, layoutDPI=%d LCL=%d native=%d font=%d',[N,TV16Combo(Boxes[0]).LayoutDPI,Boxes[0].Height,Bounds.Bottom-Bounds.Top,Boxes[0].Font.Height]));
+   end;
+   Boxes[0].ParentFont:=True;TV16Combo(Boxes[0]).LayoutDPI:=PPI;
    for I:=0 to 5 do SelectKey(I,'');Check(F.LiveValue.LiveKey='','live action also consumes disabled as empty');Check(SaveButton.Enabled,'six disabled actions remain a valid savable configuration');SaveButton.Click;
    Loaded:=LoadToolsConfig;Check((Loaded.ScreenshotKey='')and(Loaded.RecordKey='')and(Loaded.RecordStopKey='')and(Loaded.RecordPauseKey='')and(Loaded.LiveKey='')and(Loaded.LiveStopKey=''),'Save persists all six disabled actions as empty strings');
    F.Free;F:=nil;OpenSettings;for I:=0 to 11 do Check((Boxes[I].ItemIndex=0)and(Boxes[I].Text='停用'),'new settings restores disabled selection '+IntToStr(I));

@@ -1,16 +1,26 @@
-# Windows capture, OCR, recording and live viewing
+# 办工具王: Windows capture, recognition, recording and streaming
 
-Fully extract the Windows ZIP. If components are missing, use **安装 / 修复组件** in settings or double-click `Install-Components.cmd`. This installs local components in the app folder without replacing system Python. The first component installation needs Internet access. The new tools are Windows features; the Mac edition remains a countdown app.
+**2.4.0-dev is a local Windows test build, not a published Release.** Fully extract the ZIP and run **`办工具王.exe`**. By **ohnobug** · [https://github.com/ohnobug/OffWorkCountdown](https://github.com/ohnobug/OffWorkCountdown) · [MIT](../LICENSE).
+
+If optional components are missing, use **安装 / 修复组件** in settings or `Install-Components.cmd`. Components remain inside the app folder without replacing system Python. Installation may need Internet access; recording itself uses Windows Media Foundation rather than FFmpeg. Windows N editions may require Media Feature Pack. The separate Mac edition remains a basic countdown app.
 
 ## F1 screenshots
 
-Press F1, drag a region and release. The screenshot stays at its original position and size, with the area outside dimmed and the drawing/color toolbar visible. Use the move tool to drag the image; dragging the toolbar background also moves it. Double-click or **复制** copies the image and closes this temporary editor. **保存** saves a PNG and keeps editing available. Only clicking **提取文本** starts local PP-OCR. Opening, moving or saving a screenshot never automatically invokes OCR. Edit the result and click **复制全部文本** to copy it. Escape cancels a selection or closes a screenshot. Right-clicking the image opens a menu.
+Press F1, hover over a window and click its highlighted bounds, or drag a custom region. Temporary editing retains an outside mask, red border and **eight adjustment handles**. The default Move tool moves the selection itself, recropping its new location from the desktop frozen when F1 was pressed. The handles adjust the captured bounds. Double-click or **复制** copies and closes the temporary editor. **保存** saves a PNG and keeps editing available. Only **提取文本** starts local PP-OCR; selecting, moving or saving never automatically invokes it. Edit the result and use **复制全部文本** to copy the text. Escape cancels the current selection or editor.
 
-The toolbar provides move, rectangle, ellipse, arrow, pen, translucent highlight, mosaic, text, eraser, undo/redo, color and stroke width. Pen and text tools have matching pointers. Hover to see tool names. The eraser restores the original pixels of the current source image. Ctrl+Z undoes; Ctrl+Y redoes. Copy/save/OCR use the edited image. Explicitly choosing **贴到屏幕** removes the outside mask and hides the toolbar; double-clicking this pinned image copies it while keeping the pin.
+The toolbar provides move, rectangle, ellipse, arrow, pen, translucent highlight, mosaic, text, eraser, undo/redo, color and stroke width. Pen and text have matching pointers. The eraser restores the current source image's original pixels. Ctrl+Z undoes; Ctrl+Y redoes. Copy/save/OCR use the edited image. Clicking **outside the selection** or choosing **贴到屏幕** completes selection, removes the mask and keeps a pin. Dragging then moves the whole pinned image. Double-clicking it copies without closing it. Clicking outside a pin hides its toolbar; its context menu can show the toolbar or close the image.
 
 The context menu controls toolbar and shadow visibility, zoom, display opacity, rotation/flip/grayscale, clipboard image replacement, position lock and close. Zoom and opacity affect display only: exported images retain source pixel dimensions. The window shadow is excluded from exports and OCR. Image transforms and replacement can be undone.
 
 While selecting with F1, hold **Alt** to see a pixel magnifier, crosshair, desktop coordinates and RGB color. Negative multi-monitor coordinates are retained. While holding Alt, press **Shift** to toggle RGB/HEX and **C** to copy the color. Copying a color does not finish capture or invoke OCR.
+
+![Native screenshot editor with eight handles, dimensions and tools; synthetic content](screenshots/capture-selection-native.png)
+
+## Explicit QR recognition
+
+Choose the toolbar's **二维码** action or **识别二维码** in the image context menu. Recognition uses the bundled offline `QRCodeNative.dll`, without Python or an OCR model. Copy the decoded content, or manually open a supported web link. A QR result never opens a URL automatically. If the DLL is missing, fully extract the app package again.
+
+![Native QR results, copying and manual link opening; synthetic content](screenshots/qr-results-native.png)
 
 ## F2 recording
 
@@ -26,6 +36,26 @@ Defaults are 15 FPS, quality 75 and a 10-viewer cap. The cap can be set to 1–1
 
 ## Settings and hotkey conflicts
 
-The sidebar separates screenshot, recording, live, clock and shortcut settings. The central **快捷键** page and individual feature pages edit the same customizable global shortcuts with two-way synchronization. Clock position adjustment is above the clock library. F12 is reserved by Windows. If Snipaste owns F1/F3, exit it or choose different shortcuts.
+The central **快捷键** page and individual feature pages use synchronized dropdowns for six global actions: screenshot, recording start/stop/pause, and streaming start/stop. Select **停用** to disable a binding. Start/stop for one feature may share a key and toggle according to state; unrelated actions cannot conflict. Local editing actions have separate dropdowns. F12 is reserved by Windows. If another capture app owns a default key, choose a different binding.
 
-Single-click the tray icon to open the workspace, defaulting to the recording list. Repeated clicks reuse the same window. Screenshot lists omit duration; video lists retain it. Double-click an entry to open it; reveal it in Explorer or refresh the list. Screenshot originals are automatically archived by default; turn off **自动保存截图到列表** in screenshot settings to disable that. Manually saved edits are also indexed. Right-click the tray for settings, capture, recording or desktop streaming. All three action labels show their current saved hotkeys and omit disabled keys.
+Clock position adjustment is above the library and includes **enabled clocks only**. The fullscreen editor and real desktop clock context menus offer **移动到显示器** to move an instance to another monitor. Save commits fullscreen edits; Cancel preserves the original desktop.
+
+Single-click the tray icon to open the workspace, defaulting to the recording list. Repeated clicks reuse the same window. Screenshot lists omit duration; video lists retain it. Double-click an entry to open it; reveal it in Explorer or refresh the list. By default, confirming Copy or Pin archives the final image; cancelling an unfinished selection adds no entry. Turn off **自动保存截图到列表** in screenshot settings to disable that. Manually saved edits are also indexed. Right-click the tray for settings, capture, recording or desktop streaming. All three action labels show their current saved hotkeys and omit disabled keys.
+
+## IM file sharing in the browser
+
+The native **IM文件共享** page selects a folder, controls the HTTP service and upload permission, and provides the full URL. **Chat exists on the web page, not in a native chat client.** Other LAN devices open the link to browse, preview, download and chat. Check **允许上传** to allow browser uploads; each file is limited to 100 MB, with no overwrite. Toggling uploads while running leaves chat and downloads available.
+
+The page automatically assigns a random visitor number. Users may change their nickname; only this preference is stored in same-origin `localStorage`, with a memory fallback when storage is unavailable. Messages and credentials are not persisted in browser storage. Enter sends, Shift+Enter inserts a newline. Nicknames accept 24 Unicode codepoints and messages 1000.
+
+Refresh reloads the current service session's latest 200 messages. New messages do not pull users away from older content; a new-message button returns to the latest message. Connection failures retry with status feedback. Failed sends retain their draft and are never automatically replayed.
+
+Random path mode creates a new address on service restart. Fixed path mode retains the URL path, **not the computer's IP address**; network, IP or port changes still require checking and copying the full address. Restarting either mode clears chat and rotates send credentials. An old fixed-URL page offers an explicit Refresh action before sending again.
+
+![Browser-only IM file sharing and chat; synthetic example](screenshots/im-share-desktop.png)
+
+## Start at sign-in and portable data
+
+**帮助与关于 → 启动设置 → 开机启动** is off by default. Enable it and save to start in the background when the current Windows user signs in. No administrator rights are required and settings do not open automatically. After moving the portable folder, open settings and save to update the enabled startup path.
+
+With `portable.ini` beside the executable, settings and the media index use `data/config.json`; default media folders are `screenshots` and `recordings`. Keep the complete folder when moving. Existing nonportable installations retain their original directories. See the [full guide](V16使用说明.md).

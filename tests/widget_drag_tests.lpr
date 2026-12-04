@@ -181,8 +181,8 @@ begin
   Check(C.Locked and C.ClickThrough and not TimerClock.Running and(TimerClock.AccumulatedMS=12567),'Save preserves independent lock, click-through and live timer runtime');
   if Screen.MonitorCount>1 then Check(C.Monitor=1,'selected target monitor is committed only after Save');
   BeforeX:=C.X;BeforeY:=C.Y;StageDriver.Run(2);Check((C.X=BeforeX)and(C.Y=BeforeY),'closing the fullscreen editor discards its draft');CheckSaved(BeforeX,BeforeY,'closing the fullscreen editor leaves disk unchanged');
-  C.Enabled:=False;M.Refresh;M.Save;StageDriver.Run(0);Check(not C.Enabled and(M.WindowFor(C)=0),'Cancel cannot enable a previously disabled desktop instance');
-  StageDriver.Run(1);Check(C.Enabled and(M.WindowFor(C)<>0),'Save enables the explicitly selected clock and embeds it after editing');
+  C.Enabled:=False;M.Refresh;M.Save;BeforeX:=StageHooksSeen;M.Adjust(C);Check(not C.Enabled and(M.WindowFor(C)=0)and(StageHooksSeen=BeforeX),'no-enabled layout adjustment cannot display or enable disabled clocks');
+  C.Enabled:=True;M.Refresh;M.Save;Check(M.WindowFor(C)<>0,'explicitly enabling outside adjustment restores the desktop instance');
   Check(StageHooksSeen>0,'offscreen isolation intercepts actual native positioning messages');
   C.X:=10100;C.Y:=10100;C.Locked:=False;C.ClickThrough:=False;M.Refresh;W:=M.WindowFor(C);DragTo(10210,10170);CheckSaved(10210,10170,'ordinary free drag still saves on mouse release after stage sessions');
   D.Enabled:=True;M.Refresh;RemovedID:=D.ID;RemovedWindow:=M.WindowFor(D);M.Configure(D);M.DeleteInstance(D);

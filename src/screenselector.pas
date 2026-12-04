@@ -2,10 +2,11 @@ unit ScreenSelector;
 {$mode objfpc}{$H+}{$codepage utf8}
 interface
 uses Classes, SysUtils, Math, Types, Windows, Forms, Controls, Graphics,
-  StdCtrls, ExtCtrls, LCLType, LCLIntf, Clipbrd, FPImage, IntfGraphics, PopupPlacement, DesktopHost;
+  StdCtrls, ExtCtrls, LCLType, LCLIntf, Clipbrd, FPImage, IntfGraphics, PopupPlacement, DesktopHost,WindowCaptureTarget;
 type
   TCaptureAction = (caNone, caCopy, caSave, caOcr, caPin, caRegion, caEdit);
   TScreenshotCommand = procedure(Action:TCaptureAction; Image:TBitmap) of object;
+  TScreenshotCompletion=function(Action:TCaptureAction;Image:TBitmap):Boolean of object;
   TSelectMode = (smScreenshot, smRecording, smLive);
   TScreenSelector = class(TForm)
   private
@@ -13,6 +14,8 @@ type
     FBounds, FSelection, FOriginal: TRect;
     FDown, FAnchor: TPoint;
     FDragging, FSelected, FMoving: Boolean;
+    FHoverTarget:TCaptureWindowTarget;FClickTarget:TRect;
+    FWindowClick:Boolean;
     FCorner: Integer;
     FMode: TSelectMode;
     FAction: TCaptureAction;
@@ -31,11 +34,12 @@ type
     procedure ChooseAction(Sender: TObject);
     procedure PositionTools;
     function CornerAt(X,Y: Integer): Integer;
+    procedure UpdateWindowTarget(X,Y:Integer);
   public
-    constructor CreateSelector(Mode: TSelectMode; Source:TBitmap=nil);
+    constructor CreateSelector(Mode:TSelectMode;Source:TBitmap=nil;SourceX:Integer=0;SourceY:Integer=0);
     destructor Destroy; override;
     function Execute(out Bounds: TRect; out Image: TBitmap): TCaptureAction;
-    procedure EditSelection(Image:TBitmap;Handler:TScreenshotCommand);
+    procedure EditSelection(Image:TBitmap;Handler:TScreenshotCommand;Completion:TScreenshotCompletion=nil;ShowNow:Boolean=True);
   end;
   TRegionFrame = class(TForm)
   private
@@ -53,7 +57,7 @@ procedure ShowScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreensh
 procedure EditScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean=True);overload;
 procedure EditScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean;DesktopSource:TBitmap;const DesktopOrigin:TPoint);overload;
 implementation
-uses LMessages, Buttons, Dialogs, Menus, ImageEditor, ImageShadow, PixelInspector, CaptureIcons,ActionShortcuts,ImageToolbarPlacement,V16Style,CaptureEditOverlay,AnnotationCursor;
+uses LMessages, Buttons, Dialogs, Menus, ImageEditor, ImageShadow, PixelInspector, CaptureIcons,ActionShortcuts,ImageToolbarPlacement,V16Style,CaptureEditOverlay,AnnotationCursor,CaptureSelectionChrome,ScreenshotQRDialog;
 
 const CaptureToolbarWidth=456;CaptureToolbarHeight=112;
 type
@@ -63,6 +67,8 @@ type
     FPicture:TPaintBox;
     FToolbar:TForm;
     FHandler:TScreenshotCommand;
+    FCompletion:TScreenshotCompletion;FCompleted:Boolean;
+    FCompletedRevision:QWord;
     FShadow:TImageShadow;
     FOverlay:TCaptureEditOverlay;
     FColorButton:TCaptureIconButton;
@@ -72,6 +78,9 @@ type
     FDrawing,FLocked,FShowTools,FMovePending,FEditing,FInteractive:Boolean;
     FMoveDown,FMoveOrigin:TPoint;
     FZoom:Integer;
+    FFrozen:TBitmap;FSourceArea,FShownViewport,FResizeStart,FResizeWindow:TRect;
+    FResizePreview:TBitmap;FResizeViewport:TRect;FResizeDown:TPoint;
+    FResizeHandle:Integer;FResizing:Boolean;FResizeCapture:TControl;
     FUndoButton,FRedoButton:TSpeedButton;
     FSizeMenu,FToolbarMenu,FShadowMenu,FLockMenu,FPinMenu: TMenuItem;
     procedure DrawImage(Sender: TObject);
@@ -80,7 +89,8 @@ type
     procedure PaintUp(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
     procedure CopyDoubleClick(Sender:TObject);
     procedure CopyImage;
-    procedure CommitPin;
+    function CompleteCapture(CaptureAction:TCaptureAction):Boolean;
+    procedure CommitPin(DeferOverlay:Boolean=False);
     function SourcePoint(X,Y:Integer):TPoint;
     procedure SelectTool(Sender:TObject);
     procedure WidthChanged(Sender:TObject);
@@ -96,10 +106,18 @@ type
     procedure Command(Sender:TObject);
     procedure PositionToolbar(Sender:TObject);
     procedure CloseToolbar(Sender:TObject; var AAction:TCloseAction);
+    function ResizeHit(const P:TPoint):Integer;
+    procedure BeginResize(Sender:TControl;Index:Integer;const P:TPoint);
+    procedure UpdateResize(const P:TPoint);
+    procedure EndResize;
+    function CropFrozen(const Viewport:TRect):TBitmap;
+    procedure OverlayDown(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
+    procedure OverlayMove(Sender:TObject;Shift:TShiftState;X,Y:Integer);
+    procedure OverlayUp(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
   protected
     function IsShortCut(var Message:TLMKey):Boolean;override;
   public
-    constructor CreatePin(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;Editing,ShowNow:Boolean;DesktopSource:TBitmap;const DesktopArea:TRect);
+    constructor CreatePin(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;Editing,ShowNow:Boolean;DesktopSource:TBitmap;const DesktopArea:TRect;Completion:TScreenshotCompletion=nil);
     destructor Destroy; override;
   end;
 function NativeAlphaBlend(DC:HDC; X,Y,W,H:Integer; SrcDC:HDC; SX,SY,SW,SH:Integer;
@@ -129,7 +147,7 @@ begin
 end;
 function CreateSelectionShade(Image:TBitmap):TBitmap;
 begin Result:=DimScreenshotBackdrop(Image);end;
-constructor TScreenSelector.CreateSelector(Mode:TSelectMode;Source:TBitmap);
+constructor TScreenSelector.CreateSelector(Mode:TSelectMode;Source:TBitmap;SourceX:Integer;SourceY:Integer);
 var B:TButton; I:Integer;
 const Captions:array[0..4] of string=('复制','保存','识别文字','贴到屏幕','取消');
 begin
@@ -137,7 +155,7 @@ begin
   PopupMode:=pmExplicit;PopupParent:=nil;
   FMode := Mode; FAction := caNone;
   if Source=nil then begin FBounds:=DesktopBounds;FDesktop:=CaptureRectangle(FBounds);end
-  else begin FBounds:=Types.Rect(0,0,Source.Width,Source.Height);FDesktop:=TBitmap.Create;FDesktop.Assign(Source);end;
+  else begin FBounds:=Types.Rect(SourceX,SourceY,SourceX+Source.Width,SourceY+Source.Height);FDesktop:=TBitmap.Create;FDesktop.Assign(Source);end;
   FDimmed:=CreateSelectionShade(FDesktop);
   BorderStyle := bsNone; ShowInTaskbar := stNever; FormStyle := fsStayOnTop;
   Scaled := False; Position := poDesigned; KeyPreview := True; DoubleBuffered := True;
@@ -160,6 +178,17 @@ begin
   FInspectorTimer:=TTimer.Create(Self); FInspectorTimer.Enabled:=False;
   FInspectorTimer.Interval:=30; FInspectorTimer.OnTimer:=@PollInspector;
 end;
+procedure TScreenSelector.UpdateWindowTarget(X,Y:Integer);
+var Target:TCaptureWindowTarget;R:TRect;
+begin
+ if(FMode<>smScreenshot)or FDragging or FSelected then Exit;
+ Target:=FindCaptureWindowAt(Types.Point(X+FBounds.Left,Y+FBounds.Top),Handle);
+ if Target.Window<>0 then begin
+  R:=Target.Bounds;OffsetRect(R,-FBounds.Left,-FBounds.Top);
+  if not IntersectRect(Target.Bounds,R,Types.Rect(0,0,FDesktop.Width,FDesktop.Height))then Target.Window:=0;
+ end;
+ if(Target.Window<>FHoverTarget.Window)or not EqualRect(Target.Bounds,FHoverTarget.Bounds)then begin FHoverTarget:=Target;Invalidate;end;
+end;
 destructor TScreenSelector.Destroy;
 begin FDesktop.Free; FDimmed.Free; inherited Destroy; end;
 function TScreenSelector.CornerAt(X,Y:Integer):Integer;
@@ -180,6 +209,8 @@ begin
     Exit;
   end;
   if Button<>mbLeft then Exit;
+  UpdateWindowTarget(X,Y);FWindowClick:=(FMode=smScreenshot)and not FSelected and(FHoverTarget.Window<>0);
+  FClickTarget:=FHoverTarget.Bounds;
   FCorner:=CornerAt(X,Y);
   FMoving:=FSelected and (FCorner=0) and Types.PtInRect(FSelection,Types.Point(X,Y));
   FOriginal:=FSelection; FDown:=Types.Point(X,Y); FAnchor:=FDown;
@@ -199,6 +230,7 @@ begin
   if FInspect then Invalidate;
   if not FDragging then
   begin
+    UpdateWindowTarget(X,Y);
     if CornerAt(X,Y) in [1,3] then Cursor:=crSizeNWSE
     else if CornerAt(X,Y) in [2,4] then Cursor:=crSizeNESW
     else if FSelected and PtInRect(FSelection,Types.Point(X,Y)) then Cursor:=crSizeAll
@@ -212,7 +244,8 @@ begin
     DY:=EnsureRange(Y-FDown.Y,-FOriginal.Top,ClientHeight-FOriginal.Bottom);
     FSelection:=Types.Rect(FOriginal.Left+DX,FOriginal.Top+DY,FOriginal.Right+DX,FOriginal.Bottom+DY);
   end
-  else FSelection:=Types.Rect(Min(FAnchor.X,X),Min(FAnchor.Y,Y),Max(FAnchor.X,X),Max(FAnchor.Y,Y));
+  else if FWindowClick and(Abs(X-FDown.X)<GetSystemMetrics(SM_CXDRAG))and(Abs(Y-FDown.Y)<GetSystemMetrics(SM_CYDRAG))then FSelection:=FClickTarget
+  else begin FWindowClick:=False;FSelection:=Types.Rect(Min(FAnchor.X,X),Min(FAnchor.Y,Y),Max(FAnchor.X,X),Max(FAnchor.Y,Y));end;
   Invalidate;
 end;
 procedure TScreenSelector.PointerUp(Sender:TObject; Button:TMouseButton; Shift:TShiftState; X,Y:Integer);
@@ -248,20 +281,15 @@ procedure TScreenSelector.PaintScreen(Sender:TObject);
 var R,HintRect:TRect; S:string; P:TPoint;
 begin
   Canvas.Draw(0,0,FDimmed);
+  if(FMode=smScreenshot)and not FSelected and not FDragging and(FHoverTarget.Window<>0)then begin
+    Canvas.CopyRect(FHoverTarget.Bounds,FDesktop.Canvas,FHoverTarget.Bounds);
+    Canvas.Brush.Style:=bsClear;Canvas.Pen.Color:=clRed;Canvas.Pen.Width:=2;Canvas.Rectangle(FHoverTarget.Bounds);Canvas.Brush.Style:=bsSolid;
+  end;
   if FSelected or FDragging then
   begin
     Canvas.CopyRect(FSelection,FDesktop.Canvas,FSelection);
-    Canvas.Brush.Style:=bsClear; Canvas.Pen.Color:=$00C4E89C; Canvas.Pen.Width:=2;
-    Canvas.Rectangle(FSelection);
-    Canvas.Brush.Style:=bsSolid; Canvas.Brush.Color:=clWhite;
     R:=FSelection;
-    Canvas.Rectangle(R.Left-3,R.Top-3,R.Left+4,R.Top+4);
-    Canvas.Rectangle(R.Right-3,R.Top-3,R.Right+4,R.Top+4);
-    Canvas.Rectangle(R.Left-3,R.Bottom-3,R.Left+4,R.Bottom+4);
-    Canvas.Rectangle(R.Right-3,R.Bottom-3,R.Right+4,R.Bottom+4);
-    S:=Format('%d × %d',[R.Right-R.Left,R.Bottom-R.Top]);
-    Canvas.Brush.Color:=$00251B11; Canvas.Font.Color:=clWhite;
-    Canvas.TextOut(R.Left,Max(0,R.Top-25),S);
+    DrawCaptureSelection(Canvas,R,96);DrawCaptureSize(Canvas,R,ClientRect,R.Right-R.Left,R.Bottom-R.Top,96);
   end;
   GetCursorPos(P); HintRect:=WorkAreaAt(P);
   OffsetRect(HintRect,-FBounds.Left,-FBounds.Top);
@@ -285,6 +313,7 @@ begin
   P.X:=EnsureRange(P.X,0,FDesktop.Width-1); P.Y:=EnsureRange(P.Y,0,FDesktop.Height-1);
   NeedsPaint:=(InspectNow<>FInspect)or(P.X<>FPointer.X)or(P.Y<>FPointer.Y);
   FPointer:=P; FInspect:=InspectNow;
+  if not FDragging and not FSelected then UpdateWindowTarget(P.X,P.Y);
   if FInspect and ShiftNow and not FShiftHeld then begin FHex:=not FHex; NeedsPaint:=True; end;
   if FInspect and CopyNow and not FCopyHeld then Clipboard.AsText:=PixelColorText(FDesktop.Canvas.Pixels[P.X,P.Y],FHex);
   FShiftHeld:=ShiftNow; FCopyHeld:=CopyNow;
@@ -297,7 +326,8 @@ begin
   Canvas.Line(0,FPointer.Y,ClientWidth,FPointer.Y); Canvas.Line(FPointer.X,0,FPointer.X,ClientHeight);
   P:=Types.Point(FPointer.X+FBounds.Left,FPointer.Y+FBounds.Top); Area:=WorkAreaAt(P);
   Types.OffsetRect(Area,-FBounds.Left,-FBounds.Top);
-  R:=PopupBounds(Types.Point(FPointer.X+10,FPointer.Y+10),194,250,Area);
+  if FSelected or FDragging then Source:=FSelection else Source:=FHoverTarget.Bounds;
+  R:=CaptureInspectorBounds(FPointer,Source,Area,194,250);
   Canvas.Brush.Color:=$00251B11; Canvas.FillRect(R); Canvas.Pen.Color:=$00807763; Canvas.Rectangle(R);
   Sample:=TBitmap.Create;
   try
@@ -371,8 +401,8 @@ end;
 procedure TRegionFrame.PaintFrame(Sender:TObject);
 begin Canvas.Brush.Color:=FColor; Canvas.FillRect(ClientRect); end;
 {$I pinform.inc}
-procedure TScreenSelector.EditSelection(Image:TBitmap;Handler:TScreenshotCommand);
-begin TPinForm.CreatePin(Image,Types.Point(FBounds.Left+FSelection.Left,FBounds.Top+FSelection.Top),Handler,True,True,FDesktop,FBounds);end;
+procedure TScreenSelector.EditSelection(Image:TBitmap;Handler:TScreenshotCommand;Completion:TScreenshotCompletion;ShowNow:Boolean);
+begin TPinForm.CreatePin(Image,Types.Point(FBounds.Left+FSelection.Left,FBounds.Top+FSelection.Top),Handler,True,ShowNow,FDesktop,FBounds,Completion);end;
 procedure PinImage(Image:TBitmap);
 var P:TPoint;
 begin GetCursorPos(P); TPinForm.CreatePin(Image,P,nil,False,True,nil,DesktopBounds); end;

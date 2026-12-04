@@ -47,16 +47,20 @@ type
     property WindowGlyph:TV16WindowGlyph read FWindowGlyph write SetWindowGlyph;
   end;
   TV16CheckBox=class(TCheckBox)
-  private FOldProc:Pointer;FHover:Boolean;procedure Draw(DC:HDC);
+  private FOldProc:Pointer;FHover,FSwitchStyle:Boolean;procedure Draw(DC:HDC);
   protected procedure CreateWnd;override;procedure DestroyWnd;override;
   public constructor Create(AOwner:TComponent);override;
+    property SwitchStyle:Boolean read FSwitchStyle write FSwitchStyle;
   end;
   TV16Combo=class(TComboBox)
-  private FOldProc,FOldListProc:Pointer;FListWindow:HWND;FSettingHeight:Boolean;procedure DrawClosed(DC:HDC);procedure FitHeight;
+  private FOldProc,FOldListProc:Pointer;FListWindow:HWND;FSettingHeight:Boolean;FControlDPI:Integer;procedure DrawClosed(DC:HDC);procedure FitHeight;
     procedure Wheel(WP:WPARAM;LP:LPARAM);
+    procedure SetLayoutDPI(Value:Integer);
   protected procedure WndProc(var M:TLMessage);override;
     procedure CreateWnd;override;procedure DestroyWnd;override;procedure Resize;override;
+    procedure DoAutoAdjustLayout(const AMode:TLayoutAdjustmentPolicy;const AXProportion,AYProportion:Double);override;
   public constructor Create(AOwner:TComponent);override;
+    property LayoutDPI:Integer read FControlDPI write SetLayoutDPI;
   end;
   TV16Card=class(TPanel)
   private FSelected,FInputFrame:Boolean;FRadius:Integer;
@@ -164,6 +168,7 @@ begin
     end;
   end;
   if Old<>nil then Result:=CallWindowProcW(WNDPROC(Old),Wnd,Msg,WP,LP)else Result:=DefWindowProcW(Wnd,Msg,WP,LP);
+  if(C is TV16Combo)and(Msg=WM_SETFONT)then TV16Combo(C).FitHeight;
   if(C is TV16CheckBox)and(Msg in[BM_SETCHECK,BM_SETSTATE,WM_ENABLE,WM_SETFOCUS,WM_KILLFOCUS])then TV16CheckBox(C).Invalidate;
 end;
 procedure TV16ListView.CreateWnd;
@@ -239,6 +244,15 @@ begin
  C:=TCanvas.Create;B:=TBitmap.Create;
  try
   C.Handle:=DC;Back:=ParentInk(Self);C.Brush.Color:=Back;C.FillRect(ClientRect);Size:=ScaleFor(Self,13);X:=0;if Caption=''then X:=(Width-Size)div 2;Y:=(Height-Size)div 2;Box:=Types.Rect(X,Y,X+Size,Y+Size);
+  if FSwitchStyle then begin
+    Box:=Types.Rect((Width-ScaleFor(Self,34))div 2,(Height-ScaleFor(Self,20))div 2,(Width+ScaleFor(Self,34))div 2,(Height+ScaleFor(Self,20))div 2);
+    Fill:=$D6CDC4;if Checked then Fill:=V16Blue;if not Enabled then Fill:=$E5DED8;
+    B.SetSize(136,80);D:=B.Canvas;D.Brush.Color:=Back;D.FillRect(0,0,136,80);D.Pen.Style:=psClear;D.Brush.Color:=Fill;D.RoundRect(0,0,136,80,80,80);
+    X:=8;if Checked then X:=64;D.Brush.Color:=clWhite;D.Ellipse(X,8,X+64,72);
+    SetStretchBltMode(DC,HALFTONE);C.StretchDraw(Box,B);
+    if Focused then begin C.Brush.Style:=bsClear;C.Pen.Color:=V16Blue;C.RoundRect(Box.Left-2,Box.Top-2,Box.Right+2,Box.Bottom+2,ScaleFor(Self,22),ScaleFor(Self,22));end;
+    Exit;
+  end;
   Edge:=$767676;Fill:=clWhite;Tick:=clWhite;if FHover then Edge:=$4F4F4F;
   if Checked or(State=cbGrayed)then begin Fill:=V16Blue;Edge:=V16Blue;if FHover then begin Fill:=$D8672E;Edge:=Fill;end;end;
   if not Enabled then begin Edge:=$B6B6B6;Fill:=$F0F0F0;if Checked then Fill:=$D9C5B6;end;
@@ -313,11 +327,32 @@ begin
   inherited WndProc(M);
 end;
 procedure TV16Combo.FitHeight;
-var Form:TCustomForm;DPI:Integer;
-begin if FSettingHeight or not HandleAllocated then Exit;FSettingHeight:=True;try DPI:=96;Form:=GetParentForm(Self);if Form<>nil then DPI:=Form.PixelsPerInch;SendMessageW(Handle,CB_SETITEMHEIGHT,WPARAM(-1),Math.Max(10,Height-MulDiv(6,DPI,96)));finally FSettingHeight:=False;end;end;
+var TargetHeight:Integer;
+begin
+ if FSettingHeight or not HandleAllocated then Exit;
+ FSettingHeight:=True;
+ try
+  // CB_SETITEMHEIGHT controls only the selection field. Win32 adds its
+  // six physical non-client pixels; scaling that gap shrinks the HWND.
+  TargetHeight:=MulDiv(31,FControlDPI,96);
+  SendMessageW(Handle,CB_SETITEMHEIGHT,WPARAM(-1),Math.Max(10,TargetHeight-6));
+  // LCL also caches a fixed native height after WM_SETFONT. Update that
+  // constraint when moving between monitors, including a DPI decrease.
+  Constraints.SetInterfaceConstraints(0,TargetHeight,0,TargetHeight);
+  InvalidatePreferredSize;
+  if Height<>TargetHeight then SetBounds(Left,Top,Width,TargetHeight);
+ finally FSettingHeight:=False;end;
+end;
 procedure TV16Combo.Resize;begin inherited;FitHeight;end;
+procedure TV16Combo.SetLayoutDPI(Value:Integer);
+begin FControlDPI:=Math.Max(48,Value);Height:=MulDiv(31,FControlDPI,96);FitHeight;end;
+procedure TV16Combo.DoAutoAdjustLayout(const AMode:TLayoutAdjustmentPolicy;const AXProportion,AYProportion:Double);
+begin
+ if AMode in[lapAutoAdjustWithoutHorizontalScrolling,lapAutoAdjustForDPI]then FControlDPI:=Round(FControlDPI*AYProportion);
+ inherited;FitHeight;
+end;
 constructor TV16Combo.Create(AOwner:TComponent);
-begin inherited;AutoSize:=False;Style:=csDropDownList;Color:=clWhite;ItemHeight:=22;end;
+begin inherited;FControlDPI:=96;AutoSize:=False;Style:=csDropDownList;Color:=clWhite;ItemHeight:=22;end;
 procedure TV16Combo.DrawClosed(DC:HDC);
 var C:TCanvas;R:TRect;X,Y,S:Integer;
 begin

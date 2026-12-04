@@ -113,6 +113,7 @@ var R:TRect;I,W,Fixed,NameWidth,N:Integer;Widths:array[0..4]of Integer;Recording
 begin
   if FLayoutColumns or(FList=nil)then Exit;FLayoutColumns:=True;
   try
+    if FRowImages.Height<>Scale96ToForm(34)then FRowImages.Height:=Scale96ToForm(34);
     Recording:=FTabs.TabIndex=1;N:=4+Ord(Recording);
     FList.Columns.BeginUpdate;
     try
@@ -154,12 +155,13 @@ begin
   C.Pen.Color:=$F5F0ED;C.Line(0,FTableHeader.Height-1,FTableHeader.Width,FTableHeader.Height-1);
 end;
 procedure TRecordingListForm.DrawRow(Sender:TCustomListView;Item:TListItem;R:TRect;State:TOwnerDrawState);
-var C:TCanvas;X,W,I:Integer;CellText:string;TextR:TRect;
+var C:TCanvas;X,W,I,IconSize,IconY:Integer;CellText:string;TextR:TRect;
 begin
   C:=FList.Canvas;C.Brush.Color:=clWhite;if Item.Selected then C.Brush.Color:=$FFF3ED;C.FillRect(R);C.Font.Assign(FList.Font);C.Font.Height:=FList.Font.Height;C.Font.Color:=V16Text;X:=0;
   for I:=0 to FList.ColumnCount-1 do begin
     W:=FList.Column[I].Width;TextR:=Types.Rect(X+Scale96ToForm(10),R.Top,X+W-Scale96ToForm(8),R.Bottom);
-    if I=0 then begin CellText:=Item.Caption;DrawV16Icon(C,Types.Rect(TextR.Left,R.Top+Scale96ToForm(9),TextR.Left+Scale96ToForm(16),R.Top+Scale96ToForm(25)),Ord(FTabs.TabIndex=0),V16Blue);Inc(TextR.Left,Scale96ToForm(24));end
+    if I=0 then begin CellText:=Item.Caption;IconSize:=Min(Scale96ToForm(16),Max(1,R.Bottom-R.Top-4));IconY:=R.Top+(R.Bottom-R.Top-IconSize)div 2;
+      DrawV16Icon(C,Types.Rect(TextR.Left,IconY,TextR.Left+IconSize,IconY+IconSize),Ord(FTabs.TabIndex=0),V16Blue);Inc(TextR.Left,Scale96ToForm(24));end
     else if I-1<Item.SubItems.Count then CellText:=Item.SubItems[I-1]else CellText:='';
     V16TextOut(C,CellText,TextR,DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);Inc(X,W);
   end;C.Pen.Color:=$F5F0ED;C.Line(0,R.Bottom-1,FList.Width,R.Bottom-1);

@@ -1,69 +1,55 @@
-<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>截图、提取文本、录屏和直播 · Windows</title><style>body{max-width:900px;margin:36px auto;padding:0 24px;color:#172d35;background:#f8faf9;font:16px/1.8 system-ui,"Microsoft YaHei UI"}h1,h2{line-height:1.4}h2{margin-top:34px;border-bottom:1px solid #cddbd5;padding-bottom:8px}table{border-collapse:collapse;width:100%;background:white}td{border:1px solid #d5e0db;padding:10px}code{background:#e9efec;padding:2px 5px;border-radius:4px}a{color:#146857}img{display:block;max-width:100%;height:auto;border:1px solid #d5e0db;border-radius:8px;margin:16px 0}</style><body><h1>截图、提取文本、录屏和直播 · Windows</h1>
-<p>请<strong>完整解压 Windows ZIP</strong>，再运行 <code>OffWorkCountdown.exe</code>。这些新增工具目前在 Windows 版中提供。系统托盘菜单也能启动它们。</p>
-<table>
-<tr><td>默认按键</td><td>操作</td></tr>
-<tr><td>F1</td><td>框选截图，显示可拖拽的截图窗口</td></tr>
-<tr><td>F2</td><td>准备录屏区域，点 REC 开始，再按 F2 停止；Ctrl+F2 暂停／继续</td></tr>
-<tr><td>F3</td><td>恢复上次直播区域，点“开始推流”，再按 F3 停止</td></tr>
-</table>
-<h2>第一次准备</h2>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>办工具王：截图、识别、录屏和直播</title><style>
+:root{font-family:"Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;color:#26374b;background:#f5f7fb;font-synthesis:none}
+*{box-sizing:border-box}body{margin:0;font-size:15px;line-height:1.85}a{color:#285fca;text-underline-offset:3px}a:hover{color:#1548a9}a:focus-visible{outline:3px solid #3975e9;outline-offset:3px}header{background:#fff;border-bottom:1px solid #e0e6ef}header>div{max-width:1160px;margin:auto;padding:18px 28px;display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{font-size:18px;font-weight:700;text-decoration:none;color:#253a55}.version{font-size:12px;color:#65758e}.shell{max-width:1160px;margin:30px auto 56px;padding:0 28px;display:grid;grid-template-columns:205px minmax(0,1fr);gap:32px}aside{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow:auto;font-size:12px}aside strong{display:block;color:#60718b;margin-bottom:10px}aside a{display:block;text-decoration:none;color:#60718b;padding:7px 10px;border-left:2px solid #dfe6f0;line-height:1.55}aside a:hover{background:#eaf1fe;color:#285fca;border-color:#3975e9}article{background:white;padding:32px 36px;border:1px solid #e0e6ef;border-radius:12px;min-width:0;box-shadow:0 3px 15px #263b5908}h1{font-size:27px;line-height:1.4;margin:0 0 22px;letter-spacing:-.4px}h2{font-size:21px;line-height:1.5;margin:38px 0 16px;padding-top:9px;border-top:1px solid #edf0f6;scroll-margin-top:20px}h3{font-size:17px;margin:27px 0 10px}p{margin:12px 0}li{padding-left:3px;margin:8px 0}ol,ul{padding-left:23px}strong{font-weight:650}code{background:#edf2fa;color:#304d75;padding:2px 5px;border-radius:4px;font:13px/1.6 Consolas,"Microsoft YaHei UI",monospace;overflow-wrap:anywhere}pre{background:#f0f4fa;border:1px solid #e0e6ef;border-radius:8px;padding:16px;overflow:auto}pre code{background:none;padding:0;white-space:pre;font-size:12px}.table-wrap{overflow:auto;border:1px solid #dfe6f0;border-radius:8px;margin:18px 0}table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:10px 13px;text-align:left;border-bottom:1px solid #e5ebf4;vertical-align:top}th{background:#f4f7fc;white-space:nowrap;font-weight:650}tbody tr:last-child td{border-bottom:0}figure{margin:24px 0}figure img{display:block;max-width:100%;height:auto;border:1px solid #dfe6f0;border-radius:9px;background:#f5f7fb}figcaption{color:#738099;font-size:11px;line-height:1.6;margin-top:8px}footer{border-top:1px solid #e4eaf3;padding-top:18px;margin-top:36px;font-size:12px;color:#697b94}footer a{overflow-wrap:anywhere}
+@media(max-width:900px){.shell{display:block;max-width:820px;margin-top:18px;padding:0 16px}aside{position:static;max-height:none;margin:0 0 18px;padding:13px 17px;background:#eef3fa;border-radius:9px}aside a{display:inline-block;border:0;padding:5px 9px}aside strong{margin-bottom:3px}article{padding:25px 22px}header>div{padding:16px 20px}h1{font-size:24px}}@media(max-width:480px){body{font-size:14px}header>div{align-items:flex-start;flex-direction:column;gap:2px}.shell{padding:0 10px}article{padding:22px 16px}h1{font-size:23px}h2{font-size:19px}th,td{padding:9px 10px}.version{font-size:11px}}@media print{body{background:white}.shell{display:block;margin:0;padding:0;max-width:none}header,aside{display:none}article{border:0;box-shadow:none;padding:0}figure,table{break-inside:avoid}a{color:inherit}}
+</style></head><body><header><div><a class="brand" href="../Start-Here.html">办工具王</a><span class="version">2.4.0-dev · 本地测试版，未发布 Release</span></div></header><div class="shell"><aside aria-label="本页内容"><strong>本页内容</strong><a href="#section-1">第一次准备</a><a href="#section-2">F1 框选与提取文本</a><a href="#section-3">F2 框选录屏</a><a href="#section-4">F3 框选后直播</a><a href="#section-5">设置分类</a><a href="#section-6">IM文件共享与开机启动</a><a href="#section-7">轻量便携版</a></aside><article><h1>办工具王：截图、识别、录屏和直播</h1>
+<p>Windows <strong>2.4.0-dev 本地测试版</strong>，未发布 Release。请完整解压 ZIP，再运行 <strong><code>办工具王.exe</code></strong>。作者 <strong>ohnobug</strong> · <a href="https://github.com/ohnobug/OffWorkCountdown">项目地址</a> · <a href="../LICENSE">MIT 协议</a>。系统托盘菜单也能启动这些工具。</p>
+<div class="table-wrap"><table><thead><tr><th>默认按键</th><th>操作</th></tr></thead><tbody><tr><td>F1</td><td>悬停单击选窗或拖框截图，红边八点调整，原位编辑</td></tr><tr><td>F2</td><td>准备录屏区域，点 REC 开始，再按 F2 停止；Ctrl+F2 暂停／继续</td></tr><tr><td>F3</td><td>恢复上次直播区域，点“开始推流”，再按 F3 停止</td></tr></tbody></table></div>
+<h2 id="section-1">第一次准备</h2>
 <p>录屏使用 Windows Media Foundation，不需要 FFmpeg；Windows N 版可能需要系统可选的 Media Feature Pack。OCR 和浏览器直播可在对应页面点击“安装 / 修复组件”，也可使用软件目录内的 <code>Install-Components.cmd</code>。完整离线包已带有相应组件时可直接使用。</p>
 <p>组件安装到软件自身的 <code>runtime</code> 文件夹，不需要管理员权限，也不会替换系统 Python。首次安装需要联网，之后识字在本机执行。请在可写的文件夹中解压软件。</p>
 <p>如果原先运行着 Snipaste，F1 或 F3 可能已被它占用。退出旧截图程序，或在本软件对应设置中更换快捷键后保存。软件会提示冲突，不会抢走其他程序已注册的快捷键。</p>
-<h2>F1 框选与提取文本</h2>
-<p>1. 按 F1，屏幕变暗，鼠标变成十字。</p>
-<p>2. 按住左键拖出需要的区域，松开。</p>
-<p>3. 截图在<strong>原框选位置保留，大小不变</strong>，外围保留暗色遮罩，画板和颜色栏显示在图片外侧。默认处于移动工具，按住图片或工具条空白处才拖拽移动，松手后留在新位置。</p>
-<p>4. <strong>双击图片</strong>或点击“复制”把图片放入剪贴板，并关闭本次临时编辑与遮罩。点击“保存”可另存编辑后的 PNG，继续编辑。</p>
-<p>5. 需要识字时，点击截图窗口里的<strong>“提取文本”</strong>。此时才调用 PP-OCR；单纯截屏、移动、复制或保存不会自动识别。</p>
-<p>6. 在结果窗口检查或修改文字，再点“复制全部文本”。</p>
-<p>框选中按 Esc 或右键可以取消。截图窗口按 Esc 或点击“关闭”即可关闭。需要长期保留时，明确选择“贴到屏幕”。</p>
+<h2 id="section-2">F1 框选与提取文本</h2>
+<ol><li>按 F1，屏幕变暗，鼠标变成十字。</li><li>把鼠标停在窗口上，红框标出窗口边界后<strong>单击</strong>即可选窗；或按住左键拖出自定义区域。</li><li>选框在<strong>原选区位置保留</strong>，外围有暗色遮罩，红边四角、四边的 <strong>8 个调整点</strong>可继续修改范围。默认<strong>移动</strong>工具拖动的是选框，内容从按下 F1 时冻结的桌面新位置重新裁取；尚未固定成贴图。</li><li><strong>双击图片</strong>或点击“复制”把图片放入剪贴板，并关闭本次临时编辑与遮罩。点击“保存”可另存编辑后的 PNG，继续编辑。</li><li>需要识字时，点击截图窗口里的<strong>“提取文本”</strong>。此时才调用 PP-OCR；单纯截屏、移动、复制或保存不会自动识别。</li><li>在结果窗口检查或修改文字，再点“复制全部文本”。</li></ol>
+<p>框选中按 Esc 或右键可以取消。临时编辑按 Esc 或“关闭”结束；点击<strong>选区外的桌面</strong>或<strong>贴到屏幕</strong>会完成选区并固定贴图。</p>
+<figure><a href="screenshots/capture-selection-native.png"><img src="screenshots/capture-selection-native.png" alt="截图原位编辑：红边八点、尺寸和画板；合成示例" loading="lazy"></a><figcaption>截图原位编辑：红边八点、尺寸和画板；合成示例 · 点击查看原图</figcaption></figure>
 <h3>标注、贴图与右键菜单</h3>
 <p>工具条第一排依次为<strong>移动、矩形、椭圆、箭头、画笔、荧光笔、马赛克、文字、橡皮擦、撤销、重做、颜色</strong>，右侧选择线宽。鼠标停在按钮上可查看名称。</p>
-<p>- 先选一种标注工具，再在图片上按住左键绘制。画笔使用笔形指针，文字工具使用文本指针；可直接选择常用颜色或“更多颜色”。文字工具在点击的位置输入文字；橡皮擦恢复该处原图，不能恢复马赛克已另存后的信息。</p>
-<p>- <code>Ctrl+Z</code> 撤销，<code>Ctrl+Y</code> 重做。复制、保存和提取文本均使用当前编辑后的图片。</p>
-<p>- 点击<strong>“贴到屏幕”</strong>才撤除遮罩并收起工具条，只留下带阴影的图片。贴图可直接拖动；双击会复制并保留贴图，右键可重新显示工具栏或关闭。</p>
-<p>- <strong>右键图片</strong>打开菜单：复制、另存为、提取文本、显示工具栏、窗口阴影、缩放、不透明度、旋转/翻转/灰度、粘贴图像替换、锁定位置及关闭。锁定后仍可使用右键解锁。</p>
-<p>- 缩放和不透明度只改变屏幕上的显示，保存、复制和 OCR 仍使用原始像素尺寸的编辑结果。窗口阴影不会写入 PNG，也不进入 OCR。图像处理和粘贴替换可以撤销。</p>
+<ul><li>先选一种标注工具，再在图片上按住左键绘制。画笔使用笔形指针，文字工具使用文本指针；可直接选择常用颜色或“更多颜色”。文字工具在点击的位置输入文字；橡皮擦恢复该处原图，不能恢复马赛克已另存后的信息。</li><li><code>Ctrl+Z</code> 撤销，<code>Ctrl+Y</code> 重做。复制、保存和提取文本均使用当前编辑后的图片。</li><li>点击<strong>“贴到屏幕”</strong>或<strong>选区外的桌面</strong>后撤除遮罩并收起工具条，只留下带阴影的图片。此后拖动才会搬动整张贴图；双击复制并保留。右键可显示工具栏，点击图片外部收起工具栏；关闭才移除图片。</li><li><strong>右键图片</strong>打开菜单：复制、另存为、提取文本、显示工具栏、窗口阴影、缩放、不透明度、旋转/翻转/灰度、粘贴图像替换、锁定位置及关闭。锁定后仍可使用右键解锁。</li><li>缩放和不透明度只改变屏幕上的显示，保存、复制和 OCR 仍使用原始像素尺寸的编辑结果。窗口阴影不会写入 PNG，也不进入 OCR。图像处理和粘贴替换可以撤销。</li></ul>
 <h3>Alt 放大镜与取色</h3>
 <p>在 <strong>F1 框选阶段按住 Alt</strong>，显示像素放大镜、十字辅助线、鼠标的桌面坐标和当前像素颜色。多显示器左侧/上方的坐标可以是负数。</p>
-<p>- 按住 Alt 时，按 <strong>Shift</strong> 在 RGB 与 HEX 格式间切换。</p>
-<p>- 按住 Alt 时，按 <strong>C</strong> 复制当前颜色文字，不会完成截图，也不会调用 OCR。</p>
-<p>- 松开 Alt 收起放大镜；继续框选，松开左键后显示截图。</p>
+<ul><li>按住 Alt 时，按 <strong>Shift</strong> 在 RGB 与 HEX 格式间切换。</li><li>按住 Alt 时，按 <strong>C</strong> 复制当前颜色文字，不会完成截图，也不会调用 OCR。</li><li>松开 Alt 收起放大镜；继续框选，松开左键后显示截图。</li></ul>
 <p>本版使用 PP-OCRv4 中文识别模型，可识别常见中英文和数字。图片越清晰、字号越大，结果通常越好。图片在本机识别，不上传云端；识别结束后清理用于本次识别的临时图片。</p>
-<h2>F2 框选录屏</h2>
-<p>1. 按 F2，拖动选出区域，松开后显示独立的中空区域框。框内是实时桌面，可以正常点击和操作。</p>
-<p>2. 拖动上方工具条的空白处移动范围，拖动四边或四角调整大小。点击 <strong>REC</strong> 开始，录制时保留<strong>红框</strong>。</p>
-<p>3. 按 <strong>Ctrl+F2</strong> 或点击暂停按钮暂停，描框变成黄色；再次操作继续。</p>
-<p>4. 录制和暂停时仍可拖动工具条移动区域，画面宽高、文件和计时保持连续；停止后才能缩放区域。</p>
-<p>5. 按 <strong>F2</strong> 或点击停止按钮。等待保存完成后自动打开<strong>录像列表</strong>并选中新录像；可播放或在文件夹中显示。</p>
-<p>默认保存到用户“视频”目录下的 <code>OffWorkCountdown</code> 文件夹；可在“录屏设置”修改目录、帧率和鼠标光标选项。</p>
+<h3>主动识别二维码</h3>
+<p>在工具条点击<strong>二维码</strong>，或从截图右键菜单选择<strong>识别二维码</strong>。此时才调用包内离线组件；不需要 Python，也不会自动把二维码当成网址打开。</p>
+<p>结果可复制；支持的网页链接提供手动打开操作，先查看内容再决定是否打开。若提示缺少 <code>QRCodeNative.dll</code>，重新完整解压程序包。</p>
+<figure><a href="screenshots/qr-results-native.png"><img src="screenshots/qr-results-native.png" alt="二维码结果窗口：多条结果、复制与手动打开；合成示例" loading="lazy"></a><figcaption>二维码结果窗口：多条结果、复制与手动打开；合成示例 · 点击查看原图</figcaption></figure>
+<figure><a href="screenshots/qr-results-chinese-native.png"><img src="screenshots/qr-results-chinese-native.png" alt="中文二维码结果；合成示例" loading="lazy"></a><figcaption>中文二维码结果；合成示例 · 点击查看原图</figcaption></figure>
+<h2 id="section-3">F2 框选录屏</h2>
+<ol><li>按 F2，拖动选出区域，松开后显示独立的中空区域框。框内是实时桌面，可以正常点击和操作。</li><li>拖动上方工具条的空白处移动范围，拖动四边或四角调整大小。点击 <strong>REC</strong> 开始，录制时保留<strong>红框</strong>。</li><li>按 <strong>Ctrl+F2</strong> 或点击暂停按钮暂停，描框变成黄色；再次操作继续。</li><li>录制和暂停时仍可拖动工具条移动区域，画面宽高、文件和计时保持连续；停止后才能缩放区域。</li><li>按 <strong>F2</strong> 或点击停止按钮。等待保存完成后自动打开<strong>录像列表</strong>并选中新录像；可播放或在文件夹中显示。</li></ol>
+<p>便携包默认保存在程序旁的 <code>recordings</code> 文件夹；已有非便携配置继续沿用原目录。以“录屏设置”显示的目录为准，可在此修改目录、帧率和鼠标光标选项。</p>
 <p>视频格式是 MP4 / H.264。暂停时间不进入合并后的成片。当前版本录制画面，不采集系统声音或麦克风。停止时请等“正在保存”完成；从托盘退出软件也会先完成正在进行的录屏。</p>
 <p>保存失败时，未完成文件以 <code>.incomplete</code> 扩展名保留，提示中会给出位置。奇数宽高会补齐到偶数像素，避免编码器失败。</p>
-<h2>F3 框选后直播</h2>
-<p>1. 按 F3，恢复上次直播范围；首次使用提供默认尺寸，也可以重新框选。</p>
-<p>2. 松开后显示独立的中空区域框，框内桌面保持实时并可操作。拖动工具条空白处移动范围，拖动四边或四角调整大小。</p>
-<p>3. 顶部控制条显示<strong>“开始推流”</strong>按钮。点击后才开始直播；仅框选不会启动服务。</p>
-<p>4. 启动完成后，点击直播框或“桌面直播”设置页的地址复制按钮，不弹出额外控制窗口。</p>
-<p>5. 把地址发给<strong>同一局域网</strong>的其他电脑或手机，在浏览器中打开，即可实时观看选区画面。</p>
-<p>6. 点击“停止直播”结束。旧地址随后失效；下次直播生成新的访问令牌。</p>
+<h2 id="section-4">F3 框选后直播</h2>
+<ol><li>按 F3，恢复上次直播范围；首次使用提供默认尺寸，也可以重新框选。</li><li>松开后显示独立的中空区域框，框内桌面保持实时并可操作。拖动工具条空白处移动范围，拖动四边或四角调整大小。</li><li>顶部控制条显示<strong>“开始推流”</strong>按钮。点击后才开始直播；仅框选不会启动服务。</li><li>启动完成后，点击直播框或“桌面直播”设置页的地址复制按钮，不弹出额外控制窗口。</li><li>把地址发给<strong>同一局域网</strong>的其他电脑或手机，在浏览器中打开，即可实时观看选区画面。</li><li>点击“停止直播”结束。旧地址随后失效；下次直播生成新的访问令牌。</li></ol>
 <p>区域框最小 192 × 100 像素。直播开始后范围固定，停止后可以重新调整。默认 F3 在直播中用于停止；Esc 和取消 F1 截图不会结束直播。</p>
 <p>观看地址示例：<code>http://192.168.1.8:8765/一段随机字符/</code>。请分享直播框或直播设置页复制出的<strong>完整地址</strong>，其他设备不能使用 <code>127.0.0.1</code>。默认网页端口为 8765，若被占用会自动选择其他空闲端口，以当前显示的地址为准。</p>
 <p>直播默认 15 帧/秒、画质 75、10 人上限，可在“直播设置”调整。人数上限可设为 1–100，但实际流畅人数取决于本机性能和网络带宽，已用两个接收端同时播放验证。多个观众共享一份采集和编码结果。浏览器只接收所选区域的图像，不接收声音，不提供远程控制。</p>
 <p>本机使用 lighttpd 提供观看页面，SRS 分发 H.264 / WebRTC 视频，主程序通过独立 DLL 统一启停。视频由 Windows Media Foundation 编码并通过原生 RTMP 发布。关闭直播或退出主程序会结束后台直播组件。观看者可能需要在浏览器中点击播放。</p>
 <p>如果其他设备打不开：确认连接同一网络、地址和端口正确；Windows 首次询问时，请由你选择是否允许 lighttpd、SRS 在所需网络上访问。网页与实时媒体分别使用 HTTP 和 WebRTC 通道。不要分享本机回环地址。软件不自动更改防火墙规则；本功能未配置公网中转。</p>
-<h2>设置分类</h2>
-<p>单击右下角托盘图标，打开<strong>“桌面工具”</strong>。左侧分别选择截屏列表或录像列表，双击文件可用默认程序打开，支持刷新和在文件夹中显示。录像记录在重启后仍保留。截图默认自动保存原图到列表；可在截屏设置关闭“自动保存截图到列表”。手动保存的编辑结果也会进入列表。</p>
+<h2 id="section-5">设置分类</h2>
+<p>单击右下角托盘图标，打开<strong>办工具王</strong>。左侧分别选择截屏列表或录像列表，双击文件可用默认程序打开，支持刷新和在文件夹中显示。录像记录在重启后仍保留。最终复制或贴到屏幕时，默认将当前截图保存到列表；取消未完成选区不保存。可在截屏设置关闭“自动保存截图到列表”。手动保存的编辑结果也会进入列表。</p>
 <p>右键托盘图标可进入设置，或启动截屏、录屏、桌面直播；三项菜单显示当前保存的快捷键，停用时不显示。文件列表与设置共用同一个左右结构窗口，采用左侧导航，详细操作放在帮助文档中。</p>
-<p>- <strong>截屏设置</strong>：F1 快捷键、截图目录和本机识字组件。</p>
-<p>- <strong>录屏设置</strong>：F2 快捷键、视频目录、帧率、鼠标光标和录屏组件。</p>
-<p>- <strong>直播设置</strong>：F3 快捷键、端口、直播帧率和画质。</p>
-<p>- <strong>桌面时钟</strong>：36 款样式、独立实例；样式列表上方“调整桌面位置”进入壁纸布局编辑。</p>
-<p>- <strong>快捷键</strong>：集中修改录屏／直播开始和停止等全局按键，与功能页同步；下方下拉框可修改编辑快捷键。</p>
+<ul><li><strong>截屏设置</strong>：F1 快捷键、截图目录和本机识字组件。</li><li><strong>录屏设置</strong>：F2 快捷键、视频目录、帧率、鼠标光标和录屏组件。</li><li><strong>直播设置</strong>：F3 快捷键、端口、直播帧率和画质。</li><li><strong>桌面时钟</strong>：36 款样式、独立实例；样式列表上方“调整桌面位置”进入壁纸布局编辑。</li><li><strong>快捷键</strong>：通过下拉框集中选择截屏、录屏开始／停止／暂停、直播开始／停止共六项动作，与功能页同步；可选停用。下方下拉框独立设置编辑快捷键。</li></ul>
 <p>以下界面由新版程序的原生控件直接绘制，目录为隔离测试示例：</p>
-<p><img src="screenshots/settings-screenshot.png" alt="简洁的截屏设置" loading="lazy"></p>
-<p><img src="screenshots/settings-hotkeys.png" alt="集中快捷键设置" loading="lazy"></p>
-<p>快捷键可填写 <code>F1</code> 或 <code>Ctrl+Alt+A</code> 等形式，也可以停用。同一功能的开始和停止允许使用相同按键，按当前状态切换；不同功能不能冲突。F12 为系统调试保留键，不能配置。</p>
-<h2>轻量便携版</h2>
-<p>主包不依赖 WebView2。基础截屏、贴图和时钟直接可用，录屏使用 Windows 系统组件；OCR 与浏览器直播组件可按需安装。程序旁有 <code>portable.ini</code> 时，设置和列表统一保存在 <code>data/config.json</code>。详见 <a href="PORTABLE.md">便携版说明</a> 与 <a href="V16使用说明.md">完整 V16 使用说明</a>。</p>
-<p><img src="screenshots/workspace-recordings.png" alt="统一窗口的录像列表" loading="lazy"></p></body></html>
+<figure><a href="screenshots/settings-screenshot.png"><img src="screenshots/settings-screenshot.png" alt="简洁的截屏设置" loading="lazy"></a><figcaption>简洁的截屏设置 · 点击查看原图</figcaption></figure>
+<figure><a href="screenshots/settings-hotkeys.png"><img src="screenshots/settings-hotkeys.png" alt="集中快捷键设置" loading="lazy"></a><figcaption>集中快捷键设置 · 点击查看原图</figcaption></figure>
+<p>在下拉框中选择需要的按键或组合键，也可选<strong>停用</strong>。同一功能的开始和停止允许使用相同按键，按当前状态切换；不同功能不能冲突。F12 为系统调试保留键，不能配置。</p>
+<h2 id="section-6">IM文件共享与开机启动</h2>
+<p><strong>IM文件共享</strong>的聊天仅在浏览器网页提供。原生页面负责选择目录、启动／停止、上传开关和访问地址。浏览下载始终可用，勾选<strong>允许上传</strong>才开放网页上传；开关上传不影响聊天。</p>
+<p>网页默认自动分配随机访客编号，可修改昵称；只有昵称保存在浏览器 <code>localStorage</code>。打开同一链接的设备可发送消息，刷新显示当前服务会话最近 200 条；重启共享服务清空会话。固定模式保留网址路径，不会固定电脑 IP，IP 或端口改变后仍需重新复制完整地址。旧页面提示发送校验变化时，按<strong>刷新页面</strong>继续。</p>
+<figure><a href="screenshots/im-share-desktop.png"><img src="screenshots/im-share-desktop.png" alt="浏览器内的 IM 文件共享与聊天，合成示例" loading="lazy"></a><figcaption>浏览器内的 IM 文件共享与聊天，合成示例 · 点击查看原图</figcaption></figure>
+<p><strong>帮助与关于 → 启动设置 → 开机启动</strong>默认关闭，勾选并保存后，在当前 Windows 用户登录时后台启动，不自动打开设置，也不需要管理员权限。移动软件文件夹后，打开设置并保存，以更新启动路径。</p>
+<h2 id="section-7">轻量便携版</h2>
+<p>主包不依赖 WebView2。基础截屏、贴图、二维码、IM文件共享和时钟直接可用，录屏使用 Windows 系统组件；OCR 与浏览器直播组件可按需安装。程序旁有 <code>portable.ini</code> 时，设置和列表统一保存在 <code>data/config.json</code>。详见 <a href="PORTABLE.md">便携版说明</a> 与 <a href="V16使用说明.html">完整使用说明</a>。</p>
+<figure><a href="screenshots/workspace-recordings.png"><img src="screenshots/workspace-recordings.png" alt="统一窗口的录像列表" loading="lazy"></a><figcaption>统一窗口的录像列表 · 点击查看原图</figcaption></figure><footer>ohnobug · <a href="https://github.com/ohnobug/OffWorkCountdown">https://github.com/ohnobug/OffWorkCountdown</a> · <a href="../LICENSE">MIT</a></footer></article></div></body></html>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light"><meta name="description" content="在同一局域网浏览、传送文件和即时聊天。">
-<title>{{TITLE}} · 桌面工具</title>
+<title>{{TITLE}} · 办工具王</title>
 <style>
 :root{--bg:#f6f8fb;--surface:#fff;--text:#202b3b;--muted:#627187;--primary:#2f65d7;--accent:#3975e9;--line:#e3e8f0;--soft:#edf3ff;--radius:12px;font-family:Segoe UI,Microsoft YaHei,system-ui,sans-serif;color:var(--text);background:var(--bg);font-synthesis:none}
 *{box-sizing:border-box}body{margin:0;font-size:15px;line-height:1.5}button,input{font:inherit}button,a{-webkit-tap-highlight-color:transparent}button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.55}a{color:inherit;text-decoration:none}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #2f65d7;outline-offset:3px}[hidden]{display:none!important}.icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}.defs,.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
@@ -69,7 +69,7 @@ main{max-width:1160px;margin:0 auto;padding:32px 32px 48px}.page-head{display:fl
 <div class="chat-body"><div class="chat-messages" id="chat-messages" role="log" aria-label="聊天消息" aria-live="off" aria-relevant="additions" tabindex="0"><div class="chat-empty" id="chat-empty"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg><strong>还没有消息</strong><span>发一句话，开始交流。</span></div></div><button type="button" class="chat-unread" id="chat-unread" hidden></button></div>
 <form class="chat-compose" id="chat-compose"><label class="sr-only" for="chat-input">消息，最多1000个字符</label><textarea id="chat-input" maxlength="2000" placeholder="输入消息…" aria-describedby="chat-count chat-error"></textarea><div class="chat-compose-bottom"><div><span class="chat-compose-hint">Enter 发送 · Shift + Enter 换行</span><span class="chat-count" id="chat-count">0 / 1000</span></div><button type="submit" class="primary chat-send" id="chat-send" disabled><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>发送</span></button></div><p class="chat-error" id="chat-error" role="status" hidden></p><button type="button" class="chat-retry" id="chat-reload" hidden>刷新页面</button></form>
 </aside></div>
-<footer class="footnote"><span><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>直接下载原文件，不改变文件内容</span><span>桌面工具 · ohnobug</span></footer>
+<footer class="footnote"><span><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>直接下载原文件，不改变文件内容</span><span>办工具王 · ohnobug</span></footer>
 </main>
 <dialog class="preview" id="image-preview" aria-labelledby="preview-title"><div class="preview-head"><strong id="preview-title">图片预览</strong><div class="preview-actions"><a class="download" id="preview-download" download><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span class="button-label">下载原图</span></a><button class="close" id="preview-close" type="button" title="关闭预览" aria-label="关闭预览"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div></div><div class="preview-canvas"><span class="preview-loading" id="preview-loading">正在加载图片…</span><img id="preview-image" alt="" hidden><p class="preview-error" id="preview-error" hidden>这张图片暂时无法预览。<br>你仍可以下载原文件。</p></div></dialog>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

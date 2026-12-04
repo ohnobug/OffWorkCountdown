@@ -66,8 +66,9 @@ begin
       R:=Stage.WidgetRect(Stage.Session.Find(B.ID));Wall.OnMouseDown(Wall,mbLeft,[],R.Left+20,R.Top+20);Wall.OnMouseUp(Wall,mbLeft,[],R.Left+20,R.Top+20);
       Check(Stage.SelectedClock=Stage.Session.Find(B.ID),'click selects only the clicked instance');
       Wall.OnMouseDown(Wall,mbLeft,[],4,Stage.ClientHeight-4);Check(Stage.SelectedClock=nil,'empty desktop click clears the resize selection');
-      Menu:=MenuFor(Stage.Session.Find(A.ID));Check((Menu<>nil)and(Menu.Items.Count=4),'clock right-click offers four real actions');
+      Menu:=MenuFor(Stage.Session.Find(A.ID));Check((Menu<>nil)and(Menu.Items.Count=5),'clock right-click offers actions and display selection');
       Check((Menu.Items[0].Caption='配置此时钟')and(Menu.Items[1].Caption='锁定位置')and(Menu.Items[2].Caption='鼠标穿透')and(Menu.Items[3].Caption='删除'),'context labels match configuration, lock, click-through and real deletion');
+      Check((Menu.Items[4].Caption='移动到显示器')and(Menu.Items[4].Count=Screen.MonitorCount)and Menu.Items[4].Items[0].Checked,'monitor submenu lists actual displays and current location');
       Menu.Items[1].Click;Menu.Items[2].Click;Draft:=Stage.Session.Find(A.ID);
       Check(Draft.Locked and Draft.ClickThrough and not A.Locked and not A.ClickThrough,'context switches change only the stage draft');
       Menu:=MenuFor(Draft);Check(Menu.Items[1].Checked and Menu.Items[2].Checked,'context checkmarks reflect the selected draft');

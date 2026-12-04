@@ -166,7 +166,7 @@ begin
  Check(TV16Button(PinButton).Primary,'explicit pin is visually highlighted');
  Pen.Click;Check(Picture.Cursor>=24000,'selecting the pen changes the actual image control cursor');
  TextTool.Click;Check(Picture.Cursor=crIBeam,'selecting text uses the text caret cursor');
- for K:=0 to Editor.ComponentCount-1 do if(Editor.Components[K]is TSpeedButton)and(TSpeedButton(Editor.Components[K]).Hint='移动图片')then TSpeedButton(Editor.Components[K]).Click;
+ for K:=0 to Editor.ComponentCount-1 do if(Editor.Components[K]is TSpeedButton)and(TSpeedButton(Editor.Components[K]).Hint='移动选区')then TSpeedButton(Editor.Components[K]).Click;
  Check(Picture.Cursor=crSizeAll,'move tool restores the move cursor');
  for K:=0 to 2 do begin
   PPI:=96+K*48;Cursor:=Screen.Cursors[PenToolCursor(PPI)];FillChar(Info,SizeOf(Info),0);

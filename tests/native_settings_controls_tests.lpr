@@ -5,7 +5,7 @@ uses Interfaces,Forms,Classes,SysUtils,Types,Windows,Controls,StdCtrls,
   SettingsDialog,AppConfig,V16Style,DesktopServices,TestWindowIsolation;
 var F:TClockSettingsForm;Base:string;Checks,I,J,N,ButtonCount,PPI:Integer;O:TComponent;
   Button:TButton;Number:TV16NumberEdit;Failed:Boolean;Saved:string;
-  MinButton,CloseButton:TV16Button;
+  MinButton,CloseButton:TV16Button;AutoStart:TCheckBox;
 procedure Check(OK:Boolean;const S:string);
 begin Inc(Checks);if not OK then raise Exception.Create(S);WriteLn('PASS ',S);end;
 begin
@@ -16,6 +16,9 @@ begin
   try
     try
       F:=TClockSettingsForm.CreateSettings(nil,LoadConfig);F.Position:=poDesigned;F.ShowInTaskbar:=stNever;F.SetBounds(20000,20000,F.Width,F.Height);
+      Check(F.Caption='办工具王','workspace uses final product name');
+      AutoStart:=TCheckBox(F.FindComponent('ApplicationAutoStart'));Check((AutoStart<>nil)and not AutoStart.Checked,'startup setting is a real unchecked native control by default');
+      for I:=0 to F.ComponentCount-1 do if F.Components[I]is TLabel then Check((TLabel(F.Components[I]).Caption<>'快速使用')and(TLabel(F.Components[I]).Caption<>'常见问题'),'removed quick-use and FAQ cards are absent');
       F.HandleNeeded;SetWindowLongPtrW(F.Handle,GWL_EXSTYLE,GetWindowLongPtrW(F.Handle,GWL_EXSTYLE)or WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW);
       F.Visible:=True;ShowWindow(F.Handle,SW_SHOWNOACTIVATE);Application.ProcessMessages;
       for J:=0 to 2 do begin
@@ -24,6 +27,7 @@ begin
         Check((MinButton<>nil)and(CloseButton<>nil)and(MinButton.WindowGlyph=wgMinimize)and(CloseButton.WindowGlyph=wgClose),'title actions use vector glyphs at '+IntToStr(PPI));
         Check((MinButton.Width=CloseButton.Width)and(MinButton.Height=CloseButton.Height)and(MinButton.Top=CloseButton.Top),'window icons share the same box and vertical alignment');
         Check(not(biMaximize in F.BorderIcons),'fixed-size tool has no maximize action');
+        F.SelectToolPage(9);Check(TButton(F.FindComponent('SettingsSave')).Visible and TButton(F.FindComponent('SettingsCancel')).Visible,'About startup setting has visible Save and Cancel at '+IntToStr(PPI));
         for I:=0 to F.ComponentCount-1 do begin O:=F.Components[I];
           if(O is TButton)and(TButton(O).Caption=UTF8String('安装 / 修复组件'))then begin
             Button:=TButton(O);Inc(ButtonCount);
@@ -46,6 +50,7 @@ begin
       Saved:=Number.Text;Number.Text:='18080';Check(Number.Value=18080,'numeric entry accepts a valid port exactly');
       Number.Text:='70000';Failed:=False;try N:=Number.Value;except on EConvertError do Failed:=True;end;Check(Failed,'out-of-range input is rejected instead of silently saved');
       Number.Text:='';Failed:=False;try N:=Number.Value;except on EConvertError do Failed:=True;end;Check(Failed,'empty numeric input is rejected');Number.Text:=Saved;
+      AutoStart.Checked:=True;TButton(F.FindComponent('SettingsCancel')).Click;Check(not AutoStart.Checked,'Cancel discards unsaved auto-start choice without registering it');
       WriteLn('PASS ',Checks,' native settings control checks');
     finally F.Free;StopServices;end;
   except on E:Exception do begin WriteLn('FAIL ',E.Message);Halt(1);end;end;

@@ -1,6 +1,6 @@
-param([string]$LazarusDir = 'D:\lazarus', [switch]$Test, [string]$OutputName='OffWorkCountdown', [switch]$SkipLiveDll, [switch]$InteractiveEffects)
+﻿param([string]$LazarusDir = 'D:\lazarus', [switch]$Test, [string]$OutputName='办工具王', [switch]$SkipLiveDll, [switch]$InteractiveEffects)
 $ErrorActionPreference = 'Stop'
-if ($OutputName -notmatch '^[A-Za-z0-9_-]+$') { throw 'Invalid output filename.' }
+if ($OutputName -notmatch '^[\p{L}\p{N}_-]+$') { throw 'Invalid output filename.' }
 Push-Location $PSScriptRoot
 try {
     $compilerBin = Join-Path $LazarusDir 'fpc\3.2.2\bin\x86_64-win64'
@@ -9,6 +9,22 @@ try {
     }
     & (Join-Path $PSScriptRoot 'tools\generate-share-page.ps1')
     New-Item -ItemType Directory -Force -Path 'bin', 'lib', 'lib\tests', 'lib\live-dll', 'lib\test-bin' | Out-Null
+    $qrRuntime = Join-Path $PSScriptRoot 'runtime\qr'
+    $qrLibrary = Join-Path $qrRuntime 'QRCodeNative.dll'
+    if (!(Test-Path -LiteralPath $qrLibrary -PathType Leaf)) {
+        & (Join-Path $PSScriptRoot 'tools\build-qr-decoder.ps1')
+        if (!(Test-Path -LiteralPath $qrLibrary -PathType Leaf)) { throw '离线二维码 DLL 构建失败' }
+    }
+    # Reuse an existing portable component without needing MSVC. Identical
+    # files may already be loaded by a test; do not overwrite them needlessly.
+    $qrHash = (Get-FileHash -LiteralPath $qrLibrary -Algorithm SHA256).Hash
+    $qrTargets = @((Join-Path $PSScriptRoot 'bin\QRCodeNative.dll'))
+    if ($Test) { $qrTargets += Join-Path $PSScriptRoot 'lib\test-bin\QRCodeNative.dll' }
+    foreach ($qrTarget in $qrTargets) {
+        if (!(Test-Path -LiteralPath $qrTarget -PathType Leaf) -or (Get-FileHash -LiteralPath $qrTarget -Algorithm SHA256).Hash -ne $qrHash) {
+            Copy-Item -LiteralPath $qrLibrary -Destination $qrTarget -Force
+        }
+    }
     if (!$SkipLiveDll) {
         & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\live-dll' '-FEbin' 'native\DesktopLive.lpr'
         if ($LASTEXITCODE -ne 0) { throw '直播控制 DLL 编译失败' }
@@ -42,7 +58,8 @@ try {
         & '.\lib\test-bin\composition_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw 'DirectComposition 渲染测试失败' }
         $lclFlags = @('-Mobjfpc','-Sh','-Fusrc',"-Fu$LazarusDir\lcl\units\x86_64-win64", "-Fu$LazarusDir\lcl\units\x86_64-win64\win32", "-Fu$LazarusDir\components\lazutils\lib\x86_64-win64",'-FUlib\tests','-FElib\test-bin')
-        $nativeTests = @('imageeditor_tests','selector_tests','capture_pin_flow_tests','capture_edit_overlay_tests','tools_ui_tests','workspace_tests','workspace_hotkey_tests','workspace_refresh_tests','page_prewarm_tests','native_settings_controls_tests','settings_wheel_tests','native_h264_tests','nativertmp_tests','recording_frame_v5_tests','recording_frame_move_tests','live_workflow_tests','widget_drag_tests','clock_design_tests','clock_layout_tests','clock_resize_tests','clock_context_tests','cursor_isolation_tests','cursor_sidebar_tests','v16_probe','v16_settings_tests','v16_checkbox_tests','v16_scrollbox_tests','configstore_tests','config_adapter_tests','media_library_config_tests','hotkey_registration_tests','share_state_tests','share_upload_ui_tests','share_page_tests','action_shortcuts_tests','editor_shortcuts_ui_tests','image_toolbar_tests')
+        $nativeTests = @('imageeditor_tests','selector_tests','capture_pin_flow_tests','capture_edit_overlay_tests','tools_ui_tests','workspace_tests','workspace_hotkey_tests','global_hotkey_dropdown_tests','workspace_refresh_tests','page_prewarm_tests','native_settings_controls_tests','settings_wheel_tests','native_h264_tests','nativertmp_tests','recording_frame_v5_tests','recording_frame_move_tests','live_workflow_tests','widget_drag_tests','clock_design_tests','clock_layout_tests','clock_resize_tests','clock_context_tests','cursor_isolation_tests','cursor_sidebar_tests','v16_probe','v16_settings_tests','v16_checkbox_tests','v16_scrollbox_tests','configstore_tests','config_adapter_tests','media_library_config_tests','hotkey_registration_tests','share_state_tests','nativechat_tests','share_upload_ui_tests','share_page_tests','startup_tests','action_shortcuts_tests','editor_shortcuts_ui_tests','image_toolbar_tests','tray_icon_tests')
+        $nativeTests += @('qrdecoder_tests','window_capture_target_tests','capture_roi_tests','capture_mask_redraw_tests','capture_history_tests','screenshot_qr_ui_tests')
         if ($InteractiveEffects) {
             # These legacy integration checks deliberately capture the desktop,
             # replace system cursors, or attach widgets to Explorer.
@@ -54,6 +71,14 @@ try {
             & ".\lib\test-bin\$nativeTest.exe"
             if ($LASTEXITCODE -ne 0) { throw "$nativeTest 验证失败" }
         }
+        # Test instrumentation must never reuse or poison production units.
+        $iconUnits = 'lib\tests\v16-icon-assets-units'
+        New-Item -ItemType Directory -Force -Path $iconUnits | Out-Null
+        $iconFlags = @($lclFlags | Where-Object { $_ -cnotmatch '^-FU' }) + @("-FU$iconUnits")
+        & (Join-Path $compilerBin 'fpc.exe') '-B' '-dV16_ICON_ASSET_TESTS' @iconFlags 'tests\v16_icon_assets_tests.lpr'
+        if ($LASTEXITCODE -ne 0) { throw 'v16_icon_assets_tests 编译失败' }
+        & '.\lib\test-bin\v16_icon_assets_tests.exe'
+        if ($LASTEXITCODE -ne 0) { throw 'v16_icon_assets_tests 验证失败' }
         foreach ($dpi in @(144,192)) {
             & '.\lib\test-bin\v16_probe.exe' $dpi
             if ($LASTEXITCODE -ne 0) { throw "V16 DPI $dpi 验证失败" }

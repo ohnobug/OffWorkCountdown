@@ -1,4 +1,4 @@
-param([string]$Version = '2.2.0', [string]$LazarusDir = 'D:\lazarus', [switch]$SkipBuild, [string]$BinaryPath='bin\OffWorkCountdown.exe', [switch]$Lite, [switch]$FullRuntime, [switch]$NoOCR)
+﻿param([string]$Version = '2.4.0-dev', [string]$LazarusDir = 'D:\lazarus', [switch]$SkipBuild, [string]$BinaryPath='bin\办工具王.exe', [switch]$Lite, [switch]$FullRuntime, [switch]$NoOCR)
 $ErrorActionPreference = 'Stop'
 if ($Lite -and $FullRuntime) { throw 'Choose Lite or FullRuntime, not both.' }
 if ($Lite -and $NoOCR) { throw 'NoOCR includes live components; choose Lite or NoOCR.' }
@@ -7,8 +7,13 @@ if ($Version -notmatch '^\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?$') { throw 'Invalid 
 Push-Location $PSScriptRoot
 try {
     if (!$SkipBuild) { .\build.ps1 -LazarusDir $LazarusDir -Test }
+    $qrRuntime = Join-Path $PSScriptRoot 'runtime\qr'
+    $qrFiles = @('QRCodeNative.dll','quirc-LICENSE.txt','quirc-build.json')
+    foreach ($qrFile in $qrFiles) {
+        if (!(Test-Path -LiteralPath (Join-Path $qrRuntime $qrFile) -PathType Leaf)) { throw "离线二维码组件缺失：$qrFile，请先运行 tools\build-qr-decoder.ps1" }
+    }
     & (Join-Path $PSScriptRoot 'tools\package-live-runtime.ps1') -Version $Version -LighttpdOnly | Out-Null
-    $projectName = 'OffWorkCountdown'
+    $projectName = '办工具王'
     $releaseDir = Join-Path $PSScriptRoot ('dist\v' + $Version)
     $stageDir = Join-Path $releaseDir ('package-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
@@ -20,6 +25,7 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs') -Destination $stageDir -Recurse
     $developmentTools=@('generate-v16-cursors.cjs','finalize-v16-emoji.py','finalize-v16-hotspots.py','generate-v16-ui-icons.cjs','generate-share-page.ps1','render-v16-reference.ps1','render-clock-reference.ps1','compare-v16-design.py','render-v16-guide.py')
+    $developmentTools += @('build-qr-decoder.ps1')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tools') -Destination $stageDir -Recurse -Exclude $developmentTools
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'web') -Destination $stageDir -Recurse
     New-Item -ItemType Directory -Path (Join-Path $stageDir 'components') -Force | Out-Null
@@ -29,6 +35,10 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets\cursors') -Destination $assetDir -Recurse
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets\ui') -Destination $assetDir -Recurse
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets\clocks.json') -Destination $assetDir
+    # Offline QR recognition belongs to every flavor, including Lite and NoOCR.
+    $qrDestination = Join-Path $stageDir 'runtime\qr'
+    New-Item -ItemType Directory -Path $qrDestination -Force | Out-Null
+    foreach ($qrFile in $qrFiles) { Copy-Item -LiteralPath (Join-Path $qrRuntime $qrFile) -Destination $qrDestination }
     if (!$Lite) {
     $runtimeDestination = Join-Path $stageDir 'runtime'
     New-Item -ItemType Directory -Path $runtimeDestination -Force | Out-Null
@@ -48,8 +58,9 @@ try {
     Set-Content -LiteralPath (Join-Path $stageDir 'portable.ini') -Value '[Portable]' -Encoding ascii
     $exeHash = (Get-FileHash -LiteralPath (Join-Path $stageDir $binaryName) -Algorithm SHA256).Hash.ToLowerInvariant()
     $dllHash = (Get-FileHash -LiteralPath (Join-Path $stageDir 'DesktopLive.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
+    $qrDllHash = (Get-FileHash -LiteralPath (Join-Path $qrDestination 'QRCodeNative.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
     Set-Content -LiteralPath (Join-Path $stageDir 'SHA256SUMS.txt') -Value @(
-        ($exeHash + '  ' + $binaryName), ($dllHash + '  DesktopLive.dll')
+        ($exeHash + '  ' + $binaryName), ($dllHash + '  DesktopLive.dll'), ($qrDllHash + '  runtime/qr/QRCodeNative.dll')
     ) -Encoding ascii
     $flavor = if ($Lite) { '-portable-lite-windows-x64.zip' } elseif ($NoOCR) { '-no-ocr-windows-x64.zip' } else { '-windows-x64.zip' }
     $zipName = $projectName + '-v' + $Version + $flavor
@@ -59,7 +70,7 @@ try {
     $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
     $checksumName = if ($Lite) { 'SHA256SUMS-lite.txt' } elseif ($NoOCR) { 'SHA256SUMS-no-ocr.txt' } else { 'SHA256SUMS.txt' }
     Set-Content -LiteralPath (Join-Path $releaseDir $checksumName) -Value @(
-        ($exeHash + '  ' + $binaryName), ($dllHash + '  DesktopLive.dll'), ($zipHash + '  ' + $zipName)
+        ($exeHash + '  ' + $binaryName), ($dllHash + '  DesktopLive.dll'), ($qrDllHash + '  runtime/qr/QRCodeNative.dll'), ($zipHash + '  ' + $zipName)
     ) -Encoding ascii
     Write-Output ('Release files: ' + $releaseDir)
 } finally { Pop-Location }

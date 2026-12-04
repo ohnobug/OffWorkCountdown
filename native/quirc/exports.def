@@ -1,0 +1,14 @@
+LIBRARY QRCodeNative
+EXPORTS
+  owc_qr_abi_version
+  owc_qr_code_size
+  owc_qr_data_size
+  quirc_new
+  quirc_destroy
+  quirc_resize
+  quirc_begin
+  quirc_end
+  quirc_count
+  quirc_extract
+  quirc_decode
+  quirc_flip
