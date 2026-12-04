@@ -2,7 +2,7 @@ unit NativeShare;
 {$mode objfpc}{$H+}{$codepage utf8}
 interface
 uses Classes,SysUtils,Windows,WinSock,SyncObjs,fpjson,V16Storage,NativeChat;
-const ShareMaxUpload=100*1024*1024;
+const ShareMaxUpload=ChatFileLimit;
 type
   TShareConfig=record Root,Address:string; Port:Integer; Upload,Enabled:Boolean; end;
   TNativeShare=class;
@@ -16,7 +16,8 @@ type
   TShareClient=class(TThread)
   private FOwner:TNativeShare; FSocket:TSocket;
     procedure Serve;
-    function Receive(Buffer:Pointer;Count:Integer;Deadline:QWord;Permit:QWord=0;CheckPermission:Boolean=False):Integer;
+    function Receive(Buffer:Pointer;Count:Integer;Deadline:QWord;Permit:QWord=0;CheckPermission:Boolean=False;
+      ChatPermit:QWord=0;CheckChat:Boolean=False):Integer;
   protected procedure Execute; override;
   public constructor Create(AOwner:TNativeShare; S:TSocket);
   end;
@@ -29,15 +30,22 @@ type
     FChat:TNativeChat;
     FUseFixed:Boolean;FStableToken:string;
     FUploadGeneration:QWord;
+    FChatEnabled:Boolean;FChatGeneration:QWord;
     FStopping,FWinsock:Boolean; FError:string;
     procedure JournalUpload(const Path,Root:string;Add:Boolean);
     procedure RecoverUploads;
     procedure StopWorkers(KeepSocket:Boolean);
     procedure SaveConfig(const C:TShareConfig);
-    procedure SaveConfigState(const C:TShareConfig;UseFixed:Boolean;const StableToken:string);
+    procedure SaveConfigState(const C:TShareConfig;UseFixed:Boolean;const StableToken:string);overload;
+    procedure SaveConfigState(const C:TShareConfig;UseFixed:Boolean;const StableToken:string;EnableChat:Boolean);overload;
     procedure StartPrepared(const C:TShareConfig;Persist:Boolean);
     function BeginUpload(out Permit:QWord):Boolean;
     function UploadPermitValid(Permit:QWord):Boolean;
+    function BeginChat(out Permit:QWord):Boolean;
+    function ChatPermitValid(Permit:QWord):Boolean;
+    function GetChatEnabled:Boolean;
+    function GetFixedPath:string;
+    function DirectoryURL(const RequestPath,Relative:string):string;
   public
     constructor Create;
     destructor Destroy; override;
@@ -45,12 +53,17 @@ type
     procedure Stop;
     function Running:Boolean;
     function URL:string;
+    function FixedURL:string;
     procedure Save;
     procedure Configure(const C:TShareConfig);
     procedure SetUploadAllowed(Value:Boolean);
     function UploadAllowed:Boolean;
     procedure SetFixedAddress(Value:Boolean);
+    procedure SetFixedPath(const Value:string);
+    procedure SetChatEnabled(Value:Boolean);
+    property ChatEnabled:Boolean read GetChatEnabled;
     property FixedAddress:Boolean read FUseFixed;
+    property FixedPath:string read GetFixedPath;
     property Config:TShareConfig read FConfig;
     property ErrorText:string read FError;
   end;
@@ -59,14 +72,20 @@ function URLSafe(const S:string):string;
 function SafeSharePath(const Root,Relative:string; out Full:string):Boolean;
 procedure ShareAddresses(List:TStrings);
 implementation
-uses SharePage;
+uses SharePage,ShareQREncoder;
 function FinalPath(h:THandle; Buffer:PWideChar; Size,Flags:DWORD):DWORD; stdcall; external 'kernel32.dll' name 'GetFinalPathNameByHandleW';
 function NativeFileSize(h:THandle; out Size:Int64):BOOL; stdcall; external 'kernel32.dll' name 'GetFileSizeEx';
 function ValidShareToken(const Value:string):Boolean;
 var I:Integer;
 begin
-  Result:=Length(Value)=32;if not Result then Exit;
-  for I:=1 to Length(Value)do if not(Value[I]in['0'..'9','a'..'f'])then Exit(False);
+  Result:=(Length(Value)>=1)and(Length(Value)<=64);if not Result then Exit;
+  for I:=1 to Length(Value)do if not(Value[I]in['0'..'9','A'..'Z','a'..'z','_','-'])then Exit(False);
+end;
+function NormalizeFixedPath(const Value:string):string;
+begin
+  Result:=Value;if(Result<>'')and(Result[1]='/')then Delete(Result,1,1);
+  if(Result<>'')and(Result[Length(Result)]='/')then Delete(Result,Length(Result),1);
+  if not ValidShareToken(Result)then raise EConvertError.Create('固定路径须为 1–64 位字母、数字、下划线或短横线');
 end;
 procedure ShareAddresses(List:TStrings);
 type PPInAddr=^PInAddr;
@@ -84,6 +103,23 @@ begin Result:=''; for C in S do if C in ['A'..'Z','a'..'z','0'..'9','-','_','.',
 function DecodeURL(const S:string):string;
 var I,N:Integer;
 begin Result:=''; I:=1; while I<=Length(S) do begin if S[I]='%' then begin if (I+2>Length(S))or not TryStrToInt('$'+Copy(S,I+1,2),N) then raise Exception.Create('Bad URL'); Result:=Result+Chr(N); Inc(I,3); end else begin Result:=Result+S[I]; Inc(I); end; end; end;
+function IsAttachmentQuery(const Query:string):Boolean;
+begin Result:=Pos('&im=attachment&','&'+Query+'&')>0;end;
+function AttachmentNickname(const Query:string;out Nickname:UTF8String):Boolean;
+var Parts:TStringList;I,P:Integer;Key,Value:string;HasIM,HasName:Boolean;
+begin
+  Nickname:='';Result:=False;HasIM:=False;HasName:=False;Parts:=TStringList.Create;
+  try
+    Parts.StrictDelimiter:=True;Parts.Delimiter:='&';Parts.QuoteChar:=#0;Parts.DelimitedText:=Query;
+    for I:=0 to Parts.Count-1 do begin
+      P:=Pos('=',Parts[I]);if P=0 then Exit;Key:=Copy(Parts[I],1,P-1);Value:=Copy(Parts[I],P+1,MaxInt);
+      if Key='im'then begin if HasIM or(Value<>'attachment')then Exit;HasIM:=True;end
+      else if Key='name'then begin if HasName then Exit;Nickname:=UTF8String(DecodeURL(StringReplace(Value,'+',' ',[rfReplaceAll])));HasName:=True;end
+      else Exit;
+    end;
+    Result:=HasIM and HasName and ValidChatNickname(Nickname);
+  finally Parts.Free;end;
+end;
 function SafeSharePath(const Root,Relative:string; out Full:string):Boolean;
 var Part,Base,R:string; I:Integer; A:DWORD;
 begin
@@ -129,30 +165,32 @@ constructor TShareClient.Create(AOwner:TNativeShare; S:TSocket);
 begin inherited Create(True); FreeOnTerminate:=False; FOwner:=AOwner; FSocket:=S; end;
 procedure TShareClient.Execute;
 begin try Serve; except on E:Exception do Reply(FSocket,400,'Invalid request','',@FOwner.FStopping); end; shutdown(FSocket,2); closesocket(FSocket); FSocket:=INVALID_SOCKET; end;
-function TShareClient.Receive(Buffer:Pointer;Count:Integer;Deadline:QWord;Permit:QWord;CheckPermission:Boolean):Integer;
+function TShareClient.Receive(Buffer:Pointer;Count:Integer;Deadline:QWord;Permit:QWord;CheckPermission:Boolean;ChatPermit:QWord;CheckChat:Boolean):Integer;
 var Ready:TFDSet;Timeout:TTimeVal;N:Integer;Idle:QWord;
 begin
   Idle:=GetTickCount64+5000;
   while not FOwner.FStopping do begin
     if CheckPermission and not FOwner.UploadPermitValid(Permit)then Exit(-2);
+    if CheckChat and not FOwner.ChatPermitValid(ChatPermit)then Exit(-3);
     if(GetTickCount64>=Deadline)or(GetTickCount64>=Idle)then Exit(-1);
     FD_ZERO(Ready);FD_SET(FSocket,Ready);Timeout.tv_sec:=0;Timeout.tv_usec:=100000;
     N:=select(0,@Ready,nil,nil,@Timeout);if N<0 then Exit(0);if N=0 then Continue;
     if FOwner.FStopping then Exit(0);
     if CheckPermission and not FOwner.UploadPermitValid(Permit)then Exit(-2);
+    if CheckChat and not FOwner.ChatPermitValid(ChatPermit)then Exit(-3);
     N:=recv(FSocket,Buffer^,Count,0);if(N<0)and(WSAGetLastError=WSAEWOULDBLOCK)then Continue;
     Exit(N);
   end;Result:=0;
 end;
 procedure TShareClient.Serve;
-var H,Tail,Line,Method,Target,Rel,Full,Body,Name,Temp,FinalRoot,RealFile,Query,MIME,Disposition:string; Headers:TStringList;
+var H,Tail,Line,Method,Target,Rel,Full,Body,Name,Temp,FinalRoot,RealFile,Query,MIME,Disposition,RequestToken:string; Headers:TStringList;
     Buf:array[0..65535]of Byte; P,N,I:Integer; Size,Left:Int64; F:THandle; SR:TSearchRec;
-    Entries:TSharePageEntries;EntryCount,ChatOffset:Integer;InlinePreview:Boolean;
-    ChatBody,ChatResponse:UTF8String;ChatSince:Int64;ContentType:string;
-    Data:RawByteString; WB:array[0..32767]of WideChar; Written:DWORD;Deadline,Permit:QWord;Timeout,UploadStatus:Integer;
+    Entries:TSharePageEntries;EntryCount,ChatOffset:Integer;InlinePreview,AttachmentUpload:Boolean;
+    ChatBody,ChatResponse,ChatNickname:UTF8String;ChatSince:Int64;ContentType:string;
+    Data:RawByteString; WB:array[0..32767]of WideChar; Written:DWORD;Deadline,Permit,ChatPermit:QWord;Timeout,UploadStatus:Integer;
   procedure Fail(Code:Integer); begin Reply(FSocket,Code,'请求无法完成','Content-Type: text/plain; charset=utf-8'#13#10,@FOwner.FStopping); end;
 begin
-  H:='';Deadline:=GetTickCount64+3000;Timeout:=1000;setsockopt(FSocket,SOL_SOCKET,SO_RCVTIMEO,@Timeout,SizeOf(Timeout));
+  H:='';ChatPermit:=0;Deadline:=GetTickCount64+3000;Timeout:=1000;setsockopt(FSocket,SOL_SOCKET,SO_RCVTIMEO,@Timeout,SizeOf(Timeout));
   // Read only headers here. No unauthenticated request body is allocated.
   repeat
     if GetTickCount64>=Deadline then begin Fail(408);Exit;end;
@@ -166,38 +204,63 @@ begin
     P:=Pos(' ',Line); Method:=Copy(Line,1,P-1); Delete(Line,1,P); P:=Pos(' ',Line); Target:=Copy(Line,1,P-1);
     Headers.NameValueSeparator:=':'; Headers.Text:=StringReplace(H,#13,'',[rfReplaceAll]);
     for I:=0 to Headers.Count-1 do begin P:=Pos(':',Headers[I]); if P>0 then Headers[I]:=LowerCase(Copy(Headers[I],1,P-1))+':'+Trim(Copy(Headers[I],P+1,MaxInt)); end;
-    Query:='';InlinePreview:=False;if(Method='GET')or(Method='HEAD')or(Method='POST')then begin P:=Pos('?',Target);if P>0 then begin Query:=Copy(Target,P+1,MaxInt);SetLength(Target,P-1);end;InlinePreview:=Query='preview=1';end;
-    if Copy(Target,1,Length(FOwner.FToken)+2)<>'/'+FOwner.FToken+'/' then begin Fail(403); Exit; end;
+    Query:='';InlinePreview:=False;if(Method='GET')or(Method='HEAD')or(Method='POST')or(Method='PUT')then begin P:=Pos('?',Target);if P>0 then begin Query:=Copy(Target,P+1,MaxInt);SetLength(Target,P-1);end;InlinePreview:=Query='preview=1';end;
+    // A path can change while another request streams a file. Retain one
+    // immutable token snapshot per request; never hold its lock during I/O.
+    FOwner.FPermissionGuard.Acquire;try RequestToken:=FOwner.FToken;finally FOwner.FPermissionGuard.Release;end;
+    if Copy(Target,1,Length(RequestToken)+2)<>'/'+RequestToken+'/' then begin Fail(403); Exit; end;
     if IsChatQuery(Query)then begin
       // Chat has one fixed service-root endpoint, never an arbitrary file path.
-      if Target<>'/'+FOwner.FToken+'/'then begin Fail(404);Exit;end;
+      if Target<>'/'+RequestToken+'/'then begin Fail(404);Exit;end;
       if not ChatQuery(Query,ChatSince)then begin Fail(400);Exit;end;
       if Method='GET'then begin
-        ChatResponse:=FOwner.FChat.ReadSince(ChatSince);
+        ChatResponse:=FOwner.FChat.ReadSince(ChatSince,FOwner.UploadAllowed,FOwner.ChatEnabled);
         Reply(FSocket,200,ChatResponse,'Content-Type: application/json; charset=utf-8'#13#10,@FOwner.FStopping);Exit;
       end;
       if Method<>'POST'then begin Fail(405);Exit;end;
       // File upload permissions are separate from chat participation.
       if(Headers.Values['x-csrf-token']<>FOwner.FCSRF)or(Headers.Values['origin']<>'http://'+Headers.Values['host'])then begin Fail(403);Exit;end;
+      if not FOwner.BeginChat(ChatPermit)then begin Fail(403);Exit;end;
       ContentType:=Headers.Values['content-type'];P:=Pos(';',ContentType);if P>0 then SetLength(ContentType,P-1);
       if(LowerCase(Trim(ContentType))<>'application/json')or(Headers.Values['transfer-encoding']<>'')then begin Fail(400);Exit;end;
       if not TryStrToInt64(Headers.Values['content-length'],Size)or(Size<=0)then begin Fail(400);Exit;end;
       if Size>ChatBodyLimit then begin Fail(413);Exit;end;
       SetLength(ChatBody,Size);ChatOffset:=1;Deadline:=GetTickCount64+10000;
       while ChatOffset<=Length(ChatBody)do begin
-        N:=Receive(@ChatBody[ChatOffset],Length(ChatBody)-ChatOffset+1,Deadline);
-        if N<=0 then begin if N<0 then Fail(408);Exit;end;Inc(ChatOffset,N);
+        N:=Receive(@ChatBody[ChatOffset],Length(ChatBody)-ChatOffset+1,Deadline,0,False,ChatPermit,True);
+        if N<=0 then begin if N=-3 then Fail(403)else if N<0 then Fail(408);Exit;end;Inc(ChatOffset,N);
       end;
-      if not FOwner.FChat.PostJSON(ChatBody,ChatResponse)then begin Fail(400);Exit;end;
+      UploadStatus:=0;FOwner.FPermissionGuard.Acquire;
+      try
+        if not FOwner.FChatEnabled or(ChatPermit<>FOwner.FChatGeneration)then UploadStatus:=403
+        else if not FOwner.FChat.PostJSON(ChatBody,ChatResponse)then UploadStatus:=400;
+      finally FOwner.FPermissionGuard.Release;end;
+      if UploadStatus<>0 then begin Fail(UploadStatus);Exit;end;
       Reply(FSocket,201,ChatResponse,'Content-Type: application/json; charset=utf-8'#13#10,@FOwner.FStopping);Exit;
     end;
-    Rel:=DecodeURL(Copy(Target,Length(FOwner.FToken)+3,MaxInt));
+    AttachmentUpload:=IsAttachmentQuery(Query);
+    if AttachmentUpload and(Method<>'PUT')then begin Fail(405);Exit;end;
+    Rel:=DecodeURL(Copy(Target,Length(RequestToken)+3,MaxInt));
     if not SafeSharePath(FOwner.FConfig.Root,Rel,Full) then begin Fail(403); Exit; end;
+    if Pos('&im=qrcode&','&'+Query+'&')>0 then begin
+      if Query<>'im=qrcode'then begin Fail(400);Exit;end;
+      if Method<>'GET'then begin Fail(405);Exit;end;
+      if not DirectoryExists(Full)then begin Fail(404);Exit;end;
+      try ChatResponse:=ShareQRCodeSVG(FOwner.DirectoryURL(RequestToken,Rel));
+      except on Exception do begin Fail(500);Exit;end;end;
+      Reply(FSocket,200,ChatResponse,'Content-Type: image/svg+xml; charset=utf-8'#13#10+
+        'Content-Security-Policy: default-src ''none''; sandbox'#13#10,@FOwner.FStopping);Exit;
+    end;
     if (Method='PUT') then
     begin
       if(Headers.Values['x-csrf-token']<>FOwner.FCSRF)or(Headers.Values['origin']<>'http://'+Headers.Values['host'])or not FOwner.BeginUpload(Permit)then begin Fail(403); Exit; end;
+      if AttachmentUpload then begin
+        if not FOwner.BeginChat(ChatPermit)then begin Fail(403);Exit;end;
+        if not AttachmentNickname(Query,ChatNickname)then begin Fail(400);Exit;end;
+      end else if Query<>''then begin Fail(400);Exit;end;
       Name:=ExtractFileName(Full);
       if (Name='')or(Name[1]='.')or(Pos('/',Rel)>0)or(Pos('..',Name)>0)or(Pos('?',Name)>0)or(Pos('*',Name)>0)or(Pos('|',Name)>0)or(Pos('"',Name)>0)or(Pos('<',Name)>0)or(Pos('>',Name)>0)or(Name[Length(Name)] in [' ','.']) then begin Fail(400); Exit; end;
+      if AttachmentUpload and not ValidChatFileName(UTF8String(Name))then begin Fail(400);Exit;end;
       if not TryStrToInt64(Headers.Values['content-length'],Size)or(Size<0)or(Size>ShareMaxUpload) then begin Fail(413); Exit; end;
       if Headers.Values['transfer-encoding']<>'' then begin Fail(400); Exit; end;
       if FileExists(Full)or DirectoryExists(Full) then begin Fail(409); Exit; end;
@@ -209,11 +272,12 @@ begin
         Left:=Size;Deadline:=GetTickCount64+300000;
         while Left>0 do begin
           if GetTickCount64>=Deadline then begin Fail(408);Exit;end;
-          N:=SizeOf(Buf);if Left<N then N:=Left;N:=Receive(@Buf[0],N,Deadline,Permit,True);
-          if N<=0 then begin if N=-2 then Fail(403)else if N<0 then Fail(408);Exit;end;
+          N:=SizeOf(Buf);if Left<N then N:=Left;N:=Receive(@Buf[0],N,Deadline,Permit,True,ChatPermit,AttachmentUpload);
+          if N<=0 then begin if(N=-2)or(N=-3)then Fail(403)else if N<0 then Fail(408);Exit;end;
           UploadStatus:=0;FOwner.FPermissionGuard.Acquire;
           try
             if not FOwner.FConfig.Upload or(Permit<>FOwner.FUploadGeneration)then UploadStatus:=403
+            else if AttachmentUpload and(not FOwner.FChatEnabled or(ChatPermit<>FOwner.FChatGeneration))then UploadStatus:=403
             else if not WriteFile(F,Buf[0],N,Written,nil)or(Written<>DWORD(N))then UploadStatus:=500;
           finally FOwner.FPermissionGuard.Release;end;
           if UploadStatus<>0 then begin Fail(UploadStatus);Exit;end;Dec(Left,N);
@@ -226,10 +290,14 @@ begin
           // host switches uploads off, no old permit can publish a file, even
           // if uploads are enabled again before that request resumes.
           if not FOwner.FConfig.Upload or(Permit<>FOwner.FUploadGeneration)then UploadStatus:=403
-          else if not SafeSharePath(FOwner.FConfig.Root,Rel,Full)or not MoveFileW(PWideChar(UTF8Decode(Temp)),PWideChar(UTF8Decode(Full)))then UploadStatus:=409;
+          else if AttachmentUpload and(not FOwner.FChatEnabled or(ChatPermit<>FOwner.FChatGeneration))then UploadStatus:=403
+          else if not SafeSharePath(FOwner.FConfig.Root,Rel,Full)or not MoveFileW(PWideChar(UTF8Decode(Temp)),PWideChar(UTF8Decode(Full)))then UploadStatus:=409
+          else if AttachmentUpload and not FOwner.FChat.PostAttachment(ChatNickname,UTF8String(Name),Size,ChatResponse)then UploadStatus:=500;
         finally FOwner.FPermissionGuard.Release;end;
         if UploadStatus<>0 then begin Fail(UploadStatus);Exit;end;
-        Reply(FSocket,201,'已上传','Content-Type: text/plain; charset=utf-8'#13#10,@FOwner.FStopping);
+        if AttachmentUpload then begin
+          Reply(FSocket,201,ChatResponse,'Content-Type: application/json; charset=utf-8'#13#10,@FOwner.FStopping);
+        end else Reply(FSocket,201,'已上传','Content-Type: text/plain; charset=utf-8'#13#10,@FOwner.FStopping);
       finally if F<>INVALID_HANDLE_VALUE then CloseHandle(F); DeleteFileW(PWideChar(UTF8Decode(Temp)));FOwner.JournalUpload(Temp,FOwner.FConfig.Root,False);end;
       Exit;
     end;
@@ -247,7 +315,7 @@ begin
         Entries[EntryCount].Modified:=0;try Entries[EntryCount].Modified:=FileDateToDateTime(SR.Time);except on Exception do ;end;
         Inc(EntryCount);
       until FindNext(SR)<>0;finally SysUtils.FindClose(SR);end;
-      Body:=RenderSharePage(FOwner.FToken,Rel,FOwner.FCSRF,Entries,FOwner.UploadAllowed);
+      Body:=RenderSharePage(RequestToken,Rel,FOwner.FCSRF,Entries,FOwner.UploadAllowed,FOwner.ChatEnabled);
       Reply(FSocket,200,Body,'Content-Type: text/html; charset=utf-8'#13#10+'Content-Security-Policy: default-src ''none''; script-src ''unsafe-inline''; style-src ''unsafe-inline''; img-src ''self''; connect-src ''self'''#13#10,@FOwner.FStopping); Exit;
     end;
     F:=CreateFileW(PWideChar(UTF8Decode(Full)),GENERIC_READ,FILE_SHARE_READ,nil,OPEN_EXISTING,$00200000 or FILE_FLAG_SEQUENTIAL_SCAN,0);
@@ -303,6 +371,7 @@ begin
   O:=LoadState('share'); try
     FConfig.Root:=ReadPortablePath(O.Get('root',''));FConfig.Address:=O.Get('address','0.0.0.0');FConfig.Port:=O.Get('port',8080);FConfig.Upload:=O.Get('upload',False);FConfig.Enabled:=O.Get('enabled',False);
     FUseFixed:=O.Get('fixedAddress',False);FStableToken:=O.Get('fixedToken','');
+    FChatEnabled:=O.Get('chatEnabled',True);
     if not ValidShareToken(FStableToken)then FStableToken:='';
   finally O.Free;end;
   if FConfig.Enabled then try Start(FConfig); except on E:Exception do FError:=E.Message; end;
@@ -336,20 +405,54 @@ begin SaveConfig(FConfig);end;
 procedure TNativeShare.SaveConfig(const C:TShareConfig);
 begin SaveConfigState(C,FUseFixed,FStableToken);end;
 procedure TNativeShare.SaveConfigState(const C:TShareConfig;UseFixed:Boolean;const StableToken:string);
+begin
+  FPermissionGuard.Acquire;
+  try SaveConfigState(C,UseFixed,StableToken,FChatEnabled);finally FPermissionGuard.Release;end;
+end;
+procedure TNativeShare.SaveConfigState(const C:TShareConfig;UseFixed:Boolean;const StableToken:string;EnableChat:Boolean);
 var O:TJSONObject;
-begin O:=TJSONObject.Create; try O.Add('root',SavePortablePath(C.Root));O.Add('address',C.Address);O.Add('port',C.Port);O.Add('upload',C.Upload);O.Add('enabled',C.Enabled);O.Add('fixedAddress',UseFixed);O.Add('fixedToken',StableToken);SaveState('share',O);finally O.Free;end;end;
+begin O:=TJSONObject.Create; try O.Add('root',SavePortablePath(C.Root));O.Add('address',C.Address);O.Add('port',C.Port);O.Add('upload',C.Upload);O.Add('enabled',C.Enabled);O.Add('fixedAddress',UseFixed);O.Add('fixedToken',StableToken);O.Add('chatEnabled',EnableChat);SaveState('share',O);finally O.Free;end;end;
+function TNativeShare.GetChatEnabled:Boolean;
+begin FPermissionGuard.Acquire;try Result:=FChatEnabled;finally FPermissionGuard.Release;end;end;
+function TNativeShare.BeginChat(out Permit:QWord):Boolean;
+begin FPermissionGuard.Acquire;try Permit:=FChatGeneration;Result:=FChatEnabled;finally FPermissionGuard.Release;end;end;
+function TNativeShare.ChatPermitValid(Permit:QWord):Boolean;
+begin FPermissionGuard.Acquire;try Result:=FChatEnabled and(Permit=FChatGeneration);finally FPermissionGuard.Release;end;end;
+procedure TNativeShare.SetChatEnabled(Value:Boolean);
+begin
+  FPermissionGuard.Acquire;
+  try
+    if FChatEnabled=Value then Exit;
+    SaveConfigState(FConfig,FUseFixed,FStableToken,Value);
+    FChatEnabled:=Value;Inc(FChatGeneration);
+  finally FPermissionGuard.Release;end;
+end;
 procedure TNativeShare.SetFixedAddress(Value:Boolean);
 var Stable:string;
 begin
   FPermissionGuard.Acquire;
   try
     if Value=FUseFixed then Exit;Stable:=FStableToken;
-    if Value then begin
-      if Running then Stable:=FToken else if Stable=''then Stable:=RandomSecret;
+    if Value and(Stable='')then begin
+      if Running then Stable:=FToken else Stable:=RandomSecret;
     end;
-    // Persist the candidate before changing live behavior. The listener, chat
-    // session, CSRF and current access URL are deliberately not restarted.
+    // Preserve the first active random address; later activations restore the
+    // saved fixed path without restarting the listener, CSRF or chat session.
     SaveConfigState(FConfig,Value,Stable);FUseFixed:=Value;FStableToken:=Stable;
+    if Value and Running then FToken:=Stable;
+  finally FPermissionGuard.Release;end;
+end;
+function TNativeShare.GetFixedPath:string;
+begin FPermissionGuard.Acquire;try Result:=FStableToken;finally FPermissionGuard.Release;end;end;
+procedure TNativeShare.SetFixedPath(const Value:string);
+var Candidate:string;
+begin
+  Candidate:=NormalizeFixedPath(Value);FPermissionGuard.Acquire;
+  try
+    if not FUseFixed then raise EConvertError.Create('请先开启固定地址');
+    if Candidate=FStableToken then Exit;
+    SaveConfigState(FConfig,True,Candidate);
+    FStableToken:=Candidate;if Running then FToken:=Candidate;
   finally FPermissionGuard.Release;end;
 end;
 procedure TNativeShare.Configure(const C:TShareConfig);
@@ -432,11 +535,11 @@ begin
     end;end;
     Exit;
   end;
-  NewStableToken:=FStableToken;
+  NewStableToken:=GetFixedPath;
   if Persist then begin
     if FUseFixed then begin if NewStableToken=''then NewStableToken:=RandomSecret;NewToken:=NewStableToken;end
     else NewToken:=RandomSecret;
-  end else NewToken:=FToken;
+  end else begin FPermissionGuard.Acquire;try NewToken:=FToken;finally FPermissionGuard.Release;end;end;
   NewCSRF:=RandomSecret;
   try
     if not ReuseSocket then begin
@@ -447,7 +550,9 @@ begin
     if Persist then SaveConfigState(Candidate,FUseFixed,NewStableToken); // Failure leaves the old state intact.
     StopWorkers(ReuseSocket);
     if not ReuseSocket then begin FSocket:=NewSocket;NewSocket:=INVALID_SOCKET;FWinsock:=True;NewWinsock:=False;end;
-    FConfig:=Candidate;FToken:=NewToken;FCSRF:=NewCSRF;FStableToken:=NewStableToken;FStopping:=False;FError:='';
+    FPermissionGuard.Acquire;
+    try FConfig:=Candidate;FToken:=NewToken;FCSRF:=NewCSRF;FStableToken:=NewStableToken;FStopping:=False;FError:='';
+    finally FPermissionGuard.Release;end;
     FThread:=NewThread;NewThread:=nil;FThread.Activate;
   finally
     NewThread.Free;if NewSocket<>INVALID_SOCKET then closesocket(NewSocket);if NewWinsock then WSACleanup;
@@ -472,10 +577,10 @@ begin
 end;
 function TNativeShare.Running:Boolean;
 begin Result:=(FThread<>nil)and not FThread.Finished;end;
-function TNativeShare.URL:string;
+function ShareURL(const Address,Path:string;Port:Integer):string;
 var A:string;L:TStringList;I:Integer;
 begin
-  A:=FConfig.Address;
+  if Path=''then Exit('');A:=Address;
   if A='0.0.0.0' then begin
     L:=TStringList.Create;
     try
@@ -483,6 +588,25 @@ begin
       for I:=0 to L.Count-1 do if(L[I]<>'0.0.0.0')and(L[I]<>'127.0.0.1')then begin A:=L[I];Break;end;
     finally L.Free;end;
   end;
-  Result:=Format('http://%s:%d/%s/',[A,FConfig.Port,FToken]);
+  Result:=Format('http://%s:%d/%s/',[A,Port,Path]);
+end;
+function TNativeShare.URL:string;
+var Address,Path:string;Port:Integer;
+begin
+  FPermissionGuard.Acquire;try Address:=FConfig.Address;Port:=FConfig.Port;Path:=FToken;finally FPermissionGuard.Release;end;
+  Result:=ShareURL(Address,Path,Port);
+end;
+function TNativeShare.FixedURL:string;
+var Address,Path:string;Port:Integer;
+begin
+  FPermissionGuard.Acquire;try Address:=FConfig.Address;Port:=FConfig.Port;Path:=FStableToken;finally FPermissionGuard.Release;end;
+  Result:=ShareURL(Address,Path,Port);
+end;
+function TNativeShare.DirectoryURL(const RequestPath,Relative:string):string;
+var Address,Tail:string;Port:Integer;
+begin
+  FPermissionGuard.Acquire;try Address:=FConfig.Address;Port:=FConfig.Port;finally FPermissionGuard.Release;end;
+  Tail:=Relative;if(Tail<>'')and(Tail[Length(Tail)]<>'/')then Tail:=Tail+'/';
+  Result:=ShareURL(Address,RequestPath,Port)+URLSafe(Tail);
 end;
 end.

@@ -2,7 +2,7 @@ unit RecordingListForm;
 {$mode objfpc}{$H+}{$codepage utf8}
 interface
 uses Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, ExtCtrls, ComCtrls,
-  LCLIntf, Windows, ShellAPI, Dialogs, RecordingLibrary, MediaMetadata, Types, LCLType, LMessages, V16Style;
+  LCLIntf, Windows, ShellAPI, Dialogs, Menus,RecordingLibrary, MediaMetadata, Types, LCLType, LMessages, V16Style;
 type
   TRecordingListForm=class(TForm)
   private
@@ -18,6 +18,22 @@ type
     FReloadCount,FScanCount:Integer;
     FLayoutColumns:Boolean;
     FColumnsClientWidth,FColumnsPPI:Integer;
+    FMenu:TPopupMenu;FOpenMenu,FDeleteMenu,FPropertiesMenu:TMenuItem;
+    FDeletePressed:string;FDeleteHover:Integer;FLastPointer:TPoint;FSuppressOpenUntil:QWord;FDeleting:Boolean;
+    function CanUseFile(const Path:string):Boolean;
+    function ItemAtPoint(const P:TPoint):TListItem;
+    function DeleteBounds(Item:TListItem):TRect;
+    function DeleteItemAt(const P:TPoint):TListItem;
+    function HitDelete(const P:TPoint):Boolean;
+    procedure ListMouseDown(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
+    procedure ListMouseUp(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
+    procedure ListMouseMove(Sender:TObject;Shift:TShiftState;X,Y:Integer);
+    procedure ListDoubleClick(Sender:TObject);
+    procedure ListKeyDown(Sender:TObject;var Key:Word;Shift:TShiftState);
+    procedure ListContext(Sender:TObject;MousePos:TPoint;var Handled:Boolean);
+    procedure PrepareActions(Sender:TObject);
+    procedure DeleteSelected(Sender:TObject);
+    procedure PropertiesClicked(Sender:TObject);
     procedure EnsureColumns(Sender:TObject);
     procedure LayoutColumns(Sender:TObject);
     procedure PaintTableHeader(Sender:TObject);
@@ -33,6 +49,11 @@ type
     procedure CloseList(Sender:TObject; var CloseAction:TCloseAction);
     procedure TabChanged(Sender:TObject);
     function SelectedFile:string;
+  protected
+    function ConfirmDelete(const Path:string):Boolean;virtual;
+    function RecycleFile(const Path:string;out Error:string):Boolean;virtual;
+    function LaunchFile(const Path:string;Properties:Boolean;out Error:string):Boolean;virtual;
+    procedure ShowActionError(const Error:string);virtual;
   public
     constructor CreateList(AOwner:TComponent=nil);
     destructor Destroy; override;
@@ -50,12 +71,47 @@ type
     property ScanCount:Integer read FScanCount;
   end;
 implementation
-uses AppConfig, ToolsConfig;
+uses AppConfig, ToolsConfig,CommCtrl,MediaShellActions;
 type
+  TMediaHitTest=function(const P:TPoint):Boolean of object;
   TMediaListView=class(TV16ListView)
-  public OnViewportReady:TNotifyEvent;
+  public OnViewportReady:TNotifyEvent;OnActionHit:TMediaHitTest;NativeProcedure:WNDPROC;ActionDown:Boolean;
   protected procedure WndProc(var M:TLMessage);override;
+    procedure CreateWnd;override;procedure DestroyWnd;override;
   end;
+function MediaListProcedure(Wnd:HWND;Msg:UINT;WP:WPARAM;LP:LPARAM):LRESULT;stdcall;
+var View:TMediaListView;P:TPoint;Hit:Boolean;Root:HWND;
+begin
+ View:=TMediaListView(GetPropW(Wnd,'OWC.MediaActionList'));if View=nil then Exit(DefWindowProcW(Wnd,Msg,WP,LP));
+ P:=Types.Point(SmallInt(Word(LP and $FFFF)),SmallInt(Word((LP shr 16)and $FFFF)));
+ Hit:=False;if(Msg=WM_LBUTTONDOWN)or(Msg=WM_LBUTTONUP)or(Msg=WM_LBUTTONDBLCLK)or(Msg=WM_MOUSEMOVE)then if Assigned(View.OnActionHit)then Hit:=View.OnActionHit(P);
+ if(Msg=WM_LBUTTONDOWN)and Hit then begin
+  View.ActionDown:=True;
+  // Real gestures in the active workspace capture normally. Offscreen posted
+  // regression messages never take the user's focus or mouse capture.
+  Root:=GetAncestor(Wnd,2);if GetForegroundWindow=Root then begin Windows.SetFocus(Wnd);Windows.SetCapture(Wnd);end;
+  if Assigned(View.OnMouseDown)then View.OnMouseDown(View,mbLeft,[],P.X,P.Y);Exit(0);
+ end;
+ if(Msg=WM_LBUTTONUP)and View.ActionDown then begin
+  View.ActionDown:=False;if Windows.GetCapture=Wnd then Windows.ReleaseCapture;
+  if Assigned(View.OnMouseUp)then View.OnMouseUp(View,mbLeft,[],P.X,P.Y);Exit(0);
+ end;
+ if(Msg=WM_LBUTTONDBLCLK)and Hit then Exit(0);
+ if(Msg=WM_MOUSEMOVE)and(View.ActionDown or Hit)then begin
+  if Assigned(View.OnMouseMove)then begin if View.ActionDown then View.OnMouseMove(View,[ssLeft],P.X,P.Y)else View.OnMouseMove(View,[],P.X,P.Y);end;Exit(0);
+ end;
+ if(Msg=WM_CAPTURECHANGED)and View.ActionDown then begin
+  View.ActionDown:=False;if Assigned(View.OnMouseUp)then View.OnMouseUp(View,mbLeft,[],-32768,-32768);
+ end;
+ Result:=CallWindowProcW(View.NativeProcedure,Wnd,Msg,WP,LP);
+end;
+procedure TMediaListView.CreateWnd;
+begin inherited;SetPropW(Handle,'OWC.MediaActionList',THandle(Self));NativeProcedure:=Windows.WNDPROC(SetWindowLongPtrW(Handle,GWLP_WNDPROC,PtrInt(@MediaListProcedure)));end;
+procedure TMediaListView.DestroyWnd;
+begin
+ if HandleAllocated then begin if Assigned(NativeProcedure)then SetWindowLongPtrW(Handle,GWLP_WNDPROC,PtrInt(NativeProcedure));RemovePropW(Handle,'OWC.MediaActionList');end;
+ NativeProcedure:=nil;ActionDown:=False;inherited;
+end;
 procedure TMediaListView.WndProc(var M:TLMessage);
 begin
   if(M.Msg=LM_PAINT)and Assigned(OnViewportReady)then OnViewportReady(Self);
@@ -67,7 +123,7 @@ var L:TLabel; Panel:TPanel; B:TButton;
   var C:TListColumn;
   begin C:=FList.Columns.Add; C.Caption:=Caption; C.Width:=Width; end;
 begin
-  inherited CreateNew(AOwner); Caption:='截图与录像'; Position:=poScreenCenter;
+  inherited CreateNew(AOwner); Caption:='截图与录像'; Position:=poScreenCenter;FDeleteHover:=-1;
   ClientWidth:=840; ClientHeight:=520; Color:=V16Background; Font.Name:='Microsoft YaHei UI'; Font.Size:=10;
   Constraints.MinWidth:=720; Constraints.MinHeight:=400; OnClose:=@CloseList;
   FLibrary:=TRecordingLibrary.Create(ConfigFileName);
@@ -83,14 +139,20 @@ begin
   B:=TV16Button.Create(Self); B.Parent:=Panel; B.Caption:='刷新'; B.SetBounds(258,10,51,31); B.OnClick:=@RefreshClicked;FRefresh:=B;
   FTabs:=TTabControl.Create(Self); FTabs.Parent:=Self; FTabs.Align:=alTop; FTabs.Height:=38;
   FTabs.Tabs.Add('截图'); FTabs.Tabs.Add('录像'); FTabs.TabIndex:=0; FTabs.OnChange:=@TabChanged;
-  FList:=TMediaListView.Create(Self); FList.Parent:=Self; FList.Align:=alClient; FList.BorderSpacing.Around:=0;FList.Color:=V16Background;FList.BorderStyle:=bsNone;FList.Font.Name:='Microsoft YaHei UI';FList.Font.Height:=-12;
+  FList:=TMediaListView.Create(Self);FList.Name:='MediaFiles'; FList.Parent:=Self; FList.Align:=alClient; FList.BorderSpacing.Around:=0;FList.Color:=V16Background;FList.BorderStyle:=bsNone;FList.Font.Name:='Microsoft YaHei UI';FList.Font.Height:=-12;
   FList.ShowColumnHeaders:=False;FList.OwnerDraw:=True;FList.OnDrawItem:=@DrawRow;
   FRowImages:=TImageList.Create(Self);FRowImages.Width:=1;FRowImages.Height:=34;FList.SmallImages:=FRowImages;
   FTableHeader:=TPaintBox.Create(Self);FTableHeader.Parent:=Self;FTableHeader.Align:=alTop;FTableHeader.Height:=35;FTableHeader.OnPaint:=@PaintTableHeader;
   FList.ViewStyle:=vsReport; FList.RowSelect:=True; FList.ReadOnly:=True; FList.HideSelection:=False;
-  FList.OnDblClick:=@PlayClicked; FList.OnSelectItem:=@SelectionChanged;
-  Column('文件名',285);Column('保存时间',118);Column('大小',78);Column('画面',85);FList.OnResize:=@EnsureColumns;
+  FList.OnDblClick:=@ListDoubleClick; FList.OnSelectItem:=@SelectionChanged;
+  FList.OnMouseDown:=@ListMouseDown;FList.OnMouseUp:=@ListMouseUp;FList.OnMouseMove:=@ListMouseMove;FList.OnContextPopup:=@ListContext;FList.OnKeyDown:=@ListKeyDown;
+  FMenu:=TPopupMenu.Create(Self);FMenu.Name:='MediaActions';FMenu.OnPopup:=@PrepareActions;FList.PopupMenu:=FMenu;
+  FOpenMenu:=TMenuItem.Create(Self);FOpenMenu.Name:='MediaOpen';FOpenMenu.Caption:='打开';FOpenMenu.OnClick:=@PlayClicked;FMenu.Items.Add(FOpenMenu);
+  FDeleteMenu:=TMenuItem.Create(Self);FDeleteMenu.Name:='MediaDelete';FDeleteMenu.Caption:='删除';FDeleteMenu.OnClick:=@DeleteSelected;FMenu.Items.Add(FDeleteMenu);
+  FPropertiesMenu:=TMenuItem.Create(Self);FPropertiesMenu.Name:='MediaProperties';FPropertiesMenu.Caption:='属性';FPropertiesMenu.OnClick:=@PropertiesClicked;FMenu.Items.Add(FPropertiesMenu);
+  Column('文件名',285);Column('保存时间',118);Column('大小',78);Column('画面',85);Column('操作',64);FList.OnResize:=@EnsureColumns;
   TMediaListView(FList).OnViewportReady:=@EnsureColumns;
+  TMediaListView(FList).OnActionHit:=@HitDelete;
   FEmpty:=TLabel.Create(Self); FEmpty.Parent:=FList;
   FEmpty.SetBounds(24,72,600,30); FEmpty.Font.Color:=$00675B51;
   FMetaTimer:=TTimer.Create(Self);FMetaTimer.Interval:=250;FMetaTimer.OnTimer:=@MetadataReady;
@@ -100,35 +162,37 @@ var R:TRect;I,Total,N:Integer;
 begin
   if FLayoutColumns or(FList=nil)or(csDestroying in ComponentState)or not FList.HandleAllocated then Exit;
   if not Windows.GetClientRect(FList.Handle,R)or(R.Right<=1)then Exit;
-  N:=4+Ord(FTabs.TabIndex=1);Total:=0;
+  N:=5+Ord(FTabs.TabIndex=1);Total:=0;
   for I:=0 to FList.Columns.Count-1 do Inc(Total,FList.Columns[I].Width);
   // LCL OnResize can run before Win32 has applied its final child bounds.
   // Reconcile again after native sizing and before painting, without a reload.
   if(FColumnsClientWidth<>R.Right)or(FColumnsPPI<>PixelsPerInch)or(FList.Columns.Count<>N)or(Abs(Total-(R.Right-1))>1)then LayoutColumns(nil);
 end;
 procedure TRecordingListForm.LayoutColumns(Sender:TObject);
-var R:TRect;I,W,Fixed,NameWidth,N:Integer;Widths:array[0..4]of Integer;Recording:Boolean;
+var R:TRect;I,W,Fixed,NameWidth,N:Integer;Widths:array[0..5]of Integer;Recording:Boolean;
   procedure Column(const Caption:string);
   begin FList.Columns.Add.Caption:=Caption;end;
 begin
   if FLayoutColumns or(FList=nil)then Exit;FLayoutColumns:=True;
   try
     if FRowImages.Height<>Scale96ToForm(34)then FRowImages.Height:=Scale96ToForm(34);
-    Recording:=FTabs.TabIndex=1;N:=4+Ord(Recording);
+    Recording:=FTabs.TabIndex=1;N:=5+Ord(Recording);
     FList.Columns.BeginUpdate;
     try
       if FList.Columns.Count<>N then begin
-        FList.Columns.Clear;Column('文件名');Column('保存时间');if Recording then Column('时长');Column('大小');Column('画面');
+        FList.Columns.Clear;Column('文件名');Column('保存时间');if Recording then Column('时长');Column('大小');Column('画面');Column('操作');
       end;
       W:=FList.ClientWidth;if FList.HandleAllocated and Windows.GetClientRect(FList.Handle,R)then W:=R.Right-R.Left;
       FColumnsClientWidth:=W;FColumnsPPI:=PixelsPerInch;
       W:=Max(1,W-1);Widths[1]:=Scale96ToForm(118);
       if Recording then begin Widths[2]:=Scale96ToForm(59);Widths[3]:=Scale96ToForm(78);Widths[4]:=Scale96ToForm(85);end
       else begin Widths[2]:=Scale96ToForm(78);Widths[3]:=Scale96ToForm(85);end;
+      Widths[N-1]:=Scale96ToForm(64);
       Fixed:=0;for I:=1 to N-1 do Inc(Fixed,Widths[I]);NameWidth:=Max(1,W-Fixed);
       if NameWidth<Scale96ToForm(100)then begin
         NameWidth:=Min(W,Scale96ToForm(100));for I:=1 to N-1 do Widths[I]:=Max(0,Int64(Widths[I])*(W-NameWidth)div Max(1,Fixed));
       end;
+      Fixed:=0;for I:=1 to N-1 do Inc(Fixed,Widths[I]);NameWidth:=Max(1,W-Fixed);
       FList.Columns[0].Width:=NameWidth;for I:=1 to N-1 do FList.Columns[I].Width:=Widths[I];
     finally FList.Columns.EndUpdate;end;
     if FTableHeader<>nil then FTableHeader.Invalidate;
@@ -163,7 +227,10 @@ begin
     if I=0 then begin CellText:=Item.Caption;IconSize:=Min(Scale96ToForm(16),Max(1,R.Bottom-R.Top-4));IconY:=R.Top+(R.Bottom-R.Top-IconSize)div 2;
       DrawV16Icon(C,Types.Rect(TextR.Left,IconY,TextR.Left+IconSize,IconY+IconSize),Ord(FTabs.TabIndex=0),V16Blue);Inc(TextR.Left,Scale96ToForm(24));end
     else if I-1<Item.SubItems.Count then CellText:=Item.SubItems[I-1]else CellText:='';
-    V16TextOut(C,CellText,TextR,DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);Inc(X,W);
+    if I=FList.ColumnCount-1 then begin
+      TextR:=DeleteBounds(Item);C.Brush.Color:=$FAF6F4;C.Pen.Color:=$E8DEDA;if Item.Index=FDeleteHover then C.Brush.Color:=$EAE6FF;
+      C.RoundRect(TextR,Scale96ToForm(5),Scale96ToForm(5));C.Font.Color:=$4541CA;V16TextOut(C,'删除',TextR,DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);C.Font.Color:=V16Text;
+    end else V16TextOut(C,CellText,TextR,DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);Inc(X,W);
   end;C.Pen.Color:=$F5F0ED;C.Line(0,R.Bottom-1,FList.Width,R.Bottom-1);
 end;
 destructor TRecordingListForm.Destroy;
@@ -175,9 +242,9 @@ begin
   FHeader.Hide; FTabs.Hide; Show;
 end;
 function TRecordingListForm.SelectedFile:string;
-begin Result:=''; if FList.Selected<>nil then Result:=TRecordingEntry(FList.Selected.Data).FileName; end;
+begin Result:=''; if(FList.Selected<>nil)and(FList.Selected.Data<>nil)then Result:=TRecordingEntry(FList.Selected.Data).FileName;end;
 procedure TRecordingListForm.SelectionChanged(Sender:TObject; Item:TListItem; Selected:Boolean);
-begin FPlay.Enabled:=SelectedFile<>''; FShowFile.Enabled:=FPlay.Enabled; end;
+begin FPlay.Enabled:=CanUseFile(SelectedFile); FShowFile.Enabled:=FPlay.Enabled;end;
 procedure TRecordingListForm.CloseList(Sender:TObject; var CloseAction:TCloseAction);
 begin CloseAction:=caHide; end;
 procedure TRecordingListForm.AddCompleted(const Path:string; DurationMS:QWord; ImageWidth,ImageHeight:Integer);
@@ -212,6 +279,7 @@ begin
       if E.Kind=mkRecording then begin if E.DurationMS>0 then Item.SubItems.Add(Format('%.2d:%.2d',[Seconds div 60,Seconds mod 60]))else Item.SubItems.Add('—');end;
       Item.SubItems.Add(FormatFloat('0.0',E.Size/1024/1024)+' MB');
       if E.Width>0 then Item.SubItems.Add(Format('%d × %d',[E.Width,E.Height])) else Item.SubItems.Add('—');
+      Item.SubItems.Add('');
       if SameText(E.FileName,Selection) then Item.Selected:=True;
     end;
     if (FList.Selected=nil)and(FList.Items.Count>0) then FList.Items[0].Selected:=True;
@@ -241,11 +309,112 @@ end;
 procedure TRecordingListForm.RefreshClicked(Sender:TObject);
 begin Reload(FFolder,FExcluded,SelectedFile); end;
 procedure TRecordingListForm.PlayClicked(Sender:TObject);
-begin if SelectedFile<>'' then if not OpenDocument(SelectedFile) then MessageDlg('无法打开录像，请检查文件是否存在及播放器设置。',mtError,[mbOK],0); end;
+var Error:string;
+begin if CanUseFile(SelectedFile)and not LaunchFile(SelectedFile,False,Error)then ShowActionError(Error);end;
 procedure TRecordingListForm.ShowFileClicked(Sender:TObject);
 var P:UnicodeString;
 begin
-  if SelectedFile='' then Exit; P:=UTF8Decode('/select,"'+SelectedFile+'"');
+  if not CanUseFile(SelectedFile)then Exit; P:=UTF8Decode('/select,"'+SelectedFile+'"');
   ShellExecuteW(Handle,'open','explorer.exe',PWideChar(P),nil,SW_SHOWNORMAL);
+end;
+function TRecordingListForm.CanUseFile(const Path:string):Boolean;
+var Attributes:DWORD;WidePath:UnicodeString;
+begin
+ Result:=False;if Path=''then Exit;
+ if(FExcluded<>'')and SameText(ExpandFileName(Path),ExpandFileName(FExcluded))then Exit;
+ WidePath:=UTF8Decode(Path);Attributes:=GetFileAttributesW(PWideChar(WidePath));
+ Result:=(Attributes<>INVALID_FILE_ATTRIBUTES)and((Attributes and FILE_ATTRIBUTE_DIRECTORY)=0);
+end;
+function TRecordingListForm.ItemAtPoint(const P:TPoint):TListItem;
+var Hit:TLVHitTestInfo;Index:Integer;
+begin
+ Result:=nil;if not FList.HandleAllocated then Exit;FillChar(Hit,SizeOf(Hit),0);Hit.pt:=P;
+ Index:=SendMessageW(FList.Handle,LVM_SUBITEMHITTEST,0,LPARAM(@Hit));if(Index>=0)and(Index<FList.Items.Count)then Result:=FList.Items[Index];
+end;
+function TRecordingListForm.DeleteBounds(Item:TListItem):TRect;
+var I,X,H:Integer;
+begin
+ Result:=Item.DisplayRect(drBounds);X:=0;for I:=0 to FList.Columns.Count-2 do Inc(X,FList.Columns[I].Width);
+ H:=Scale96ToForm(23);Result.Top:=Result.Top+Max(0,(Result.Bottom-Result.Top-H)div 2);Result.Bottom:=Result.Top+H;
+ Result.Left:=X+Scale96ToForm(6);Result.Right:=X+FList.Columns[FList.Columns.Count-1].Width-Scale96ToForm(7);
+end;
+function TRecordingListForm.DeleteItemAt(const P:TPoint):TListItem;
+var Item:TListItem;
+begin Result:=nil;Item:=ItemAtPoint(P);if(Item<>nil)and PtInRect(DeleteBounds(Item),P)then Result:=Item;end;
+function TRecordingListForm.HitDelete(const P:TPoint):Boolean;
+begin Result:=DeleteItemAt(P)<>nil;end;
+procedure TRecordingListForm.ListMouseDown(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
+var Item:TListItem;
+begin
+ FLastPointer:=Types.Point(X,Y);FDeletePressed:='';if Button<>mbLeft then Exit;
+ Item:=DeleteItemAt(FLastPointer);if(Item=nil)or(Item.Data=nil)then Exit;
+ Item.Selected:=True;Item.Focused:=True;FDeletePressed:=TRecordingEntry(Item.Data).FileName;
+ FSuppressOpenUntil:=GetTickCount64+GetDoubleClickTime;
+end;
+procedure TRecordingListForm.ListMouseUp(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
+var Item:TListItem;Pressed:string;
+begin
+ FLastPointer:=Types.Point(X,Y);Pressed:=FDeletePressed;FDeletePressed:='';if(Button<>mbLeft)or(Pressed='')then Exit;
+ Item:=DeleteItemAt(FLastPointer);if(Item=nil)or(Item.Data=nil)or not SameText(TRecordingEntry(Item.Data).FileName,Pressed)then Exit;
+ Item.Selected:=True;DeleteSelected(Sender);
+end;
+procedure TRecordingListForm.ListMouseMove(Sender:TObject;Shift:TShiftState;X,Y:Integer);
+var Item:TListItem;Index:Integer;
+begin
+ FLastPointer:=Types.Point(X,Y);Item:=DeleteItemAt(FLastPointer);Index:=-1;if Item<>nil then Index:=Item.Index;
+ if Index<>FDeleteHover then begin FDeleteHover:=Index;FList.Invalidate;end;
+ if Index>=0 then FList.Cursor:=crHandPoint else FList.Cursor:=crDefault;
+end;
+procedure TRecordingListForm.ListDoubleClick(Sender:TObject);
+begin if(GetTickCount64<FSuppressOpenUntil)or(DeleteItemAt(FLastPointer)<>nil)then Exit;PlayClicked(Sender);end;
+procedure TRecordingListForm.ListKeyDown(Sender:TObject;var Key:Word;Shift:TShiftState);
+begin
+ // This handler belongs only to the list. Search fields and the containing
+ // workspace have no Delete accelerator or form-level key preview.
+ if Shift<>[]then Exit;
+ if Key=VK_DELETE then begin DeleteSelected(Sender);Key:=0;end
+ else if Key=VK_RETURN then begin PlayClicked(Sender);Key:=0;end;
+end;
+procedure TRecordingListForm.ListContext(Sender:TObject;MousePos:TPoint;var Handled:Boolean);
+var Item:TListItem;
+begin
+ if(MousePos.X>=0)and(MousePos.Y>=0)then begin
+  Item:=ItemAtPoint(MousePos);if FList.Selected<>nil then FList.Selected.Selected:=False;
+  if Item<>nil then begin Item.Selected:=True;Item.Focused:=True;end;
+ end;
+ PrepareActions(Sender);Handled:=False;
+end;
+procedure TRecordingListForm.PrepareActions(Sender:TObject);
+var Allowed:Boolean;
+begin Allowed:=CanUseFile(SelectedFile);FOpenMenu.Enabled:=Allowed;FDeleteMenu.Enabled:=Allowed;FPropertiesMenu.Enabled:=Allowed;end;
+function TRecordingListForm.ConfirmDelete(const Path:string):Boolean;
+begin Result:=QuestionDlg('删除文件','确认删除“'+ExtractFileName(Path)+'”？'+LineEnding+'文件将移入回收站。',mtConfirmation,[mrYes,'删除',mrCancel,'取消'],0)=mrYes;end;
+function TRecordingListForm.RecycleFile(const Path:string;out Error:string):Boolean;
+begin Result:=RecycleMediaFile(Handle,Path,Error);end;
+function TRecordingListForm.LaunchFile(const Path:string;Properties:Boolean;out Error:string):Boolean;
+begin Result:=OpenMediaFile(Handle,Path,Properties,Error);end;
+procedure TRecordingListForm.ShowActionError(const Error:string);
+begin MessageDlg(Error,mtError,[mbOK],0);end;
+procedure TRecordingListForm.PropertiesClicked(Sender:TObject);
+var Error:string;
+begin if CanUseFile(SelectedFile)and not LaunchFile(SelectedFile,True,Error)then ShowActionError(Error);end;
+procedure TRecordingListForm.DeleteSelected(Sender:TObject);
+var Path,Neighbor,Error:string;Index:Integer;Item:TListItem;Entry:TRecordingEntry;
+begin
+ if FDeleting then Exit;Path:=SelectedFile;if not CanUseFile(Path)then Exit;FDeleting:=True;
+ try
+ try
+  if not ConfirmDelete(Path)or not CanUseFile(Path)then Exit;
+  Item:=FList.Selected;Index:=Item.Index;Neighbor:='';
+  if Index+1<FList.Items.Count then Neighbor:=TRecordingEntry(FList.Items[Index+1].Data).FileName
+  else if Index>0 then Neighbor:=TRecordingEntry(FList.Items[Index-1].Data).FileName;
+  if not RecycleFile(Path,Error)then begin ShowActionError(Error);Exit;end;
+  // The row cannot retain a pointer to an entry that Remove will release.
+  Entry:=TRecordingEntry(Item.Data);Item.Data:=nil;
+  try FLibrary.Remove(Path);
+  except on E:Exception do begin Item.Data:=Entry;ShowActionError('文件已移入回收站，但列表记录更新失败：'+E.Message);Exit;end;end;
+  Reload(FFolder,FExcluded,Neighbor);
+ except on E:Exception do ShowActionError(E.Message);end;
+ finally FDeleting:=False;end;
 end;
 end.

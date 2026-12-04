@@ -2,8 +2,8 @@
 MAINICON ICON "assets/clock.ico"
 1 24 "assets/app.manifest"
 1 VERSIONINFO
-FILEVERSION 2,4,0,0
-PRODUCTVERSION 2,4,0,0
+FILEVERSION 2,4,1,0
+PRODUCTVERSION 2,4,1,0
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -12,9 +12,9 @@ BEGIN
     BLOCK "040904E4"
     BEGIN
       VALUE "FileDescription", "办工具王\0"
-      VALUE "FileVersion", "2.4.0-dev\0"
+      VALUE "FileVersion", "2.4.1-dev\0"
       VALUE "ProductName", "办工具王\0"
-      VALUE "ProductVersion", "2.4.0-dev\0"
+      VALUE "ProductVersion", "2.4.1-dev\0"
       VALUE "CompanyName", "ohnobug\0"
       VALUE "LegalCopyright", "Copyright (c) 2026 ohnobug - MIT\0"
       VALUE "Comments", "https://github.com/ohnobug/OffWorkCountdown\0"

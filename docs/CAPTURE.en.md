@@ -1,6 +1,6 @@
 # 办工具王: Windows capture, recognition, recording and streaming
 
-**2.4.0-dev is a local Windows test build, not a published Release.** Fully extract the ZIP and run **`办工具王.exe`**. By **ohnobug** · [https://github.com/ohnobug/OffWorkCountdown](https://github.com/ohnobug/OffWorkCountdown) · [MIT](../LICENSE).
+**2.4.1-dev is a local Windows test build, not a published Release.** Fully extract the ZIP and run **`办工具王.exe`**. By **ohnobug** · [https://github.com/ohnobug/OffWorkCountdown](https://github.com/ohnobug/OffWorkCountdown) · [MIT](../LICENSE).
 
 If optional components are missing, use **安装 / 修复组件** in settings or `Install-Components.cmd`. Components remain inside the app folder without replacing system Python. Installation may need Internet access; recording itself uses Windows Media Foundation rather than FFmpeg. Windows N editions may require Media Feature Pack. The separate Mac edition remains a basic countdown app.
 
@@ -40,19 +40,33 @@ The central **快捷键** page and individual feature pages use synchronized dro
 
 Clock position adjustment is above the library and includes **enabled clocks only**. The fullscreen editor and real desktop clock context menus offer **移动到显示器** to move an instance to another monitor. Save commits fullscreen edits; Cancel preserves the original desktop.
 
-Single-click the tray icon to open the workspace, defaulting to the recording list. Repeated clicks reuse the same window. Screenshot lists omit duration; video lists retain it. Double-click an entry to open it; reveal it in Explorer or refresh the list. By default, confirming Copy or Pin archives the final image; cancelling an unfinished selection adds no entry. Turn off **自动保存截图到列表** in screenshot settings to disable that. Manually saved edits are also indexed. Right-click the tray for settings, capture, recording or desktop streaming. All three action labels show their current saved hotkeys and omit disabled keys.
+Single-click the tray icon to open the workspace, defaulting to the recording list. Repeated clicks reuse the same window. Screenshot lists omit duration; video lists retain it. Double-click an entry, or right-click and choose Open, to use its Windows default app. Both lists provide Open/Delete/Properties on right-click and Delete at each row end. Delete asks for confirmation, then moves the file to the Recycle Bin and updates its index. Cancel preserves it; an unsupported/failed safe recycle never falls back to permanent deletion. Properties opens the native Windows dialog. Reveal in Explorer and Refresh remain available. By default, confirming Copy or Pin archives the final image; cancelling an unfinished selection adds no entry. Turn off **自动保存截图到列表** in screenshot settings to disable that. Manually saved edits are also indexed. Right-click the tray for settings, capture, recording or desktop streaming. All three action labels show their current saved hotkeys and omit disabled keys.
 
 ## IM file sharing in the browser
 
 The native **IM文件共享** page selects a folder, controls the HTTP service and upload permission, and provides the full URL. **Chat exists on the web page, not in a native chat client.** Other LAN devices open the link to browse, preview, download and chat. Check **允许上传** to allow browser uploads; each file is limited to 100 MB, with no overwrite. Toggling uploads while running leaves chat and downloads available.
 
-The page automatically assigns a random visitor number. Users may change their nickname; only this preference is stored in same-origin `localStorage`, with a memory fallback when storage is unavailable. Messages and credentials are not persisted in browser storage. Enter sends, Shift+Enter inserts a newline. Nicknames accept 24 Unicode codepoints and messages 1000.
+The native **开启聊天** (Enable chat) checkbox defaults to on. Turning it off hides the panel and chat entry points, makes files full width, and rejects text/chat attachments. Browsing, downloads and permitted ordinary uploads continue. Hot enable restores chat without restarting the service or clearing its current history.
+
+When enabled, collapse the sidebar with its header action and expand it using Chat in the file tools. Phones can also use the Files/Chat switch. The browser remembers its sidebar display preference; new messages show a badge without forcing it open. Collapsing the UI does not disable chat on the source machine.
+
+A single topbar contains the upload action, permission status and **扫码打开** (Open by QR). The page fills the available viewport; files and chat scroll independently, with a Files/Chat switch on phones. Single-click a folder, press Enter, or choose Open from its context menu; breadcrumbs show the current path. Small file/folder icons leave room for image thumbnails.
+
+Use the chat **文件** (File) button or drop files into chat to send real attachments. Progress, failures and explicit retry are shown; a successful message contains the original filename, size and download link. Receiving must be allowed. The same 100 MB and no-overwrite rules apply. Disabling uploads aborts incomplete sends; re-enabling does not automatically resume/replay them. Text chat and existing downloads continue.
+
+The page automatically assigns a random visitor number. Users may change their nickname; only nickname and chat-panel display preferences are stored in same-origin `localStorage`, with a memory fallback when storage is unavailable. Messages and credentials are not persisted in browser storage. Enter sends, Shift+Enter inserts a newline. Nicknames accept 24 Unicode codepoints and messages 1000.
 
 Refresh reloads the current service session's latest 200 messages. New messages do not pull users away from older content; a new-message button returns to the latest message. Connection failures retry with status feedback. Failed sends retain their draft and are never automatically replayed.
 
-Random path mode creates a new address on service restart. Fixed path mode retains the URL path, **not the computer's IP address**; network, IP or port changes still require checking and copying the full address. Restarting either mode clears chat and rotates send credentials. An old fixed-URL page offers an explicit Refresh action before sending again.
+Random addresses are read-only and change on service restart. In fixed mode, edit the trailing path in the full address, then click **应用** (Apply) or press Enter and copy the updated URL. IP and port are changed in their settings. Fixed mode retains the URL path, **not the computer's IP address**; network, IP or port changes still require checking and copying the full address. Restarting either mode clears chat and rotates send credentials. An old fixed-URL page offers an explicit Refresh action before sending again.
 
-![Browser-only IM file sharing and chat; synthetic example](screenshots/im-share-desktop.png)
+The native IM page's **扫码打开** opens a QR for the sharing home page. The web topbar uses the current directory instead, displaying its full address and Copy. Connect the phone to the same LAN before scanning. Use Close, Escape or the backdrop to dismiss the dialog. QR generation stays local, without an external QR service.
+
+![Browser-only file sharing and chat attachments; synthetic example](screenshots/im-share-desktop.png)
+
+![Mobile chat and attachments; synthetic example](screenshots/im-share-mobile.png)
+
+![QR for the current web directory; synthetic example](screenshots/im-share-qrcode.png)
 
 ## Start at sign-in and portable data
 

@@ -2,22 +2,31 @@ unit NativeChat;
 {$mode objfpc}{$H+}{$codepage utf8}
 interface
 uses Classes,SysUtils,Windows,SyncObjs,fpjson;
-const ChatBodyLimit=8192;ChatHistoryLimit=200;
+const ChatBodyLimit=8192;ChatHistoryLimit=200;ChatFileLimit=100*1024*1024;
 type
-  TChatMessage=record ID:Int64;Name,Text,Time:UTF8String;end;
+  TChatMessage=record
+    ID:Int64;Name,Text,Time:UTF8String;
+    IsFile:Boolean;FileName,FilePath:UTF8String;FileSize:Int64;
+  end;
   TChatMessages=array of TChatMessage;
   TNativeChat=class
   private
     FGuard:TCriticalSection;FMessages:TChatMessages;FLastID:Int64;FSession:UTF8String;
+    procedure Append(var Message:TChatMessage;out Response:UTF8String);
   public
     constructor Create;
     destructor Destroy;override;
     procedure Reset;
-    function ReadSince(Since:Int64):UTF8String;
+    function ReadSince(Since:Int64;UploadAllowed:Boolean=False;ChatEnabled:Boolean=True):UTF8String;
     function PostJSON(const Body:UTF8String;out Response:UTF8String):Boolean;
+    // Only the HTTP upload completion path calls this trusted server-side API.
+    // POST JSON cannot create file messages or provide attachment metadata.
+    function PostAttachment(const Nickname,FileName:UTF8String;Size:Int64;out Response:UTF8String):Boolean;
   end;
 function ChatQuery(const Query:string;out Since:Int64):Boolean;
 function IsChatQuery(const Query:string):Boolean;
+function ValidChatNickname(const Value:UTF8String):Boolean;
+function ValidChatFileName(const Value:UTF8String):Boolean;
 implementation
 uses JSONParser,JSONScanner,V16Storage;
 
@@ -98,6 +107,23 @@ begin
   end;
   Result:=HasContent;
 end;
+function ValidChatNickname(const Value:UTF8String):Boolean;
+begin Result:=ValidField(Value,24,True);end;
+function ValidChatFileName(const Value:UTF8String):Boolean;
+var I:Integer;
+begin
+  Result:=False;if not ValidField(Value,255,True)then Exit;
+  if(Value[1]='.')or(Value[Length(Value)]in[' ','.'])or(Pos('..',Value)>0)then Exit;
+  for I:=1 to Length(Value)do if Value[I]in['/','\',':','?','*','|','"','<','>']then Exit;
+  Result:=True;
+end;
+function RelativeFileURL(const Name:UTF8String):UTF8String;
+var I:Integer;
+begin
+  Result:='';for I:=1 to Length(Name)do
+    if Name[I]in['A'..'Z','a'..'z','0'..'9','-','_','.','~']then Result:=Result+Name[I]
+    else Result:=Result+'%'+UTF8String(IntToHex(Byte(Name[I]),2));
+end;
 
 function NormalizeUnicodeEscapes(const S:UTF8String):UTF8String;
 // Keep escaped ASCII as JSON syntax. Expand non-ASCII escapes into validated
@@ -133,8 +159,12 @@ begin
   end;
 end;
 function MessageJSON(const M:TChatMessage):TJSONObject;
+var Attachment:TJSONObject;
 begin
   Result:=TJSONObject.Create;Result.Add('id',M.ID);Result.Add('name',M.Name);Result.Add('text',M.Text);Result.Add('time',M.Time);
+  if M.IsFile then begin
+    Result.Add('type','file');Attachment:=TJSONObject.Create;Attachment.Add('name',M.FileName);Attachment.Add('path',M.FilePath);Attachment.Add('size',M.FileSize);Result.Add('attachment',Attachment);
+  end else Result.Add('type','text');
 end;
 function UTCTime:UTF8String;
 var T:TSystemTime;
@@ -152,21 +182,21 @@ begin
   Session:=RandomSecret;FGuard.Acquire;
   try SetLength(FMessages,0);FLastID:=0;FSession:=Session;finally FGuard.Release;end;
 end;
-function TNativeChat.ReadSince(Since:Int64):UTF8String;
+function TNativeChat.ReadSince(Since:Int64;UploadAllowed:Boolean;ChatEnabled:Boolean):UTF8String;
 var Snapshot:TChatMessages;LastID:Int64;Session:UTF8String;I:Integer;A:TJSONArray;O:TJSONObject;
 begin
   // Take an immutable snapshot under a short lock; JSON serialization and
   // network I/O never hold the history lock or block other participants.
   FGuard.Acquire;
-  try Snapshot:=Copy(FMessages,0,Length(FMessages));LastID:=FLastID;Session:=FSession;finally FGuard.Release;end;
+  try if ChatEnabled then Snapshot:=Copy(FMessages,0,Length(FMessages))else SetLength(Snapshot,0);LastID:=FLastID;Session:=FSession;finally FGuard.Release;end;
   O:=TJSONObject.Create;A:=TJSONArray.Create;
   try
     for I:=0 to High(Snapshot)do if Snapshot[I].ID>Since then A.Add(MessageJSON(Snapshot[I]));
-    O.Add('messages',A);O.Add('lastId',LastID);O.Add('session',Session);Result:=O.AsJSON;
+    O.Add('messages',A);O.Add('lastId',LastID);O.Add('session',Session);O.Add('uploadAllowed',UploadAllowed);O.Add('chatEnabled',ChatEnabled);Result:=O.AsJSON;
   finally O.Free;end;
 end;
 function TNativeChat.PostJSON(const Body:UTF8String;out Response:UTF8String):Boolean;
-var D,NameData,TextData:TJSONData;P:TJSONParser;M:TChatMessage;I,N:Integer;O:TJSONObject;Session:UTF8String;
+var D,NameData,TextData:TJSONData;P:TJSONParser;M:TChatMessage;
 begin
   Result:=False;Response:='';D:=nil;P:=nil;
   if(Length(Body)=0)or(Length(Body)>ChatBodyLimit)or not ValidUTF8(Body)or not FlatObject(Body)then Exit;
@@ -177,19 +207,30 @@ begin
       NameData:=TJSONObject(D).Find('name');TextData:=TJSONObject(D).Find('text');
       if not(NameData is TJSONString)or not(TextData is TJSONString)then Exit;
       M.Name:=NameData.AsString;M.Text:=TextData.AsString;
-      if not ValidField(M.Name,24,True)or not ValidField(M.Text,1000,False)then Exit;
+      if not ValidChatNickname(M.Name)or not ValidField(M.Text,1000,False)then Exit;
     except on Exception do Exit;end;
   finally D.Free;P.Free;end;
-  M.Time:=UTCTime;
+  M.IsFile:=False;M.FileName:='';M.FilePath:='';M.FileSize:=0;Append(M,Response);Result:=True;
+end;
+function TNativeChat.PostAttachment(const Nickname,FileName:UTF8String;Size:Int64;out Response:UTF8String):Boolean;
+var M:TChatMessage;
+begin
+  Result:=False;Response:='';if not ValidChatNickname(Nickname)or not ValidChatFileName(FileName)or(Size<0)or(Size>ChatFileLimit)then Exit;
+  M.Name:=Nickname;M.Text:='';M.IsFile:=True;M.FileName:=FileName;M.FilePath:=RelativeFileURL(FileName);M.FileSize:=Size;
+  Append(M,Response);Result:=True;
+end;
+procedure TNativeChat.Append(var Message:TChatMessage;out Response:UTF8String);
+var I,N:Integer;O:TJSONObject;Session:UTF8String;
+begin
+  Message.Time:=UTCTime;
   FGuard.Acquire;
   try
-    Inc(FLastID);M.ID:=FLastID;N:=Length(FMessages);
+    Inc(FLastID);Message.ID:=FLastID;N:=Length(FMessages);
     if N=ChatHistoryLimit then begin for I:=1 to N-1 do FMessages[I-1]:=FMessages[I];Dec(N);end
     else SetLength(FMessages,N+1);
-    FMessages[N]:=M;Session:=FSession;
+    FMessages[N]:=Message;Session:=FSession;
   finally FGuard.Release;end;
   O:=TJSONObject.Create;
-  try O.Add('message',MessageJSON(M));O.Add('lastId',M.ID);O.Add('session',Session);Response:=O.AsJSON;finally O.Free;end;
-  Result:=True;
+  try O.Add('message',MessageJSON(Message));O.Add('lastId',Message.ID);O.Add('session',Session);Response:=O.AsJSON;finally O.Free;end;
 end;
 end.

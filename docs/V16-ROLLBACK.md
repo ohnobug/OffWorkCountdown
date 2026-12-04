@@ -1,5 +1,17 @@
 # V16 本地版本检查点与回退
 
+## dev 固定路径、聊天附件与文件操作（2026-12-04）
+
+改造前基线为 `0557d3108792be71a92558bb287f2b1926603f5e`，已先推送标签 `checkpoint-2026-12-04-before-editable-share-address`。本轮完成点由 `checkpoint-2026-12-04-dev-im-file-actions` 标记，提交号通过 `git rev-parse checkpoint-2026-12-04-dev-im-file-actions^{commit}` 查询；本地包版本 2.4.1-dev，不创建 GitHub Release，线上版本不变。
+
+仅撤销这一轮代码和界面：
+
+```powershell
+git revert --no-edit checkpoint-2026-12-04-dev-im-file-actions
+```
+
+保留 `config.json`、便携 `data`、截图、录像、共享目录及聊天上传文件。代码回退不会撤销用户已经确认执行的文件回收操作，也不会清空回收站。上一轮完整包位于本地 `dist/v2.4.0-dev/`，验证结果在 `lib/root-integration/`。
+
 ## dev 办工具王整合（2026-12-04）
 
 本轮从 `1060b26ac9409f25771d263ea04f3a919b2744a9` 开始。快捷键下拉与原生 IM 基础提交为 `49c302d`，继续截图/二维码改造前已推送标签 `checkpoint-2026-12-04-before-capture-qr-integration`。最终整合提交由 `checkpoint-2026-12-04-dev-im-capture-qr` 标记，其提交号可用 `git rev-parse checkpoint-2026-12-04-dev-im-capture-qr^{commit}` 查询。这里只更新 dev 和本地 2.4.0-dev 测试包，不创建 Release；线上发布版本不变。

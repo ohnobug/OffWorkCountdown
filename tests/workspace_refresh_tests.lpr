@@ -67,7 +67,7 @@ begin S:=TFileStream.Create(Path,fmCreate);try B:=1;S.WriteBuffer(B,1);finally S
 procedure CheckColumns(Recording:Boolean);
 var N,K,Total:Integer;Info:TScrollInfo;Row:TRect;
 begin
- Pump;if List.Items.Count>0 then begin Row:=List.Items[0].DisplayRect(drBounds);Check((Row.Bottom-Row.Top>=MulDiv(34,PPI,96))and(Row.Bottom-Row.Top<=MulDiv(38,PPI,96)),'native media row scales without clipping its icon at '+IntToStr(PPI));end;N:=4+Ord(Recording);Check(List.Columns.Count=N,'real list has '+IntToStr(N)+' columns at '+IntToStr(PPI));
+ Pump;if List.Items.Count>0 then begin Row:=List.Items[0].DisplayRect(drBounds);Check((Row.Bottom-Row.Top>=MulDiv(34,PPI,96))and(Row.Bottom-Row.Top<=MulDiv(38,PPI,96)),'native media row scales without clipping its icon at '+IntToStr(PPI));end;N:=5+Ord(Recording);Check(List.Columns.Count=N,'real list has '+IntToStr(N)+' columns at '+IntToStr(PPI));
  for K:=0 to List.Columns.Count-1 do if not Recording then Check(List.Columns[K].Caption<>'时长','screenshots do not expose a duration column');
  Total:=0;for K:=0 to List.Columns.Count-1 do Inc(Total,SendMessageW(List.Handle,LVM_GETCOLUMNWIDTH,K,0));Windows.GetClientRect(List.Handle,R);
  Check(Abs(Total-(R.Right-R.Left-1))<=1,Format('columns fill actual native client at %d (sum=%d, client=%d)',[PPI,Total,R.Right-R.Left]));
@@ -89,7 +89,7 @@ var TestTools:TFirstLibraryTools;Workspace:TClockSettingsForm;Media:TListView;Ca
    Count:=SendMessageW(Media.Handle,LVM_GETCOLUMNWIDTH,C,0);Inc(Total,Count);Inc(Logical,Media.Columns[C].Width);if C>0 then Widths:=Widths+',';Widths:=Widths+IntToStr(Count);
   end;
   HasVertical:=(GetWindowLongPtrW(Media.Handle,GWL_STYLE)and WS_VSCROLL)<>0;
-  Pass:=(Media.Columns.Count=4+Ord(Recording))and(Media.Items.Count=ExpectedItems)and(Abs(Total-(Width-1))<=1)and(Abs(Logical-Total)<=1)
+  Pass:=(Media.Columns.Count=5+Ord(Recording))and(Media.Items.Count=ExpectedItems)and(Abs(Total-(Width-1))<=1)and(Abs(Logical-Total)<=1)
     and((GetWindowLongPtrW(Media.Handle,GWL_STYLE)and WS_HSCROLL)=0)and(Recording or HasVertical);
   WriteLn(Format('FIRST-LIBRARY dpi=%d phase=%s kind=%s items=%d nativeClient=%d sum=%d logicalSum=%d widths=[%s] vscroll=%s pass=%s',
    [D,Phase,BoolToStr(Recording,True),Media.Items.Count,Width,Total,Logical,Widths,BoolToStr(HasVertical,True),BoolToStr(Pass,True)]));Flush(Output);
@@ -140,8 +140,8 @@ begin
    for J:=0 to 2 do begin
     PPI:=96+J*48;F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,PPI,1,1);F.ShowFiles(mkScreenshot,Config.RecordDir,'',Shot);GetList;
     Check(List.Items.Count=29,'all 29 temporary screenshots remain present');CheckColumns(False);Check(SameText(F.MediaList.CurrentFile,Shot),'screenshot selection survives navigation and DPI');
-    Check((List.Selected.SubItems.Count=3)and(List.Selected.SubItems[2]='800 × 600'),'screenshot metadata maps to four-column geometry without a duration placeholder');
-    F.ShowFiles(mkRecording,Config.RecordDir,'',Movie);CheckColumns(True);Check((List.Selected.SubItems.Count=4)and(List.Selected.SubItems[1]='02:05')and(List.Selected.SubItems[3]='640 × 480'),'recording metadata retains duration, size and dimensions in five columns');
+    Check((List.Selected.SubItems.Count=4)and(List.Selected.SubItems[2]='800 × 600')and(List.Columns[4].Caption='操作'),'screenshot metadata maps to five-column geometry with a separate action column');
+    F.ShowFiles(mkRecording,Config.RecordDir,'',Movie);CheckColumns(True);Check((List.Selected.SubItems.Count=5)and(List.Selected.SubItems[1]='02:05')and(List.Selected.SubItems[3]='640 × 480')and(List.Columns[5].Caption='操作'),'recording metadata retains duration, size, dimensions and separate actions in six columns');
     Pages:=nil;for I:=0 to F.ComponentCount-1 do if F.Components[I]is TPageControl then Pages:=TPageControl(F.Components[I]);Check((Pages<>nil)and(Abs(Pages.Width-MulDiv(580,PPI,96))<=1),'final page geometry keeps the reference width at '+IntToStr(PPI));
    end;
    Scans:=F.MediaList.ScanCount;Config.ScreenshotDir:=Config.RecordDir;SaveToolsConfig(Config);F.MediaList.Reload(Config.RecordDir,'',Movie);Check(F.MediaList.ScanCount=Scans+1,'identical media directories are scanned only once');
@@ -154,7 +154,7 @@ begin
    F.Visible:=True;Pump;Check((RedrawOn=Before+1)and IsWindowVisible(F.Handle),'explicit Show restores a pending redraw suspension once');Check(HiddenEnable=0,'no native redraw-enable message is sent to a logically hidden workspace');Check(ClearWithoutLock=0,'native list clearing always happens inside BeginUpdate redraw protection');
    Old:=F;F.Close;Tools.ShowSettings(nil);F:=Tools.SettingsWorkspace;Check((F<>Old)and(Tools.Created=2)and(WorkspaceCount(True)=1),'close then immediate reopen hides the pending-release window and creates exactly one replacement');Pump;Check(WorkspaceCount(False)=1,'processing asynchronous release leaves only the replacement workspace');
    Check(TestApplicationWindowIsolated and TestDesktopWidgetsMatch,'application proxy and all native clock children remain isolated');
-   WriteLn('PASS ',Checks,' workspace factory, redraw and real four/five-column checks');
+   WriteLn('PASS ',Checks,' workspace factory, redraw and real five/six-column checks');
   except on E:Exception do begin WriteLn('FAIL ',E.ClassName,': ',E.Message);DumpExceptionBackTrace(Output);ExitCode:=1;end;end;
  finally Tools.Free;Owner.Free;Driver.Free;if Hook<>0 then UnhookWindowsHookEx(Hook);UninstallWorkspaceWindowIsolation;SetEnvironmentVariableW('LOCALAPPDATA',PWideChar(UTF8Decode(Previous)));end;
 end.

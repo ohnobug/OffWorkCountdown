@@ -5,7 +5,7 @@ uses Classes,SysUtils,StrUtils;
 type
  TSharePageEntry=record Name,RelativePath:string;Size:Int64;Modified:TDateTime;Directory:Boolean;end;
  TSharePageEntries=array of TSharePageEntry;
-function RenderSharePage(const Token,RelativeDirectory,CSRF:string;const Entries:TSharePageEntries;AllowUpload:Boolean):string;
+function RenderSharePage(const Token,RelativeDirectory,CSRF:string;const Entries:TSharePageEntries;AllowUpload:Boolean;ChatEnabled:Boolean=True):string;
 function ShareImageMIME(const Path:string):string;
 implementation
 {$I sharepage_html.inc}
@@ -60,7 +60,7 @@ var P,A,B:SizeInt;Key:string;
 begin
  Result:='';P:=1;while P<=Length(Template)do begin A:=PosEx('{{',Template,P);if A=0 then begin Result:=Result+Copy(Template,P,MaxInt);Break;end;Result:=Result+Copy(Template,P,A-P);B:=PosEx('}}',Template,A+2);if B=0 then begin Result:=Result+Copy(Template,A,MaxInt);Break;end;Key:=Copy(Template,A+2,B-A-2);Result:=Result+Values.Values[Key];P:=B+2;end;
 end;
-function RenderSharePage(const Token,RelativeDirectory,CSRF:string;const Entries:TSharePageEntries;AllowUpload:Boolean):string;
+function RenderSharePage(const Token,RelativeDirectory,CSRF:string;const Entries:TSharePageEntries;AllowUpload:Boolean;ChatEnabled:Boolean):string;
 var Root,Relative,Path,Crumbs,Rows,Category,Href,PreviewHref,Name,Attributes,Title,Panel,DefaultView,Summary:string;
     V,Order,Parts:TStringList;I,J,Files,Folders,Images:Integer;E:TSharePageEntry;TimeText,ISOTime:string;
 begin
@@ -76,25 +76,29 @@ begin
   for J:=0 to Order.Count-1 do begin
    I:=PtrInt(Order.Objects[J]);E:=Entries[I];Category:=Kind(E);Name:=H(E.Name);Href:=Root+U(E.RelativePath);if E.Directory and(Href[Length(Href)]<>'/')then Href:=Href+'/';
    Attributes:='';if Category='image'then begin PreviewHref:=Href+'?preview=1';Attributes:=' data-preview="'+H(PreviewHref)+'" data-download="'+H(Href)+'" data-title="'+Name+'"';end;
-   Rows:=Rows+'<article class="file-row" data-name="'+Name+'" data-kind="'+Category+'"><div class="file-main">';
+   if E.Directory then Rows:=Rows+'<a class="file-row folder-row" href="'+H(Href)+'" data-folder="'+H(Href)+'" data-name="'+Name+'" data-kind="folder" aria-label="打开文件夹 '+Name+'"><div class="file-main">'
+   else Rows:=Rows+'<article class="file-row" data-name="'+Name+'" data-kind="'+Category+'"><div class="file-main">';
    if Category='image'then Rows:=Rows+'<button type="button" class="thumbnail"'+Attributes+' aria-label="预览 '+Name+'"><img loading="lazy" decoding="async" src="'+H(PreviewHref)+'" alt=""><span class="thumb-fallback">'+Icon('image')+'</span></button>'
    else Rows:=Rows+'<span class="kind-icon kind-'+Category+'">'+Icon(Category)+'</span>';
    if Category='image'then Rows:=Rows+'<button type="button" class="file-name"'+Attributes+' title="预览 '+Name+'">'
+   else if E.Directory then Rows:=Rows+'<span class="file-name" title="'+Name+'">'
    else Rows:=Rows+'<a class="file-name" href="'+H(Href)+'" title="'+Name+'">';
-   Rows:=Rows+'<b>'+Name+'</b><small>'+H(KindLabel(E,Category))+'</small>';if Category='image'then Rows:=Rows+'</button>'else Rows:=Rows+'</a>';
-   Rows:=Rows+'</div><span class="file-size">';if E.Directory then Rows:=Rows+'—'else Rows:=Rows+ReadableSize(E.Size);Rows:=Rows+'</span>';
+   Rows:=Rows+'<b>'+Name+'</b><small>'+H(KindLabel(E,Category))+'</small>';if Category='image'then Rows:=Rows+'</button>'else if E.Directory then Rows:=Rows+'</span>'else Rows:=Rows+'</a>';
+   Rows:=Rows+'</div><span class="file-size">';if not E.Directory then Rows:=Rows+ReadableSize(E.Size);Rows:=Rows+'</span>';
    TimeText:='—';ISOTime:='';if E.Modified>0 then begin TimeText:=FormatDateTime('yyyy-mm-dd hh:nn',E.Modified);ISOTime:=FormatDateTime('yyyy"-"mm"-"dd"T"hh":"nn":"ss',E.Modified);end;
    Rows:=Rows+'<time datetime="'+ISOTime+'">'+TimeText+'</time>';
-   if E.Directory then Rows:=Rows+'<a class="download folder-open" href="'+H(Href)+'" aria-label="打开 '+Name+'"><span class="button-label">打开</span>'+Icon('chevron')+'</a>'
+   if E.Directory then Rows:=Rows+'<span class="folder-spacer" aria-hidden="true"></span>'
    else Rows:=Rows+'<a class="download" href="'+H(Href)+'" download="'+Name+'" aria-label="下载 '+Name+'">'+Icon('download')+'<span class="button-label">下载</span></a>';
-   Rows:=Rows+'</article>';
+   if E.Directory then Rows:=Rows+'</a>'else Rows:=Rows+'</article>';
   end;
   DefaultView:='list';if(Images>=4)and(Images*2>=Files)then DefaultView:='grid';Summary:=IntToStr(Files)+' 个文件';if Folders>0 then Summary:=Summary+' · '+IntToStr(Folders)+' 个文件夹';
   if AllowUpload and(Relative='')then Panel:='<section class="upload" id="drop" data-upload-root="'+H(Root)+'" aria-busy="false" aria-label="上传文件"><div class="upload-top"><span class="upload-icon">'+Icon('upload')+'</span><div class="upload-copy"><h2>把文件拖到这里，轻松发送</h2><p>支持选择多个文件，上传到当前共享文件夹</p></div><button type="button" class="primary" id="choose-files">'+Icon('upload')+'选择文件</button><input type="file" id="file-picker" multiple hidden></div><div class="upload-note">'+Icon('lock')+'单个文件不超过 100 MB · 同名文件不会覆盖</div><div class="upload-results" id="upload-results" role="log" aria-label="上传结果" hidden></div><p class="upload-summary" id="upload-summary" role="status" aria-live="polite" hidden></p></section>'
-  else if AllowUpload then Panel:='<div class="read-note">'+Icon('upload')+'需要发送文件？<a href="'+H(Root)+'">返回共享根目录上传</a></div>'
-  else Panel:='<div class="read-note">'+Icon('lock')+'当前共享仅允许浏览和下载文件。</div>';
-  V.Values['ROOT_URL']:=H(Root);V.Values['TITLE']:=H(Title);V.Values['BREADCRUMBS']:=Crumbs;V.Values['ROWS']:=Rows;V.Values['SUMMARY']:=Summary;V.Values['DEFAULT_VIEW']:=DefaultView;V.Values['UPLOAD_PANEL']:=Panel;V.Values['CSRF']:=JSString(CSRF);
-  V.Values['UPLOAD_ACTION']:='';if AllowUpload and(Relative='')then V.Values['UPLOAD_ACTION']:='<button type="button" class="primary" id="upload-shortcut">'+Icon('upload')+'上传文件</button>';
+  else if AllowUpload then Panel:='<div class="read-note">'+Icon('upload')+'<span class="read-note-label">需要发送文件？</span><a href="'+H(Root)+'">返回共享根目录上传</a></div>'
+  else Panel:='<div class="read-note">'+Icon('lock')+'<span class="read-note-label">当前共享仅允许浏览和下载文件。</span></div>';
+  V.Values['ROOT_URL']:=H(Root);V.Values['CURRENT_PATH']:=H('/'+Relative);V.Values['TITLE']:=H(Title);V.Values['BREADCRUMBS']:=Crumbs;V.Values['ROWS']:=Rows;V.Values['SUMMARY']:=Summary;V.Values['DEFAULT_VIEW']:=DefaultView;V.Values['UPLOAD_PANEL']:=Panel;V.Values['CSRF']:=JSString(CSRF);
+  V.Values['UPLOAD_ALLOWED']:='false';if AllowUpload then V.Values['UPLOAD_ALLOWED']:='true';
+  V.Values['CHAT_ENABLED']:='false';if ChatEnabled then V.Values['CHAT_ENABLED']:='true';
+  V.Values['UPLOAD_ACTION']:='';if AllowUpload and(Relative='')then V.Values['UPLOAD_ACTION']:='<button type="button" class="primary" id="upload-shortcut" title="上传文件" aria-label="上传文件">'+Icon('upload')+'<span class="upload-label">上传文件</span></button>';
   V.Values['INTRO']:='传送文件，也能即时交流。';V.Values['EMPTY_HINT']:='文件添加到共享文件夹后，会出现在这里。';
   V.Values['PERMISSION_CLASS']:='readonly';V.Values['PERMISSION_ICON']:='i-lock';V.Values['PERMISSION_TEXT']:='仅浏览与下载';
   if AllowUpload then begin V.Values['PERMISSION_CLASS']:='';V.Values['PERMISSION_ICON']:='i-upload';V.Values['PERMISSION_TEXT']:='可接收文件';if Relative=''then V.Values['EMPTY_HINT']:='也可以把文件拖到下方，上传到这个文件夹。';end;

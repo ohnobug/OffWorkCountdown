@@ -159,9 +159,9 @@ try:
  cdp.js("const rd=new DataTransfer();rd.items.add(new File(['denied'],'权限已关闭.txt'));document.querySelector('#drop').dispatchEvent(new DragEvent('drop',{dataTransfer:rd,bubbles:true,cancelable:true}));")
  deadline=time.time()+12
  while time.time()<deadline:
-  if cdp.js("document.querySelector('#drop').getAttribute('aria-busy')==='false'&&document.querySelector('.upload-item-state')?.textContent.includes('权限')"):break
+  if cdp.js("document.querySelector('#drop').getAttribute('aria-busy')==='false'&&document.querySelector('#upload-shortcut').disabled&&document.querySelector('#chat-attach').disabled"):break
   time.sleep(.1)
- check(cdp.js("document.querySelector('.upload-item-state').textContent.includes('权限')&&!document.querySelector('#upload-shortcut').disabled")and not(FIXTURE/'权限已关闭.txt').exists(),'browser permission failure is explicit and does not leave upload actions disabled')
+ check(cdp.js("document.querySelector('#upload-shortcut').disabled&&document.querySelector('#chat-attach').disabled&&document.querySelector('.permission').textContent.includes('仅浏览')")and not(FIXTURE/'权限已关闭.txt').exists(),'live permission polling disables file actions and leaves downloads available')
  cdp.call('Page.navigate',{'url':newurl.geturl()});deadline=time.time()+12
  while time.time()<deadline:
   if cdp.js("document.readyState==='complete'&&!!document.querySelector('#file-list')&&!document.querySelector('#drop')"):break

@@ -25,6 +25,7 @@ type
     constructor Create(const IndexPath:string);
     destructor Destroy; override;
     procedure Add(const Path:string; DurationMS:QWord=0; Width:Integer=0; Height:Integer=0);
+    function Remove(const Path:string):Boolean;
     procedure Refresh(const Folder,ExcludedFile:string);
     function Count:Integer;
     property Entries[Index:Integer]:TRecordingEntry read GetEntry; default;
@@ -111,6 +112,14 @@ begin
   E:=Find(ExpandFileName(Path));
   if E=nil then begin E:=TRecordingEntry.Create; E.FileName:=ExpandFileName(Path); FItems.Insert(0,E); end;
   E.Kind:=KindOfFile(Path); E.DurationMS:=DurationMS; E.Width:=Width; E.Height:=Height; Save;
+end;
+function TRecordingLibrary.Remove(const Path:string):Boolean;
+var E:TRecordingEntry;Index:Integer;
+begin
+ Result:=False;E:=Find(ExpandFileName(Path));if E=nil then Exit;
+ Index:=FItems.IndexOf(E);FItems.Extract(E);
+ try Save;except FItems.Insert(Index,E);raise;end;
+ E.Free;Result:=True;
 end;
 function CompareEntries(A,B:Pointer):Integer;
 var EA,EB:TRecordingEntry;
