@@ -12,7 +12,7 @@ type TDriver=class
 end;
 var Count,I,J:Integer; Base,OldBase,OldProfile,Movie,Shot:string; L:TRecordingLibrary;
     F:TFileStream; Picker:TRegionPicker; Driver:TDriver; R,D:TRect; Region:HRGN;
-    Settings:TClockSettingsForm; Nav:TListBox; Pages:TPageControl; KeyMain,KeyAll:TEdit;
+    Settings:TClockSettingsForm; Nav:TListBox; Pages:TPageControl; KeyMain,KeyAll:TComboBox;
     Adjust:TButton; Bitmap:Graphics.TBitmap; PNG:TPortableNetworkGraphic; C:TClockConfig;
     Media:TRecordingListForm; Tabs:TTabControl; List:TListView;
     ReselectItem:TMenuItem;
@@ -29,6 +29,8 @@ var P:TWinControl;
 begin Result:='';P:=Control.Parent;while P<>nil do begin if P is TTabSheet then Exit(TTabSheet(P).Caption);P:=P.Parent;end;end;
 procedure Check(OK:Boolean; const Name:string);
 begin Inc(Count); if not OK then begin WriteLn('FAIL: '+Name); Flush(Output); Halt(1); end; WriteLn('PASS: '+Name); end;
+procedure SelectKey(Combo:TComboBox;const Value:string);
+begin Combo.ItemIndex:=Combo.Items.IndexOf(GlobalHotkeyChoiceCaption(Value));Check(Combo.ItemIndex>=0,'global chord can be selected');Combo.OnChange(Combo);end;
 procedure TDriver.Start(Sender:TObject; const Region:TRect);
 begin Inc(Starts); Bounds:=Region; end;
 procedure TDriver.Action(Sender:TObject; Command:TRegionCommand);
@@ -88,7 +90,7 @@ begin
     WriteLn('LAYOUT: ',Settings.Width,'x',Settings.Height,' client ',Settings.ClientWidth,'x',Settings.ClientHeight,' native ',WindowBounds.Right-WindowBounds.Left,'x',WindowBounds.Bottom-WindowBounds.Top,' client ',ClientBounds.Right,'x',ClientBounds.Bottom);
     Check(ClientBounds.Bottom>=540,'settings footer fits native client area');
     Bitmap.SetSize(WindowBounds.Right-WindowBounds.Left,WindowBounds.Bottom-WindowBounds.Top); Settings.PaintTo(Bitmap.Canvas,0,0); PaintGraphics(Settings);
-    PNG.Assign(Bitmap); PNG.SaveToFile('docs\screenshots\'+Name);
+    PNG.Assign(Bitmap);ForceDirectories('lib\tests\tools-ui');PNG.SaveToFile('lib\tests\tools-ui\'+Name);
   finally Settings.Visible:=False; PNG.Free; Bitmap.Free; end;
 end;
 begin
@@ -140,20 +142,20 @@ begin
       begin
         if Settings.Components[I] is TListBox then Nav:=TListBox(Settings.Components[I]);
         if (Settings.Components[I] is TPageControl)and(TPageControl(Settings.Components[I]).PageCount=9) then Pages:=TPageControl(Settings.Components[I]);
-        if Settings.Components[I] is TEdit then
+        if Settings.Components[I] is TComboBox then
         begin
-          if (PageCaption(TEdit(Settings.Components[I]))='截屏')and(TEdit(Settings.Components[I]).Text='F1') then KeyMain:=TEdit(Settings.Components[I]);
-          if (PageCaption(TEdit(Settings.Components[I]))='快捷键')and(TEdit(Settings.Components[I]).Text='F1') then KeyAll:=TEdit(Settings.Components[I]);
+          if Settings.Components[I].Name='GlobalHotkey_0'then KeyMain:=TComboBox(Settings.Components[I]);
+          if Settings.Components[I].Name='GlobalHotkey_6'then KeyAll:=TComboBox(Settings.Components[I]);
         end;
         if (Settings.Components[I] is TButton)and(TButton(Settings.Components[I]).Caption='调整位置') then Adjust:=TButton(Settings.Components[I]);
       end;
       Check(Assigned(Nav)and Assigned(Pages)and not Pages.ShowTabs,'settings use sidebar without misaligned top tabs');
-      Check((Nav.Items.Count=10)and(Nav.Items[0]='录像列表')and(Nav.Items[8]='快捷键'),'one sidebar includes recordings, screenshots and configuration');
+      Check((Nav.Items.Count=10)and(Nav.Items[0]='录像列表')and(Nav.Items[5]='IM文件共享')and(Nav.Items[8]='快捷键'),'one sidebar includes recordings, screenshots, IM file sharing and configuration');
       Check(Assigned(KeyMain)and Assigned(KeyAll),'screenshot shortcut exists in both pages');
-      KeyAll.Text:='Ctrl+Alt+A'; Check(KeyMain.Text=KeyAll.Text,'central shortcut change updates feature page');
-      KeyMain.Text:='Ctrl+Alt+B'; Check(KeyAll.Text=KeyMain.Text,'feature shortcut change updates central page');
+      SelectKey(KeyAll,'Ctrl+Alt+A'); Check(KeyMain.Text=KeyAll.Text,'central shortcut change updates feature page');
+      SelectKey(KeyMain,'Ctrl+Alt+B'); Check(KeyAll.Text=KeyMain.Text,'feature shortcut change updates central page');
       Check(Settings.ToolsValue.ScreenshotKey='Ctrl+Alt+B','saving uses synchronized shortcut');
-      KeyMain.Text:='F1';
+      SelectKey(KeyMain,'F1');
       Settings.SelectClock; Check(Nav.ItemIndex=7,'adjustment belongs to desktop clock page');
       for I:=2 to 9 do
       begin

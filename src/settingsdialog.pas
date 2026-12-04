@@ -44,16 +44,17 @@ Type
       procedure PaintLogo(Sender:TObject);
     private
       FSave,FCancel: TButton;
-      FShotKey,FRecordKey,FLiveKey,FShotDir,FRecordDir: TEdit;
-      FAllShotKey,FAllRecordKey,FAllLiveKey: TEdit;
-      FRecordStopKey,FRecordPauseKey,FLiveStopKey,FAllRecordStopKey,FAllRecordPauseKey,FAllLiveStopKey:TEdit;
+      FShotDir,FRecordDir:TEdit;
+      FShotKey,FRecordKey,FLiveKey:TV16Combo;
+      FAllShotKey,FAllRecordKey,FAllLiveKey:TV16Combo;
+      FRecordStopKey,FRecordPauseKey,FLiveStopKey,FAllRecordStopKey,FAllRecordPauseKey,FAllLiveStopKey:TV16Combo;
       FSync: Boolean;
       FHotkeyEditing:Boolean;
-      FHotkeyFields:array[0..11]of TEdit;
-      FHotkeyEnter,FHotkeyExit:array[0..11]of TNotifyEvent;
+      FHotkeyFields:array[0..11]of TV16Combo;
       FOnHotkeyEditingChanged:TNotifyEvent;
       procedure SetHotkeyEditing(Value:Boolean);
       procedure HotkeyFieldEnter(Sender:TObject);procedure HotkeyFieldExit(Sender:TObject);
+      procedure HotkeyDropDown(Sender:TObject);procedure HotkeyCloseUp(Sender:TObject);
       procedure HotkeyWindowActivated(Sender:TObject);procedure HotkeyWindowDeactivated(Sender:TObject);
     private
       FRecordFPS:TSpinEdit;
@@ -85,6 +86,8 @@ Type
       FOnApply,FOnAdjust,FOnCancel,FOnPageChanged: TNotifyEvent;
       Function LabelAt(P:TWinControl;Const S:String;X,Y:Integer): TLabel;
       Function EditAt(P:TWinControl;Const S:String;X,Y,W:Integer): TEdit;
+      function HotkeyAt(P:TWinControl;const S:string;X,Y,W:Integer):TV16Combo;
+      procedure SelectHotkey(Combo:TComboBox;const Value:string);
       Function SpinAt(P:TWinControl;V,Min,Max,X,Y:Integer): TSpinEdit;
       Function ButtonAt(P:TWinControl;Const S:String;X,Y,W:Integer;Handler:TNotifyEvent;ATag:Integer=0):
                                                                                                        TButton
@@ -179,6 +182,18 @@ Begin
 End;
 Function TClockSettingsForm.EditAt(P:TWinControl;Const S:String;X,Y,W:Integer):TEdit;
 Begin if P is TV16Card then Inc(X);Result:=V16Edit(Self,P,S,X,Y,W);End;
+function TClockSettingsForm.HotkeyAt(P:TWinControl;const S:string;X,Y,W:Integer):TV16Combo;
+begin
+  Result:=TV16Combo.Create(Self);Result.Parent:=P;Result.Style:=csDropDownList;
+  if P is TV16Card then Inc(X);Result.SetBounds(X,Y,W,31);Result.DropDownCount:=14;
+  GlobalHotkeyChoices(Result.Items,S);SelectHotkey(Result,S);
+end;
+procedure TClockSettingsForm.SelectHotkey(Combo:TComboBox;const Value:string);
+var ChoiceTitle:string;Index:Integer;
+begin
+  ChoiceTitle:=GlobalHotkeyChoiceCaption(Value);Index:=Combo.Items.IndexOf(ChoiceTitle);
+  if Index<0 then Index:=Combo.Items.Add(ChoiceTitle);Combo.ItemIndex:=Index;
+end;
 Function TClockSettingsForm.SpinAt(P:TWinControl;V,Min,Max,X,Y:Integer): TSpinEdit;
 Begin
   if P is TV16Card then Inc(X);Result:=V16Spin(Self,P,V,Min,Max,X,Y,150);
@@ -251,7 +266,7 @@ end;
 destructor TClockSettingsForm.Destroy;
 begin FreeAndNil(FPrewarmTimer);FEditorLoading:=True;FreeAndNil(FEditorKeys);inherited;end;
 constructor TClockSettingsForm.CreateSettings(AOwner:TComponent;Const Config:TClockConfig);
-const Navs:array[0..9]of string=('录像列表','截屏列表','截屏设置','录屏设置','桌面直播','文件共享','鼠标样式','桌面时钟','快捷键','帮助与关于');
+const Navs:array[0..9]of string=('录像列表','截屏列表','截屏设置','录屏设置','桌面直播','IM文件共享','鼠标样式','桌面时钟','快捷键','帮助与关于');
 var Side,Titlebar:TPanel;RecBody,LiveBody,KeysBody:TScrollBox;Logo:TPaintBox;Shot,Rec,Live,Share,Cur,Clock,Keys,About:TTabSheet;
       Basic,Options,ComponentCard:TV16Card;I:Integer;
   function Page(const S:string):TTabSheet;
@@ -285,23 +300,23 @@ begin
   FMediaPage:=Page('文件');Shot:=Page('截屏');Rec:=Page('录屏');Live:=Page('直播');Share:=Page('共享');Cur:=Page('鼠标');Clock:=Page('时钟');Keys:=Page('快捷键');About:=Page('关于');
   LiveBody:=TV16ScrollBox.Create(Self);LiveBody.Parent:=Live;LiveBody.Align:=alClient;LiveBody.BorderStyle:=bsNone;LiveBody.Color:=V16Background;LiveBody.HorzScrollBar.Visible:=False;
   KeysBody:=TV16ScrollBox.Create(Self);KeysBody.Parent:=Keys;KeysBody.Align:=alClient;KeysBody.BorderStyle:=bsNone;KeysBody.Color:=V16Background;KeysBody.HorzScrollBar.Visible:=False;
-  Basic:=Card(Shot,'基本设置',0,157);LabelAt(Basic,'快捷键',12,35);Small(Basic,'全局快捷键',12,60);FShotKey:=EditAt(Basic,FTools.ScreenshotKey,408,42,150);
+  Basic:=Card(Shot,'基本设置',0,157);LabelAt(Basic,'快捷键',12,35);Small(Basic,'全局快捷键',12,60);FShotKey:=HotkeyAt(Basic,FTools.ScreenshotKey,408,42,150);
   LabelAt(Basic,'保存目录',12,92);FShotDir:=EditAt(Basic,FTools.ScreenshotDir,12,115,492);ButtonAt(Basic,'浏览',512,115,46,@Browse);
   Options:=Card(Shot,'截图选项',165,77);LabelAt(Options,'自动保存截图到列表',12,41);FHistory:=TV16CheckBox.Create(Self);FHistory.Parent:=Options;FHistory.Caption:='启用';FHistory.SetBounds(513,39,46,24);FHistory.Checked:=FTools.SaveScreenshotHistory;
   ComponentCard:=Card(Shot,'组件管理',250,92);LabelAt(ComponentCard,'识字组件',12,35);if OcrComponentsReady then Small(ComponentCard,'已就绪',12,60)else Small(ComponentCard,'未安装',12,60);ButtonAt(ComponentCard,'安装 / 修复组件',ComponentCard.Width-124,43,110,@Install);
   RecBody:=TV16ScrollBox.Create(Self);RecBody.Parent:=Rec;RecBody.Align:=alClient;RecBody.BorderStyle:=bsNone;RecBody.Color:=V16Background;RecBody.HorzScrollBar.Visible:=False;
   Basic:=Card(RecBody,'基本设置',0,246);
-  LabelAt(Basic,'开始录屏快捷键',12,43);FRecordKey:=EditAt(Basic,FTools.RecordKey,Basic.Width-162,36,150);V16Rule(Self,Basic,76,555);
-  LabelAt(Basic,'结束录屏快捷键',12,87);FRecordStopKey:=EditAt(Basic,FTools.RecordStopKey,Basic.Width-162,80,150);V16Rule(Self,Basic,120,555);
-  LabelAt(Basic,'暂停 / 继续快捷键',12,131);FRecordPauseKey:=EditAt(Basic,FTools.RecordPauseKey,Basic.Width-162,124,150);
+  LabelAt(Basic,'开始录屏快捷键',12,43);FRecordKey:=HotkeyAt(Basic,FTools.RecordKey,Basic.Width-162,36,150);V16Rule(Self,Basic,76,555);
+  LabelAt(Basic,'结束录屏快捷键',12,87);FRecordStopKey:=HotkeyAt(Basic,FTools.RecordStopKey,Basic.Width-162,80,150);V16Rule(Self,Basic,120,555);
+  LabelAt(Basic,'暂停 / 继续快捷键',12,131);FRecordPauseKey:=HotkeyAt(Basic,FTools.RecordPauseKey,Basic.Width-162,124,150);
   LabelAt(Basic,'保存目录',12,181);FRecordDir:=EditAt(Basic,FTools.RecordDir,12,204,467);ButtonAt(Basic,'浏览',488,204,54,@Browse,1);
   Options:=Card(RecBody,'录制选项',254,123);LabelAt(Options,'录制帧率',12,49);FRecordFPS:=SpinAt(Options,FTools.RecordFPS,1,60,408,36);FRecordFPS.Parent.Visible:=False;
   FRecordFPSSelect:=TV16Combo.Create(Self);FRecordFPSSelect.Parent:=Options;FRecordFPSSelect.SetBounds(Options.Width-91,41,79,33);FRecordFPSSelect.Items.CommaText:='15,24,25,30,60';FRecordFPSSelect.ItemIndex:=FRecordFPSSelect.Items.IndexOf(IntToStr(FTools.RecordFPS));if FRecordFPSSelect.ItemIndex<0 then begin FRecordFPSSelect.Items.Add(IntToStr(FTools.RecordFPS));FRecordFPSSelect.ItemIndex:=FRecordFPSSelect.Items.Count-1;end;V16Rule(Self,Options,72,555);
   LabelAt(Options,'录制鼠标光标',12,88);FRecordCursor:=TV16CheckBox.Create(Self);FRecordCursor.Parent:=Options;FRecordCursor.Caption:='启用';FRecordCursor.SetBounds(Options.Width-59,85,46,24);FRecordCursor.Checked:=FTools.RecordCursor;
   ComponentCard:=Card(RecBody,'组件管理',385,92);LabelAt(ComponentCard,'录屏组件',12,35);Small(ComponentCard,'Windows 系统组件',12,60);ButtonAt(ComponentCard,'安装 / 修复组件',ComponentCard.Width-124,43,110,@Install,1);
   Basic:=Card(LiveBody,'直播设置',0,221);
-  LabelAt(Basic,'开始直播快捷键',12,43);FLiveKey:=EditAt(Basic,FTools.LiveKey,Basic.Width-162,36,150);V16Rule(Self,Basic,76,555);
-  LabelAt(Basic,'停止直播快捷键',12,87);FLiveStopKey:=EditAt(Basic,FTools.LiveStopKey,Basic.Width-162,80,150);V16Rule(Self,Basic,120,555);
+  LabelAt(Basic,'开始直播快捷键',12,43);FLiveKey:=HotkeyAt(Basic,FTools.LiveKey,Basic.Width-162,36,150);V16Rule(Self,Basic,76,555);
+  LabelAt(Basic,'停止直播快捷键',12,87);FLiveStopKey:=HotkeyAt(Basic,FTools.LiveStopKey,Basic.Width-162,80,150);V16Rule(Self,Basic,120,555);
   LabelAt(Basic,'服务端口',12,131);FLivePort:=V16Number(Self,Basic,FTools.LivePort,1024,65535,Basic.Width-161,124,150);V16Rule(Self,Basic,164,555);
   LabelAt(Basic,'观看人数上限',12,175);FLiveMaxViewers:=V16Number(Self,Basic,FTools.LiveMaxViewers,1,100,Basic.Width-161,168,150);
   Options:=Card(LiveBody,'画面参数',229,133);LabelAt(Options,'帧率',12,43);FLiveFPS:=V16Number(Self,Options,FTools.LiveFPS,1,30,Options.Width-161,36,150);V16Rule(Self,Options,76,555);
@@ -315,19 +330,19 @@ begin
   FCursors:=TCursorPage.Create(Self);FCursors.Parent:=Cur;FCursors.Align:=alClient;
   FClocks:=TClockPage.Create(Self);FClocks.Parent:=Clock;FClocks.Align:=alClient;
   Basic:=Card(KeysBody,'全局快捷键',0,309);
-  LabelAt(Basic,'截屏',12,43);FAllShotKey:=EditAt(Basic,FTools.ScreenshotKey,Basic.Width-162,36,150);V16Rule(Self,Basic,76,555);
-  LabelAt(Basic,'开始录屏',12,87);FAllRecordKey:=EditAt(Basic,FTools.RecordKey,Basic.Width-162,80,150);V16Rule(Self,Basic,120,555);
-  LabelAt(Basic,'结束录屏',12,131);FAllRecordStopKey:=EditAt(Basic,FTools.RecordStopKey,Basic.Width-162,124,150);V16Rule(Self,Basic,164,555);
-  LabelAt(Basic,'暂停 / 继续录屏',12,175);FAllRecordPauseKey:=EditAt(Basic,FTools.RecordPauseKey,Basic.Width-162,168,150);V16Rule(Self,Basic,208,555);
-  LabelAt(Basic,'开始直播',12,219);FAllLiveKey:=EditAt(Basic,FTools.LiveKey,Basic.Width-162,212,150);V16Rule(Self,Basic,252,555);
-  LabelAt(Basic,'停止直播',12,263);FAllLiveStopKey:=EditAt(Basic,FTools.LiveStopKey,Basic.Width-162,256,150);
+  LabelAt(Basic,'截屏',12,43);FAllShotKey:=HotkeyAt(Basic,FTools.ScreenshotKey,Basic.Width-162,36,150);V16Rule(Self,Basic,76,555);
+  LabelAt(Basic,'开始录屏',12,87);FAllRecordKey:=HotkeyAt(Basic,FTools.RecordKey,Basic.Width-162,80,150);V16Rule(Self,Basic,120,555);
+  LabelAt(Basic,'结束录屏',12,131);FAllRecordStopKey:=HotkeyAt(Basic,FTools.RecordStopKey,Basic.Width-162,124,150);V16Rule(Self,Basic,164,555);
+  LabelAt(Basic,'暂停 / 继续录屏',12,175);FAllRecordPauseKey:=HotkeyAt(Basic,FTools.RecordPauseKey,Basic.Width-162,168,150);V16Rule(Self,Basic,208,555);
+  LabelAt(Basic,'开始直播',12,219);FAllLiveKey:=HotkeyAt(Basic,FTools.LiveKey,Basic.Width-162,212,150);V16Rule(Self,Basic,252,555);
+  LabelAt(Basic,'停止直播',12,263);FAllLiveStopKey:=HotkeyAt(Basic,FTools.LiveStopKey,Basic.Width-162,256,150);
   CreateEditorKeys(KeysBody,Basic.Top+Basic.Height+8);
   FHotkeyFields[0]:=FShotKey;FHotkeyFields[1]:=FRecordKey;FHotkeyFields[2]:=FRecordStopKey;FHotkeyFields[3]:=FRecordPauseKey;FHotkeyFields[4]:=FLiveKey;FHotkeyFields[5]:=FLiveStopKey;
   FHotkeyFields[6]:=FAllShotKey;FHotkeyFields[7]:=FAllRecordKey;FHotkeyFields[8]:=FAllRecordStopKey;FHotkeyFields[9]:=FAllRecordPauseKey;FHotkeyFields[10]:=FAllLiveKey;FHotkeyFields[11]:=FAllLiveStopKey;
-  for I:=0 to High(FHotkeyFields)do begin FHotkeyFields[I].OnChange:=@HotkeyChanged;FHotkeyFields[I].Tag:=1000+(I mod 6);end;
+  for I:=0 to High(FHotkeyFields)do begin FHotkeyFields[I].OnChange:=@HotkeyChanged;FHotkeyFields[I].Tag:=1000+(I mod 6);FHotkeyFields[I].Name:='GlobalHotkey_'+IntToStr(I);end;
   for I:=0 to High(FHotkeyFields)do begin
-    FHotkeyEnter[I]:=FHotkeyFields[I].OnEnter;FHotkeyExit[I]:=FHotkeyFields[I].OnExit;
     FHotkeyFields[I].OnEnter:=@HotkeyFieldEnter;FHotkeyFields[I].OnExit:=@HotkeyFieldExit;
+    FHotkeyFields[I].OnDropDown:=@HotkeyDropDown;FHotkeyFields[I].OnCloseUp:=@HotkeyCloseUp;
   end;
   OnActivate:=@HotkeyWindowActivated;OnDeactivate:=@HotkeyWindowDeactivated;
   FAboutScroll:=TV16ScrollBox.Create(Self);FAboutScroll.Parent:=About;FAboutScroll.Align:=alClient;FAboutScroll.BorderStyle:=bsNone;FAboutScroll.Color:=V16Background;FAboutScroll.HorzScrollBar.Visible:=False;
@@ -374,18 +389,20 @@ begin
  if Assigned(FOnHotkeyEditingChanged)then FOnHotkeyEditingChanged(Self);
 end;
 procedure TClockSettingsForm.HotkeyFieldEnter(Sender:TObject);
-var I:Integer;
 begin
- for I:=0 to High(FHotkeyFields)do if Sender=FHotkeyFields[I]then begin
-  if Assigned(FHotkeyEnter[I])then FHotkeyEnter[I](Sender);SetHotkeyEditing(True);Exit;
- end;
+ SetHotkeyEditing(True);
 end;
 procedure TClockSettingsForm.HotkeyFieldExit(Sender:TObject);
-var I:Integer;
 begin
- for I:=0 to High(FHotkeyFields)do if Sender=FHotkeyFields[I]then begin
-  if Assigned(FHotkeyExit[I])then FHotkeyExit[I](Sender);SetHotkeyEditing(False);Exit;
- end;
+ SetHotkeyEditing(False);
+end;
+procedure TClockSettingsForm.HotkeyDropDown(Sender:TObject);
+begin SetHotkeyEditing(True);end;
+procedure TClockSettingsForm.HotkeyCloseUp(Sender:TObject);
+begin
+ // A closed list still owns keyboard navigation while its combo has focus.
+ // Switching to another app is handled separately by OnDeactivate.
+ SetHotkeyEditing((Sender is TComboBox)and TComboBox(Sender).Focused);
 end;
 procedure TClockSettingsForm.HotkeyWindowActivated(Sender:TObject);
 var I:Integer;Editing:Boolean;
@@ -694,8 +711,8 @@ begin
  if FSync then Exit;FSync:=True;
  try
   for I:=0 to 5 do begin
-   if Sender=FHotkeyFields[I]then FHotkeyFields[I+6].Text:=FHotkeyFields[I].Text
-   else if Sender=FHotkeyFields[I+6]then FHotkeyFields[I].Text:=FHotkeyFields[I+6].Text;
+   if Sender=FHotkeyFields[I]then SelectHotkey(FHotkeyFields[I+6],GlobalHotkeyChoiceValue(FHotkeyFields[I].Text))
+   else if Sender=FHotkeyFields[I+6]then SelectHotkey(FHotkeyFields[I],GlobalHotkeyChoiceValue(FHotkeyFields[I+6].Text));
   end;
  finally FSync:=False;end;
  UpdateEditorKeyError;
@@ -707,10 +724,10 @@ End;
 Function TClockSettingsForm.ToolsValue: TDesktopToolsConfig;
 Begin
   Result := FTools;
-  Result.ScreenshotKey := Trim(FShotKey.Text);
-  Result.RecordKey := Trim(FRecordKey.Text);
-  Result.RecordStopKey:=Trim(FRecordStopKey.Text);Result.RecordPauseKey:=Trim(FRecordPauseKey.Text);
-  Result.LiveKey := Trim(FLiveKey.Text);Result.LiveStopKey:=Trim(FLiveStopKey.Text);
+  Result.ScreenshotKey := GlobalHotkeyChoiceValue(FShotKey.Text);
+  Result.RecordKey := GlobalHotkeyChoiceValue(FRecordKey.Text);
+  Result.RecordStopKey:=GlobalHotkeyChoiceValue(FRecordStopKey.Text);Result.RecordPauseKey:=GlobalHotkeyChoiceValue(FRecordPauseKey.Text);
+  Result.LiveKey := GlobalHotkeyChoiceValue(FLiveKey.Text);Result.LiveStopKey:=GlobalHotkeyChoiceValue(FLiveStopKey.Text);
   Result.ScreenshotDir := Trim(FShotDir.Text);
   Result.RecordDir := Trim(FRecordDir.Text);
   Result.RecordFPS := StrToIntDef(FRecordFPSSelect.Text,FRecordFPS.Value);
@@ -723,7 +740,7 @@ Begin
 End;
 function TClockSettingsForm.LiveValue:TDesktopToolsConfig;
 begin
- Result:=LoadToolsConfig;Result.LiveKey:=Trim(FLiveKey.Text);Result.LiveStopKey:=Trim(FLiveStopKey.Text);
+ Result:=LoadToolsConfig;Result.LiveKey:=GlobalHotkeyChoiceValue(FLiveKey.Text);Result.LiveStopKey:=GlobalHotkeyChoiceValue(FLiveStopKey.Text);
  Result.LivePort:=FLivePort.Value;Result.LiveFPS:=FLiveFPS.Value;Result.LiveQuality:=FLiveQuality.Value;Result.LiveMaxViewers:=FLiveMaxViewers.Value;
 end;
 procedure TClockSettingsForm.LiveActionClicked(Sender:TObject);

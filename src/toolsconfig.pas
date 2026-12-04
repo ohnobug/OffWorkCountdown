@@ -13,12 +13,46 @@ procedure SaveToolsConfig(const C: TDesktopToolsConfig);
 function ParseHotkey(const Text: string; out Modifiers, Key: UINT): Boolean;
 function HotkeysEqual(const A,B:string):Boolean;
 function HotkeyMenuCaption(const Title,Hotkey:string):string;
+procedure GlobalHotkeyChoices(Items:TStrings;const Current:string='');
+function GlobalHotkeyChoiceValue(const Caption:string):string;
+function GlobalHotkeyChoiceCaption(const Value:string):string;
 function ValidateToolsConfig(const C: TDesktopToolsConfig; out ErrorText: string): Boolean;
 function ToolsRoot: string;
 function PythonPath: string;
 function HelperPath: string;
 function OcrComponentsReady:Boolean;
 implementation
+var CachedHotkeyChoices:TStringList;
+
+function GlobalHotkeyChoiceCaption(const Value:string):string;
+begin if Trim(Value)=''then Result:='停用'else Result:=Value;end;
+function GlobalHotkeyChoiceValue(const Caption:string):string;
+begin if Caption='停用'then Result:=''else Result:=Trim(Caption);end;
+procedure GlobalHotkeyChoices(Items:TStrings;const Current:string);
+const Prefixes:array[0..7]of string=('','Ctrl+','Alt+','Shift+','Ctrl+Alt+','Ctrl+Shift+','Alt+Shift+','Ctrl+Alt+Shift+');
+var P,N:Integer;C:Char;M,K:UINT;Choice:string;
+  procedure Add(const Value:string);
+  begin if ParseHotkey(Value,M,K)then CachedHotkeyChoices.Add(Value);end;
+begin
+  // Only the immutable candidates are cached. Each form owns its selection and
+  // any legacy custom chord, so opening another workspace cannot change it.
+  if CachedHotkeyChoices=nil then begin
+    CachedHotkeyChoices:=TStringList.Create;CachedHotkeyChoices.Add('停用');
+    for P:=Low(Prefixes)to High(Prefixes)do begin
+      for N:=1 to 24 do if N<>12 then Add(Prefixes[P]+'F'+IntToStr(N));
+      Add(Prefixes[P]+'PrintScreen');
+    end;
+    for P:=1 to 5 do for C:='A'to 'Z'do Add(Prefixes[P]+C);
+    for P:=1 to 3 do for C:='0'to '9'do Add(Prefixes[P]+C);
+  end;
+  Items.BeginUpdate;
+  try
+    Items.Assign(CachedHotkeyChoices);Choice:=GlobalHotkeyChoiceCaption(Current);
+    // Preserve the exact saved spelling/order, including Win combinations.
+    // An invalid legacy value remains visible for the existing validation.
+    if Items.IndexOf(Choice)<0 then Items.Add(Choice);
+  finally Items.EndUpdate;end;
+end;
 function UTF8Value(const Value:UnicodeString):string;
 var Encoded:UTF8String;
 begin Encoded:=UTF8Encode(Value);SetLength(Result,Length(Encoded));if Length(Encoded)>0 then Move(Encoded[1],Result[1],Length(Encoded));SetCodePage(RawByteString(Result),CP_UTF8,False);end;
@@ -198,4 +232,6 @@ begin
   begin ErrorText:='观看人数上限需要在 1 到 100 之间。'; Exit; end;
   Result := True;
 end;
+finalization
+  CachedHotkeyChoices.Free;
 end.

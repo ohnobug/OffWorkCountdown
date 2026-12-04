@@ -29,14 +29,16 @@ var K:Integer;
 begin Result:=nil;for K:=0 to F.ComponentCount-1 do if(F.Components[K]is TButton)and(TButton(F.Components[K]).Caption=Caption)then Exit(TButton(F.Components[K]));end;
 function Box(Action:TEditorAction):TComboBox;
 begin Result:=TComboBox(F.FindComponent('EditorShortcut_'+EditorActionName(Action)));end;
-function GlobalField(const Value:string):TEdit;
-var K,J:Integer;E:TEdit;Card:TWinControl;
+function GlobalField(const Value:string):TComboBox;
+var K:Integer;E:TComboBox;
 begin
-  Result:=nil;for K:=0 to F.ComponentCount-1 do if(F.Components[K]is TEdit)and(TEdit(F.Components[K]).Text=Value)then begin
-    E:=TEdit(F.Components[K]);if(E.Parent=nil)or(E.Parent.Parent=nil)then Continue;Card:=E.Parent.Parent;
-    for J:=0 to Card.ControlCount-1 do if(Card.Controls[J]is TLabel)and(TLabel(Card.Controls[J]).Caption=UTF8String('全局快捷键'))then Exit(E);
+  Result:=nil;for K:=0 to F.ComponentCount-1 do if(F.Components[K]is TComboBox)and(Pos('GlobalHotkey_',F.Components[K].Name)=1)then begin
+    E:=TComboBox(F.Components[K]);if GlobalHotkeyChoiceValue(E.Text)=Value then Exit(E);
   end;
 end;
+procedure SetGlobalKey(const OldValue,Value:string);
+var Combo:TComboBox;
+begin Combo:=GlobalField(OldValue);Check(Combo<>nil,'configured global choice exists');Combo.ItemIndex:=Combo.Items.IndexOf(GlobalHotkeyChoiceCaption(Value));Check(Combo.ItemIndex>=0,'new global choice exists');Combo.OnChange(Combo);end;
 procedure SelectChoice(Action:TEditorAction;const Choice:string);
 var K:Integer;Combo:TComboBox;
 begin Combo:=Box(Action);for K:=0 to Combo.Items.Count-1 do if EditorChoiceID(Action,K)=Choice then begin Combo.ItemIndex:=K;Combo.OnChange(Combo);Exit;end;raise Exception.Create('Choice not found: '+Choice);end;
@@ -77,15 +79,15 @@ begin
       CancelButton.Click;Check(CopyBox.ItemIndex=0,'Cancel restores the saved dropdown selection');Data:=LoadConfigValue('actionShortcuts');try Check(Data=nil,'cancelled local changes create no shortcuts section');finally Data.Free;end;
       SelectChoice(eaUndo,'Ctrl+Shift+Z');SelectChoice(eaRedo,'Ctrl+Shift+Z');Check(not SaveButton.Enabled,'a real conflict disables Save');
       ResetButton.Click;Check(SaveButton.Enabled and(UndoBox.ItemIndex=0)and(RedoBox.ItemIndex=0),'restore defaults resolves the draft conflict');
-      SelectChoice(eaOCR,'F8');GlobalField('F1').Text:='F8';Check(not SaveButton.Enabled,'a user-selected global key cannot steal a local dropdown action');
-      GlobalField('F8').Text:='F1';Check(SaveButton.Enabled,'resolving the global conflict immediately re-enables Save');CancelButton.Click;
+      SelectChoice(eaOCR,'F8');SetGlobalKey('F1','F8');Check(not SaveButton.Enabled,'a user-selected global key cannot steal a local dropdown action');
+      SetGlobalKey('F8','F1');Check(SaveButton.Enabled,'resolving the global conflict immediately re-enables Save');CancelButton.Click;
       SelectChoice(eaInspectorHold,'None');Check(not FormatBox.Enabled and not Box(eaColorCopy).Enabled,'stopping the inspector disables its dependent subkey dropdowns');CancelButton.Click;
       SelectChoice(eaInspectorHold,'Ctrl+Alt');Check(Pos('Ctrl+Alt+',FormatBox.Items[0])=1,'hold choice updates dependent visible combinations');
       CancelButton.Click;Check(EditorShortcutCaption(eaInspectorHold)='Alt','cancelling hold changes preserves active inspector behavior');
       SelectChoice(eaSave,'Ctrl+Shift+S');SelectChoice(eaOCR,'Ctrl+O');SaveButton.Click;
       Check(EditorShortcutMatches(eaSave,Ord('S'),[ssCtrl,ssShift])and not EditorShortcutMatches(eaSave,Ord('S'),[ssCtrl]),'Save activates the selected real runtime key');
-      F.SelectToolPage(2);GlobalField('F1').Text:='Ctrl+C';Check(not SaveButton.Enabled,'screenshot-page global edits are validated against active local keys too');
-      GlobalField('Ctrl+C').Text:='F1';Check(SaveButton.Enabled,'fixing the feature-page global key clears its conflict');F.SelectToolPage(8);
+      F.SelectToolPage(2);SetGlobalKey('F1','Ctrl+C');Check(not SaveButton.Enabled,'screenshot-page global edits are validated against active local keys too');
+      SetGlobalKey('Ctrl+C','F1');Check(SaveButton.Enabled,'fixing the feature-page global key clears its conflict');F.SelectToolPage(8);
       F.Free;F:=nil;OpenSettings;Check(Box(eaSave).ItemIndex=1,'new settings window restores the saved key selection');
       SelectChoice(eaSave,'Alt+S');F.Close;F.Free;F:=nil;OpenSettings;Check(Box(eaSave).ItemIndex=1,'window close discards an unsaved dropdown change');
       B.SetSize(200,140);B.Canvas.Brush.Color:=clWhite;B.Canvas.FillRect(0,0,200,140);ShowScreenshotAt(B,Types.Point(20000,20000),@Driver.Command,False);Pin:=ImageWindow;

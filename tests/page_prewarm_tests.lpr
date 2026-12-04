@@ -17,7 +17,7 @@ type
   procedure TilePaint(Sender:TObject);
  end;
 var F:TSettingsAccess;Driver:TDriver;Config:TDesktopToolsConfig;C:TClockInstance;Clock:TClockPage;Cursor:TCursorPage;
- Nav:TListBox;NameEdit,KeyEdit:TEdit;ClockPreview,CursorPreview:TPaintBox;Timer:TTimer;
+ Nav:TListBox;NameEdit:TEdit;KeyEdit:TComboBox;ClockPreview,CursorPreview:TPaintBox;Timer:TTimer;
  Base,Previous,BeforeHandles,DiskBefore:string;I,J,PPI,Checks,BeforePages,BeforeEdit,BeforeWarm,BeforeImages:Integer;
  BeforeCursor,HotX,HotY,AfterX,AfterY,BeforeEnabled:Integer;ModelJSON:string;H1,H2:QWord;NativeCreations:Integer;CBTHook:HHOOK;
  Role:TComboBox;RoleImage:TImage;LiveURL:TEdit;SavedPaint:TNotifyEvent;Failed:Boolean;
@@ -119,7 +119,7 @@ begin
    Clock:=nil;Cursor:=nil;Nav:=nil;KeyEdit:=nil;
    for I:=0 to F.ComponentCount-1 do begin
     if F.Components[I]is TClockPage then Clock:=TClockPage(F.Components[I]);if F.Components[I]is TCursorPage then Cursor:=TCursorPage(F.Components[I]);if F.Components[I]is TListBox then Nav:=TListBox(F.Components[I]);
-    if(KeyEdit=nil)and(F.Components[I]is TEdit)and(TEdit(F.Components[I]).Text='')and Assigned(TEdit(F.Components[I]).OnEnter)then KeyEdit:=TEdit(F.Components[I]);
+    if F.Components[I].Name='GlobalHotkey_0'then KeyEdit:=TComboBox(F.Components[I]);
    end;
    Check((Clock<>nil)and(Cursor<>nil)and(Nav<>nil)and(KeyEdit<>nil),'prewarm fixture uses real settings pages and hotkey input');
    NameEdit:=nil;ClockPreview:=nil;CursorPreview:=nil;Timer:=nil;

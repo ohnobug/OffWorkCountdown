@@ -9,6 +9,12 @@ begin
  E[1].Name:='{{TITLE}} <script>alert(1)</script>.txt';E[1].RelativePath:=E[1].Name;
  E[2].Name:='目录';E[2].RelativePath:='目录';E[2].Directory:=True;
  Page:=RenderSharePage('test-token','','test-csrf',E,True);
+ Check(Pos('<title>IM文件共享 · 桌面工具</title>',Page)>0,'share page uses its IM file sharing product name');
+ Check((Pos('id="chat-panel"',Page)>0)and(Pos('id="chat-compose"',Page)>0),'chat includes actual history and compose controls');
+ Check(Pos('data-root="/test-token/"',Page)>0,'chat endpoint is anchored at the service root');
+ Check(Pos('crypto.getRandomValues',Page)>0,'default numbered nickname uses HTTP-compatible cryptographic random values');
+ Check(Pos('ohnobug:im-file-share:nickname:v1',Page)>0,'nickname preference uses a stable namespaced storage key');
+ Check(Pos('text.textContent=message.text',Page)>0,'chat message content is rendered as plain text');
  Check(Pos('照片 &amp; &#39;emoji 😀.JPG',Page)>0,'filenames are HTML escaped with Unicode retained');
  Check(Pos('<script>alert(1)</script>.txt',Page)=0,'untrusted filenames cannot inject executable markup');
  Check(Pos('{{TITLE}} &lt;script&gt;',Page)>0,'template markers inside filenames remain literal text');
@@ -18,6 +24,9 @@ begin
  SetLength(E,0);Page:=RenderSharePage('test-token','目录/下一级','',E,False);
  Check(Pos('id="drop"',Page)=0,'readonly share has no active drop zone');
  Check(Pos('id="upload-shortcut"',Page)=0,'readonly share has no misleading upload action');
+ Check(Pos('id="chat-compose"',Page)>0,'read-only file mode still includes the independent chat form');
+ Check(Pos('data-root="/test-token/"',Page)>0,'nested browsing does not remap the chat API into the subdirectory');
+ Check((Pos('id="chat-reload"',Page)>0)and(Pos('staleCredentials',Page)>0),'expired CSRF offers explicit refresh instead of replaying messages');
  Check(Pos('aria-current="page">下一级',Page)>0,'nested directory uses a relative breadcrumb');
  Check(Pos('href="/test-token/%E7%9B%AE%E5%BD%95/"',Page)>0,'parent directory breadcrumb links are URL encoded');
  Check(Pos('这个文件夹还没有文件',Page)>0,'empty directory has a visible empty-state message');

@@ -1,7 +1,7 @@
 unit NativeShare;
 {$mode objfpc}{$H+}{$codepage utf8}
 interface
-uses Classes,SysUtils,Windows,WinSock,SyncObjs,fpjson,V16Storage;
+uses Classes,SysUtils,Windows,WinSock,SyncObjs,fpjson,V16Storage,NativeChat;
 const ShareMaxUpload=100*1024*1024;
 type
   TShareConfig=record Root,Address:string; Port:Integer; Upload,Enabled:Boolean; end;
@@ -26,12 +26,15 @@ type
     FClients:TThreadList; FToken,FCSRF:string;
     FUploadGuard:TCriticalSection;
     FPermissionGuard:TCriticalSection;
+    FChat:TNativeChat;
+    FUseFixed:Boolean;FStableToken:string;
     FUploadGeneration:QWord;
     FStopping,FWinsock:Boolean; FError:string;
     procedure JournalUpload(const Path,Root:string;Add:Boolean);
     procedure RecoverUploads;
     procedure StopWorkers(KeepSocket:Boolean);
     procedure SaveConfig(const C:TShareConfig);
+    procedure SaveConfigState(const C:TShareConfig;UseFixed:Boolean;const StableToken:string);
     procedure StartPrepared(const C:TShareConfig;Persist:Boolean);
     function BeginUpload(out Permit:QWord):Boolean;
     function UploadPermitValid(Permit:QWord):Boolean;
@@ -46,6 +49,8 @@ type
     procedure Configure(const C:TShareConfig);
     procedure SetUploadAllowed(Value:Boolean);
     function UploadAllowed:Boolean;
+    procedure SetFixedAddress(Value:Boolean);
+    property FixedAddress:Boolean read FUseFixed;
     property Config:TShareConfig read FConfig;
     property ErrorText:string read FError;
   end;
@@ -57,6 +62,12 @@ implementation
 uses SharePage;
 function FinalPath(h:THandle; Buffer:PWideChar; Size,Flags:DWORD):DWORD; stdcall; external 'kernel32.dll' name 'GetFinalPathNameByHandleW';
 function NativeFileSize(h:THandle; out Size:Int64):BOOL; stdcall; external 'kernel32.dll' name 'GetFileSizeEx';
+function ValidShareToken(const Value:string):Boolean;
+var I:Integer;
+begin
+  Result:=Length(Value)=32;if not Result then Exit;
+  for I:=1 to Length(Value)do if not(Value[I]in['0'..'9','a'..'f'])then Exit(False);
+end;
 procedure ShareAddresses(List:TStrings);
 type PPInAddr=^PInAddr;
 var W:TWSAData;Name:array[0..255]of AnsiChar;Host:PHostEnt;A:PPInAddr;IP:string;
@@ -136,7 +147,8 @@ end;
 procedure TShareClient.Serve;
 var H,Tail,Line,Method,Target,Rel,Full,Body,Name,Temp,FinalRoot,RealFile,Query,MIME,Disposition:string; Headers:TStringList;
     Buf:array[0..65535]of Byte; P,N,I:Integer; Size,Left:Int64; F:THandle; SR:TSearchRec;
-    Entries:TSharePageEntries;EntryCount:Integer;InlinePreview:Boolean;
+    Entries:TSharePageEntries;EntryCount,ChatOffset:Integer;InlinePreview:Boolean;
+    ChatBody,ChatResponse:UTF8String;ChatSince:Int64;ContentType:string;
     Data:RawByteString; WB:array[0..32767]of WideChar; Written:DWORD;Deadline,Permit:QWord;Timeout,UploadStatus:Integer;
   procedure Fail(Code:Integer); begin Reply(FSocket,Code,'请求无法完成','Content-Type: text/plain; charset=utf-8'#13#10,@FOwner.FStopping); end;
 begin
@@ -154,8 +166,31 @@ begin
     P:=Pos(' ',Line); Method:=Copy(Line,1,P-1); Delete(Line,1,P); P:=Pos(' ',Line); Target:=Copy(Line,1,P-1);
     Headers.NameValueSeparator:=':'; Headers.Text:=StringReplace(H,#13,'',[rfReplaceAll]);
     for I:=0 to Headers.Count-1 do begin P:=Pos(':',Headers[I]); if P>0 then Headers[I]:=LowerCase(Copy(Headers[I],1,P-1))+':'+Trim(Copy(Headers[I],P+1,MaxInt)); end;
-    Query:='';InlinePreview:=False;if(Method='GET')or(Method='HEAD')then begin P:=Pos('?',Target);if P>0 then begin Query:=Copy(Target,P+1,MaxInt);SetLength(Target,P-1);end;InlinePreview:=Query='preview=1';end;
+    Query:='';InlinePreview:=False;if(Method='GET')or(Method='HEAD')or(Method='POST')then begin P:=Pos('?',Target);if P>0 then begin Query:=Copy(Target,P+1,MaxInt);SetLength(Target,P-1);end;InlinePreview:=Query='preview=1';end;
     if Copy(Target,1,Length(FOwner.FToken)+2)<>'/'+FOwner.FToken+'/' then begin Fail(403); Exit; end;
+    if IsChatQuery(Query)then begin
+      // Chat has one fixed service-root endpoint, never an arbitrary file path.
+      if Target<>'/'+FOwner.FToken+'/'then begin Fail(404);Exit;end;
+      if not ChatQuery(Query,ChatSince)then begin Fail(400);Exit;end;
+      if Method='GET'then begin
+        ChatResponse:=FOwner.FChat.ReadSince(ChatSince);
+        Reply(FSocket,200,ChatResponse,'Content-Type: application/json; charset=utf-8'#13#10,@FOwner.FStopping);Exit;
+      end;
+      if Method<>'POST'then begin Fail(405);Exit;end;
+      // File upload permissions are separate from chat participation.
+      if(Headers.Values['x-csrf-token']<>FOwner.FCSRF)or(Headers.Values['origin']<>'http://'+Headers.Values['host'])then begin Fail(403);Exit;end;
+      ContentType:=Headers.Values['content-type'];P:=Pos(';',ContentType);if P>0 then SetLength(ContentType,P-1);
+      if(LowerCase(Trim(ContentType))<>'application/json')or(Headers.Values['transfer-encoding']<>'')then begin Fail(400);Exit;end;
+      if not TryStrToInt64(Headers.Values['content-length'],Size)or(Size<=0)then begin Fail(400);Exit;end;
+      if Size>ChatBodyLimit then begin Fail(413);Exit;end;
+      SetLength(ChatBody,Size);ChatOffset:=1;Deadline:=GetTickCount64+10000;
+      while ChatOffset<=Length(ChatBody)do begin
+        N:=Receive(@ChatBody[ChatOffset],Length(ChatBody)-ChatOffset+1,Deadline);
+        if N<=0 then begin if N<0 then Fail(408);Exit;end;Inc(ChatOffset,N);
+      end;
+      if not FOwner.FChat.PostJSON(ChatBody,ChatResponse)then begin Fail(400);Exit;end;
+      Reply(FSocket,201,ChatResponse,'Content-Type: application/json; charset=utf-8'#13#10,@FOwner.FStopping);Exit;
+    end;
     Rel:=DecodeURL(Copy(Target,Length(FOwner.FToken)+3,MaxInt));
     if not SafeSharePath(FOwner.FConfig.Root,Rel,Full) then begin Fail(403); Exit; end;
     if (Method='PUT') then
@@ -263,13 +298,17 @@ end;
 constructor TNativeShare.Create;
 var O:TJSONObject;
 begin
-  inherited; FSocket:=INVALID_SOCKET; FClients:=TThreadList.Create;FUploadGuard:=TCriticalSection.Create;FPermissionGuard:=TCriticalSection.Create;
+  inherited; FSocket:=INVALID_SOCKET; FClients:=TThreadList.Create;FUploadGuard:=TCriticalSection.Create;FPermissionGuard:=TCriticalSection.Create;FChat:=TNativeChat.Create;
   try RecoverUploads;except on E:Exception do FError:='无法恢复上传记录：'+E.Message;end;
-  O:=LoadState('share'); try FConfig.Root:=ReadPortablePath(O.Get('root','')); FConfig.Address:=O.Get('address','0.0.0.0'); FConfig.Port:=O.Get('port',8080); FConfig.Upload:=O.Get('upload',False); FConfig.Enabled:=O.Get('enabled',False); finally O.Free; end;
+  O:=LoadState('share'); try
+    FConfig.Root:=ReadPortablePath(O.Get('root',''));FConfig.Address:=O.Get('address','0.0.0.0');FConfig.Port:=O.Get('port',8080);FConfig.Upload:=O.Get('upload',False);FConfig.Enabled:=O.Get('enabled',False);
+    FUseFixed:=O.Get('fixedAddress',False);FStableToken:=O.Get('fixedToken','');
+    if not ValidShareToken(FStableToken)then FStableToken:='';
+  finally O.Free;end;
   if FConfig.Enabled then try Start(FConfig); except on E:Exception do FError:=E.Message; end;
 end;
 destructor TNativeShare.Destroy;
-begin Stop; FClients.Free;FUploadGuard.Free;FPermissionGuard.Free;inherited; end;
+begin Stop; FClients.Free;FUploadGuard.Free;FPermissionGuard.Free;FChat.Free;inherited; end;
 procedure TNativeShare.JournalUpload(const Path,Root:string;Add:Boolean);
 var O:TJSONObject;D:TJSONData;A:TJSONArray;I:Integer;
 begin
@@ -295,8 +334,24 @@ end;
 procedure TNativeShare.Save;
 begin SaveConfig(FConfig);end;
 procedure TNativeShare.SaveConfig(const C:TShareConfig);
+begin SaveConfigState(C,FUseFixed,FStableToken);end;
+procedure TNativeShare.SaveConfigState(const C:TShareConfig;UseFixed:Boolean;const StableToken:string);
 var O:TJSONObject;
-begin O:=TJSONObject.Create; try O.Add('root',SavePortablePath(C.Root));O.Add('address',C.Address);O.Add('port',C.Port);O.Add('upload',C.Upload);O.Add('enabled',C.Enabled);SaveState('share',O);finally O.Free;end;end;
+begin O:=TJSONObject.Create; try O.Add('root',SavePortablePath(C.Root));O.Add('address',C.Address);O.Add('port',C.Port);O.Add('upload',C.Upload);O.Add('enabled',C.Enabled);O.Add('fixedAddress',UseFixed);O.Add('fixedToken',StableToken);SaveState('share',O);finally O.Free;end;end;
+procedure TNativeShare.SetFixedAddress(Value:Boolean);
+var Stable:string;
+begin
+  FPermissionGuard.Acquire;
+  try
+    if Value=FUseFixed then Exit;Stable:=FStableToken;
+    if Value then begin
+      if Running then Stable:=FToken else if Stable=''then Stable:=RandomSecret;
+    end;
+    // Persist the candidate before changing live behavior. The listener, chat
+    // session, CSRF and current access URL are deliberately not restarted.
+    SaveConfigState(FConfig,Value,Stable);FUseFixed:=Value;FStableToken:=Stable;
+  finally FPermissionGuard.Release;end;
+end;
 procedure TNativeShare.Configure(const C:TShareConfig);
 var Candidate:TShareConfig;
 begin
@@ -336,7 +391,7 @@ begin
   except closesocket(Result);raise;end;
 end;
 procedure TNativeShare.StartPrepared(const C:TShareConfig;Persist:Boolean);
-var W:TWSAData;P,NewToken,NewCSRF:string;I,V:Integer;
+var W:TWSAData;P,NewToken,NewCSRF,NewStableToken:string;I,V:Integer;
     Candidate,Previous,Probe:TShareConfig;NewSocket:TSocket;NewThread:TShareListener;
     ReuseSocket,NewWinsock,Overlap:Boolean;Parts:TStringList;Failure:string;
 begin
@@ -377,17 +432,22 @@ begin
     end;end;
     Exit;
   end;
-  if Persist then begin NewToken:=RandomSecret;NewCSRF:=RandomSecret;end else begin NewToken:=FToken;NewCSRF:=FCSRF;end;
+  NewStableToken:=FStableToken;
+  if Persist then begin
+    if FUseFixed then begin if NewStableToken=''then NewStableToken:=RandomSecret;NewToken:=NewStableToken;end
+    else NewToken:=RandomSecret;
+  end else NewToken:=FToken;
+  NewCSRF:=RandomSecret;
   try
     if not ReuseSocket then begin
       if WSAStartup($202,W)<>0 then raise Exception.Create('网络初始化失败');NewWinsock:=True;
       NewSocket:=OpenShareSocket(Candidate);
     end;
     NewThread:=TShareListener.Create(Self); // Already running, waiting at its gate.
-    if Persist then SaveConfig(Candidate); // Failure leaves the old state intact.
+    if Persist then SaveConfigState(Candidate,FUseFixed,NewStableToken); // Failure leaves the old state intact.
     StopWorkers(ReuseSocket);
     if not ReuseSocket then begin FSocket:=NewSocket;NewSocket:=INVALID_SOCKET;FWinsock:=True;NewWinsock:=False;end;
-    FConfig:=Candidate;FToken:=NewToken;FCSRF:=NewCSRF;FStopping:=False;FError:='';
+    FConfig:=Candidate;FToken:=NewToken;FCSRF:=NewCSRF;FStableToken:=NewStableToken;FStopping:=False;FError:='';
     FThread:=NewThread;NewThread:=nil;FThread.Activate;
   finally
     NewThread.Free;if NewSocket<>INVALID_SOCKET then closesocket(NewSocket);if NewWinsock then WSACleanup;
@@ -407,6 +467,7 @@ begin
     for I:=0 to L.Count-1 do if TShareClient(L[I]).FSocket<>INVALID_SOCKET then shutdown(TShareClient(L[I]).FSocket,2);
     for I:=0 to L.Count-1 do begin TShareClient(L[I]).WaitFor;TObject(L[I]).Free;end;L.Clear;
   finally FClients.UnlockList;end;
+  FChat.Reset;
   if not KeepSocket and FWinsock then begin WSACleanup;FWinsock:=False;end;
 end;
 function TNativeShare.Running:Boolean;

@@ -69,7 +69,7 @@ begin
  try
   V.NameValueSeparator:='=';Files:=0;Folders:=0;Images:=0;Order.Sorted:=True;Order.Duplicates:=dupAccept;
   for I:=0 to High(Entries)do begin E:=Entries[I];if E.Directory then begin Inc(Folders);Order.AddObject('0'+E.Name,TObject(PtrInt(I)));end else begin Inc(Files);if ShareImageMIME(E.Name)<>''then Inc(Images);Order.AddObject('1'+E.Name,TObject(PtrInt(I)));end;end;
-  Crumbs:='<a href="'+H(Root)+'">'+Icon('folder')+'共享根目录</a>';Title:='共享文件';
+  Crumbs:='<a href="'+H(Root)+'">'+Icon('folder')+'共享根目录</a>';Title:='IM文件共享';
   Parts.StrictDelimiter:=True;Parts.Delimiter:='/';Parts.DelimitedText:=Relative;Path:='';
   for I:=0 to Parts.Count-1 do begin if Parts[I]=''then Continue;Path:=Path+Parts[I]+'/';Crumbs:=Crumbs+Icon('chevron');if I=Parts.Count-1 then begin Title:=Parts[I];Crumbs:=Crumbs+'<span aria-current="page">'+H(Parts[I])+'</span>';end else Crumbs:=Crumbs+'<a href="'+H(Root+U(Path))+'">'+H(Parts[I])+'</a>';end;
   Rows:='';
@@ -95,7 +95,7 @@ begin
   else Panel:='<div class="read-note">'+Icon('lock')+'当前共享仅允许浏览和下载文件。</div>';
   V.Values['ROOT_URL']:=H(Root);V.Values['TITLE']:=H(Title);V.Values['BREADCRUMBS']:=Crumbs;V.Values['ROWS']:=Rows;V.Values['SUMMARY']:=Summary;V.Values['DEFAULT_VIEW']:=DefaultView;V.Values['UPLOAD_PANEL']:=Panel;V.Values['CSRF']:=JSString(CSRF);
   V.Values['UPLOAD_ACTION']:='';if AllowUpload and(Relative='')then V.Values['UPLOAD_ACTION']:='<button type="button" class="primary" id="upload-shortcut">'+Icon('upload')+'上传文件</button>';
-  V.Values['INTRO']:='浏览文件，点击下载；图片还可以直接预览。';V.Values['EMPTY_HINT']:='文件添加到共享文件夹后，会出现在这里。';
+  V.Values['INTRO']:='传送文件，也能即时交流。';V.Values['EMPTY_HINT']:='文件添加到共享文件夹后，会出现在这里。';
   V.Values['PERMISSION_CLASS']:='readonly';V.Values['PERMISSION_ICON']:='i-lock';V.Values['PERMISSION_TEXT']:='仅浏览与下载';
   if AllowUpload then begin V.Values['PERMISSION_CLASS']:='';V.Values['PERMISSION_ICON']:='i-upload';V.Values['PERMISSION_TEXT']:='可接收文件';if Relative=''then V.Values['EMPTY_HINT']:='也可以把文件拖到下方，上传到这个文件夹。';end;
   V.Values['GRID_CLASS']:='';V.Values['LIST_PRESSED']:='true';V.Values['GRID_PRESSED']:='false';if DefaultView='grid'then begin V.Values['GRID_CLASS']:='grid-mode';V.Values['GRID_PRESSED']:='true';V.Values['LIST_PRESSED']:='false';end;

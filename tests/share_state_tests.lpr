@@ -3,6 +3,15 @@ program ShareStateTests;
 uses Classes,SysUtils,Windows,WinSock,fpjson,NativeShare,V16Storage,AppConfig;
 var Base,Folder,OtherFolder,OriginalURL,OriginalDisk,PrimaryPath,PrimaryDisk,ExpectedShare,BackupDisk:string;S:TNativeShare;C,Before:TShareConfig;
   W:TWSAData;Busy:TSocket;A:TSockAddrIn;N,Count:Integer;O:TJSONObject;Files:TSearchRec;Addresses:TStringList;
+type TShareArgs=array[0..1023]of PWideChar;PShareArgs=^TShareArgs;
+function NativeArgs(Command:PWideChar;out ArgCount:Integer):PShareArgs;stdcall;external 'shell32.dll' name 'CommandLineToArgvW';
+function WideArg(Index:Integer):string;
+var Args:PShareArgs;Total:Integer;
+begin
+  Result:='';Args:=NativeArgs(GetCommandLineW,Total);
+  if Args=nil then Exit;
+  try if(Index>=0)and(Index<Total)and(Index<=High(TShareArgs))then Result:=UTF8Encode(WideString(Args^[Index]));finally LocalFree(HLOCAL(Args));end;
+end;
 procedure Check(OK:Boolean;const Name:string);
 begin Inc(Count);if not OK then raise Exception.Create('FAIL '+Name);WriteLn('PASS ',Name);end;
 function ReadText(const Path:string):string;
@@ -25,7 +34,7 @@ end;
 procedure Serve;
 var Line:string;
 begin
-  Folder:=ExpandFileName(ParamStr(2));ForceDirectories(Folder);Base:=Folder+'\state';ForceDirectories(Base);SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));
+  Folder:=ExpandFileName(WideArg(2));ForceDirectories(Folder);Base:=Folder+'\state';ForceDirectories(Base);SetEnvironmentVariableW('LOCALAPPDATA',PWideChar(UTF8Decode(Base)));
   S:=TNativeShare.Create;
   try
     C.Root:=Folder;C.Address:='127.0.0.1';C.Port:=FreePort;C.Upload:=True;C.Enabled:=True;S.Start(C);WriteLn(S.URL);Flush(Output);
@@ -33,6 +42,9 @@ begin
       if Line='upload-off'then begin S.SetUploadAllowed(False);C:=S.Config;WriteLn(S.URL);Flush(Output);end
       else if Line='upload-on'then begin S.SetUploadAllowed(True);C:=S.Config;WriteLn(S.URL);Flush(Output);end
       else if Line='configure-upload-off'then begin C:=S.Config;C.Upload:=False;S.Configure(C);WriteLn(S.URL);Flush(Output);end
+      else if Line='fixed-on'then begin S.SetFixedAddress(True);C:=S.Config;WriteLn(S.URL);Flush(Output);end
+      else if Line='fixed-off'then begin S.SetFixedAddress(False);C:=S.Config;WriteLn(S.URL);Flush(Output);end
+      else if Line='recreate'then begin FreeAndNil(S);S:=TNativeShare.Create;C:=S.Config;WriteLn(S.URL);Flush(Output);end
       else if Line='restart'then begin S.Stop;S.Start(C);WriteLn(S.URL);Flush(Output);end;
       if Line='root-link'then begin
         C:=S.Config;C.Root:=Folder+'\junction';
@@ -53,9 +65,20 @@ begin
       S:=TNativeShare.Create;
       try
         Check(S.Config.Address='0.0.0.0','fresh sharing configuration listens on all interfaces');
+        Check(not S.FixedAddress,'a fresh service defaults to rotating addresses');
         Addresses:=TStringList.Create;
         try ShareAddresses(Addresses);Check((Addresses.Count>0)and(Addresses[0]='0.0.0.0'),'all interfaces is the first listening-address choice');finally Addresses.Free;end;
+        S.SetFixedAddress(True);OriginalURL:=S.URL;
+        O:=LoadState('share');try ExpectedShare:=O.Get('fixedToken','');Check(S.FixedAddress and not S.Running and(Length(ExpectedShare)=32),'fixed mode can be configured before listening');finally O.Free;end;
         C.Root:=Folder;C.Address:='127.0.0.1';C.Port:=FreePort;C.Upload:=True;C.Enabled:=True;S.Start(C);
+        Check(Pos('/'+ExpectedShare+'/',S.URL)>0,'the first fixed-mode start uses its persisted access path');
+        OriginalURL:=S.URL;S.SetFixedAddress(False);Check(not S.FixedAddress and(S.URL=OriginalURL),'disabling fixed mode does not interrupt the current listener');
+        S.Stop;S.Start(C);Check(S.URL<>OriginalURL,'a later random-mode start rotates the previously fixed access path');
+        OriginalURL:=S.URL;OriginalDisk:=Disk;ForceDirectories(StatePath('share')+'.tmp');
+        try
+          N:=0;try S.SetFixedAddress(True);except on Exception do N:=1;end;
+          Check((N=1)and not S.FixedAddress and S.Running and(S.URL=OriginalURL)and(Disk=OriginalDisk),'failed fixed-mode persistence preserves mode, running address and disk');
+        finally RemoveDir(StatePath('share')+'.tmp');end;
         OriginalURL:=S.URL;S.SetUploadAllowed(False);
         Check(S.Running and not S.UploadAllowed and not S.Config.Upload and(S.URL=OriginalURL),'live permission revocation preserves listener and exact URL');
         O:=LoadState('share');try Check(not O.Get('upload',True)and O.Get('enabled',False),'live permission change persists without disabling the service');finally O.Free;end;

@@ -13,7 +13,7 @@ type
  end;
 var Owner,Probe:TForm;Tools:TDesktopTools;Settings:TSettingsFixture;Driver:TDriver;
  Config:TDesktopToolsConfig;Keys:array[0..5]of UINT;KeyNames:array[0..5]of string;
- Fields:array[0..11]of TEdit;I,J,N,Found,Count:Integer;Base,Previous:string;CanClose:Boolean;
+ Fields:array[0..11]of TComboBox;I,N,Found,Count:Integer;Base,Previous:string;CanClose:Boolean;
 
 procedure Check(OK:Boolean;const S:string);
 begin Inc(Count);if not OK then raise Exception.Create('FAIL '+S);WriteLn('PASS ',S);end;
@@ -46,16 +46,17 @@ begin
    Settings.OnHotkeyEditingChanged:=@Driver.Editing;Settings.OnPageChanged:=@Driver.Page;
    for I:=0 to 9 do begin Settings.SelectToolPage(I);CheckAll(False,'ordinary workspace page '+IntToStr(I)+' keeps hotkeys registered');end;
    Found:=0;
-   for I:=0 to Settings.ComponentCount-1 do if Settings.Components[I]is TEdit then
-    for J:=0 to 5 do if TEdit(Settings.Components[I]).Text=KeyNames[J]then begin Fields[Found]:=TEdit(Settings.Components[I]);Inc(Found);Break;end;
-   Check(Found=12,'local and central hotkey pages share twelve editable chord fields');
+   for I:=0 to 11 do begin Fields[I]:=TComboBox(Settings.FindComponent('GlobalHotkey_'+IntToStr(I)));if Fields[I]<>nil then Inc(Found);end;
+   Check(Found=12,'local and central hotkey pages share twelve native choice fields');
    for I:=0 to 11 do begin
     Check(Assigned(Fields[I].OnEnter)and Assigned(Fields[I].OnExit),'hotkey field has focused-input lifecycle '+IntToStr(I));
     Fields[I].OnEnter(Fields[I]);Check(Settings.EditingHotkey,'entering the hotkey field suspends its host');CheckAll(True,'typing a chord temporarily frees hotkeys');
-    Check((Fields[I].Parent is TV16Card)and TV16Card(Fields[I].Parent).Selected,'the existing native input focus border remains intact');
+    Check((Fields[I]is TV16Combo)and(Fields[I].Style=csDropDownList),'the field uses the native combo with its own focused border');
     Tools.Reload;CheckAll(True,'reloading settings cannot reactivate hotkeys during chord entry');
     Fields[I].OnExit(Fields[I]);Check(not Settings.EditingHotkey,'leaving the hotkey field restores its host');CheckAll(False,'field exit restores registered hotkeys');
-    Check(not TV16Card(Fields[I].Parent).Selected,'the original focus-exit border handler still runs');
+    Check(not TV16Card(Fields[I].Parent).Selected,'focus does not select the containing settings card');
+    Fields[I].OnDropDown(Fields[I]);CheckAll(True,'opening a choice list temporarily frees registered chords');
+    Fields[I].OnCloseUp(Fields[I]);CheckAll(False,'closing an unfocused choice list restores registration');
    end;
    Fields[0].OnEnter(Fields[0]);Settings.OnDeactivate(Settings);CheckAll(False,'deactivating settings restores desktop shortcuts');
    Fields[0].OnEnter(Fields[0]);Settings.Hidden;CheckAll(False,'hiding settings restores desktop shortcuts');
