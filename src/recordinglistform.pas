@@ -2,7 +2,7 @@ unit RecordingListForm;
 {$mode objfpc}{$H+}{$codepage utf8}
 interface
 uses Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, ExtCtrls, ComCtrls,
-  LCLIntf, Windows, ShellAPI, Dialogs, RecordingLibrary, MediaMetadata, Types, LCLType, V16Style;
+  LCLIntf, Windows, ShellAPI, Dialogs, RecordingLibrary, MediaMetadata, Types, LCLType, LMessages, V16Style;
 type
   TRecordingListForm=class(TForm)
   private
@@ -17,6 +17,8 @@ type
     FCountCaption:string;FOnCountChanged:TNotifyEvent;
     FReloadCount,FScanCount:Integer;
     FLayoutColumns:Boolean;
+    FColumnsClientWidth,FColumnsPPI:Integer;
+    procedure EnsureColumns(Sender:TObject);
     procedure LayoutColumns(Sender:TObject);
     procedure PaintTableHeader(Sender:TObject);
     procedure DrawRow(Sender:TCustomListView;Item:TListItem;R:TRect;State:TOwnerDrawState);
@@ -40,6 +42,7 @@ type
     procedure EmbedIn(Host:TWinControl);
     procedure AttachChrome(Head,Footer:TWinControl);
     procedure ShowChrome(Value:Boolean);
+    procedure RefreshViewport;
     property CountCaption:string read FCountCaption;
     property OnCountChanged:TNotifyEvent read FOnCountChanged write FOnCountChanged;
     property CurrentFile:string read SelectedFile;
@@ -48,6 +51,16 @@ type
   end;
 implementation
 uses AppConfig, ToolsConfig;
+type
+  TMediaListView=class(TV16ListView)
+  public OnViewportReady:TNotifyEvent;
+  protected procedure WndProc(var M:TLMessage);override;
+  end;
+procedure TMediaListView.WndProc(var M:TLMessage);
+begin
+  if(M.Msg=LM_PAINT)and Assigned(OnViewportReady)then OnViewportReady(Self);
+  inherited WndProc(M);
+end;
 constructor TRecordingListForm.CreateList(AOwner:TComponent);
 var L:TLabel; Panel:TPanel; B:TButton;
   procedure Column(const Caption:string; Width:Integer);
@@ -70,16 +83,28 @@ begin
   B:=TV16Button.Create(Self); B.Parent:=Panel; B.Caption:='刷新'; B.SetBounds(258,10,51,31); B.OnClick:=@RefreshClicked;FRefresh:=B;
   FTabs:=TTabControl.Create(Self); FTabs.Parent:=Self; FTabs.Align:=alTop; FTabs.Height:=38;
   FTabs.Tabs.Add('截图'); FTabs.Tabs.Add('录像'); FTabs.TabIndex:=0; FTabs.OnChange:=@TabChanged;
-  FList:=TV16ListView.Create(Self); FList.Parent:=Self; FList.Align:=alClient; FList.BorderSpacing.Around:=0;FList.Color:=V16Background;FList.BorderStyle:=bsNone;FList.Font.Name:='Microsoft YaHei UI';FList.Font.Height:=-12;
+  FList:=TMediaListView.Create(Self); FList.Parent:=Self; FList.Align:=alClient; FList.BorderSpacing.Around:=0;FList.Color:=V16Background;FList.BorderStyle:=bsNone;FList.Font.Name:='Microsoft YaHei UI';FList.Font.Height:=-12;
   FList.ShowColumnHeaders:=False;FList.OwnerDraw:=True;FList.OnDrawItem:=@DrawRow;
   FRowImages:=TImageList.Create(Self);FRowImages.Width:=1;FRowImages.Height:=34;FList.SmallImages:=FRowImages;
   FTableHeader:=TPaintBox.Create(Self);FTableHeader.Parent:=Self;FTableHeader.Align:=alTop;FTableHeader.Height:=35;FTableHeader.OnPaint:=@PaintTableHeader;
   FList.ViewStyle:=vsReport; FList.RowSelect:=True; FList.ReadOnly:=True; FList.HideSelection:=False;
   FList.OnDblClick:=@PlayClicked; FList.OnSelectItem:=@SelectionChanged;
-  Column('文件名',285);Column('保存时间',118);Column('大小',78);Column('画面',85);FList.OnResize:=@LayoutColumns;
+  Column('文件名',285);Column('保存时间',118);Column('大小',78);Column('画面',85);FList.OnResize:=@EnsureColumns;
+  TMediaListView(FList).OnViewportReady:=@EnsureColumns;
   FEmpty:=TLabel.Create(Self); FEmpty.Parent:=FList;
   FEmpty.SetBounds(24,72,600,30); FEmpty.Font.Color:=$00675B51;
   FMetaTimer:=TTimer.Create(Self);FMetaTimer.Interval:=250;FMetaTimer.OnTimer:=@MetadataReady;
+end;
+procedure TRecordingListForm.EnsureColumns(Sender:TObject);
+var R:TRect;I,Total,N:Integer;
+begin
+  if FLayoutColumns or(FList=nil)or(csDestroying in ComponentState)or not FList.HandleAllocated then Exit;
+  if not Windows.GetClientRect(FList.Handle,R)or(R.Right<=1)then Exit;
+  N:=4+Ord(FTabs.TabIndex=1);Total:=0;
+  for I:=0 to FList.Columns.Count-1 do Inc(Total,FList.Columns[I].Width);
+  // LCL OnResize can run before Win32 has applied its final child bounds.
+  // Reconcile again after native sizing and before painting, without a reload.
+  if(FColumnsClientWidth<>R.Right)or(FColumnsPPI<>PixelsPerInch)or(FList.Columns.Count<>N)or(Abs(Total-(R.Right-1))>1)then LayoutColumns(nil);
 end;
 procedure TRecordingListForm.LayoutColumns(Sender:TObject);
 var R:TRect;I,W,Fixed,NameWidth,N:Integer;Widths:array[0..4]of Integer;Recording:Boolean;
@@ -95,6 +120,7 @@ begin
         FList.Columns.Clear;Column('文件名');Column('保存时间');if Recording then Column('时长');Column('大小');Column('画面');
       end;
       W:=FList.ClientWidth;if FList.HandleAllocated and Windows.GetClientRect(FList.Handle,R)then W:=R.Right-R.Left;
+      FColumnsClientWidth:=W;FColumnsPPI:=PixelsPerInch;
       W:=Max(1,W-1);Widths[1]:=Scale96ToForm(118);
       if Recording then begin Widths[2]:=Scale96ToForm(59);Widths[3]:=Scale96ToForm(78);Widths[4]:=Scale96ToForm(85);end
       else begin Widths[2]:=Scale96ToForm(78);Widths[3]:=Scale96ToForm(85);end;
@@ -117,9 +143,12 @@ begin
 end;
 procedure TRecordingListForm.ShowChrome(Value:Boolean);
 begin FBottom.Visible:=Value;end;
+procedure TRecordingListForm.RefreshViewport;
+begin Realign;EnsureColumns(nil);end;
 procedure TRecordingListForm.PaintTableHeader(Sender:TObject);
 var I,X,W:Integer;R:TRect;C:TCanvas;
 begin
+  EnsureColumns(nil);
   C:=FTableHeader.Canvas;C.Brush.Color:=$FCF9F8;C.FillRect(FTableHeader.ClientRect);C.Font.Name:='Microsoft YaHei UI';C.Font.Height:=-Scale96ToForm(12);C.Font.Color:=$978377;X:=0;
   for I:=0 to FList.ColumnCount-1 do begin W:=FList.Column[I].Width;R:=Types.Rect(X+Scale96ToForm(10),0,X+W-5,FTableHeader.Height);V16TextOut(C,FList.Column[I].Caption,R,DT_LEFT or DT_VCENTER or DT_SINGLELINE);Inc(X,W);end;
   C.Pen.Color:=$F5F0ED;C.Line(0,FTableHeader.Height-1,FTableHeader.Width,FTableHeader.Height-1);

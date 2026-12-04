@@ -17,8 +17,8 @@
     "licenseSha256": "31a0846e96dd64de65e386b48989a3c55994435cca89347d978e3e6bfa109631"
   },
   "offline": {
-    "version": "2.3.1-ux-dev",
     "filename": "live-runtime-windows-x64.zip",
-    "sha256": "472c11200619d63c046ac7ecd95813c81a08eba1accf8ce03fed6ab1db63aeec"
+    "sha256": "89dfcabe949c4302dc11e3c5952fa40d9517572d8f9922f696cae423b07ed29d",
+    "version": "2.3.2-layout-dev"
   }
 }

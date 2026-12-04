@@ -24,6 +24,16 @@ Type
       FMediaFolder,FMediaExcluded,FMediaSelection:string;
       FPageUpdateDepth:Integer;FPageRedrawWindow,FPendingRedrawWindow:HWND;
       FPreparingPages:Boolean;FPreparedPPI,FPrepareCount,FPreparedControls:Integer;
+      FPrewarmTimer:TTimer;FWarmPages,FWarmLayouts:array of Boolean;
+      FWarmPPI,FWarmWidth,FWarmHeight:Integer;FPrewarmError:string;
+      procedure EnsurePreparationState;
+      procedure UpdatePageVisibility;
+      procedure PrepareCurrentPage;
+      procedure PreparePage(Index:Integer;Budgeted:Boolean=True);
+      procedure SchedulePrewarm;
+      procedure PrewarmNext(Sender:TObject);
+      procedure FinishPreparation;
+      function PreparedPageCount:Integer;
       procedure EnsureMediaLoaded;
       procedure SelectNavigation(Index:Integer);
     private
@@ -90,6 +100,7 @@ Type
       Procedure MoveTitle(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
       Procedure Minimize(Sender:TObject);
     protected
+      function CanPrewarmIdlePages:Boolean;virtual;
       procedure BeginPageUpdate;
       procedure EndPageUpdate;
       procedure PreparePages;
@@ -122,25 +133,41 @@ Type
       property PreparedPPI:Integer read FPreparedPPI;
       property PrepareCount:Integer read FPrepareCount;
       property PreparedControls:Integer read FPreparedControls;
+      property WarmPageCount:Integer read PreparedPageCount;
+      property PrewarmError:string read FPrewarmError;
   End;
 
 Implementation
 
 Uses CaptureIcons;
 type
-  TPageWarmAccess=class(TPageControl)
-    public property DisplayRect;
+  TSettingsLastInputInfo=record cbSize,dwTime:DWORD;end;
+  TV16LazyTabSheet=class(TTabSheet)
+  protected
+    procedure CreateWnd;override;
+  public
+    function IsControlVisible:Boolean;override;
   end;
-  TGraphicWarmAccess=class(TGraphicControl)
-    procedure Prime(DC:HDC);
-  end;
-  TCustomWarmAccess=class(TCustomControl)
-    procedure Prime(DC:HDC);
-  end;
-procedure TGraphicWarmAccess.Prime(DC:HDC);
-begin Canvas.Handle:=DC;try Canvas.Font.Assign(Font);Paint;finally Canvas.Handle:=0;end;end;
-procedure TCustomWarmAccess.Prime(DC:HDC);
-begin Canvas.Handle:=DC;try Canvas.Font.Assign(Font);Paint;finally Canvas.Handle:=0;end;end;
+function ReadSettingsLastInputInfo(var Info:TSettingsLastInputInfo):BOOL;stdcall;external 'user32.dll' name 'GetLastInputInfo';
+function TV16LazyTabSheet.IsControlVisible:Boolean;
+begin
+  // TCustomPage treats every page as visible during global autosizing. These
+  // fixed-size workspace pages never size their notebook from hidden content.
+  Result:=Visible and((PageControl=nil)or(PageControl.ActivePage=Self));
+end;
+procedure TV16LazyTabSheet.CreateWnd;
+var Children:TList;I:Integer;C:TControl;
+begin
+  if IsControlVisible then begin inherited CreateWnd;Exit;end;
+  // Win32 notebook AddPage needs even an inactive sheet's HWND. Cache that
+  // shell without allowing its CreateWnd to recursively realize the pane.
+  Children:=TList.Create;DisableAutoSizing;DisableAlign;
+  try
+    for I:=0 to ControlCount-1 do begin C:=Controls[I];if(C is TWinControl)and C.Visible then begin Children.Add(C);C.Visible:=False;end;end;
+    try inherited CreateWnd;
+    finally for I:=0 to Children.Count-1 do TControl(Children[I]).Visible:=True;end;
+  finally EnableAlign;EnableAutoSizing;Children.Free;end;
+end;
 Function TClockSettingsForm.LabelAt(P:TWinControl;Const S:String;X,Y:Integer): TLabel;
 Begin
   Result := TLabel.Create(Self);
@@ -222,13 +249,13 @@ begin
   FError.Caption:=Error;FError.Hint:=Error;FError.ShowHint:=Error<>'';FSave.Enabled:=Valid;
 end;
 destructor TClockSettingsForm.Destroy;
-begin FEditorLoading:=True;FreeAndNil(FEditorKeys);inherited;end;
+begin FreeAndNil(FPrewarmTimer);FEditorLoading:=True;FreeAndNil(FEditorKeys);inherited;end;
 constructor TClockSettingsForm.CreateSettings(AOwner:TComponent;Const Config:TClockConfig);
 const Navs:array[0..9]of string=('录像列表','截屏列表','截屏设置','录屏设置','桌面直播','文件共享','鼠标样式','桌面时钟','快捷键','帮助与关于');
 var Side,Titlebar:TPanel;RecBody,LiveBody,KeysBody:TScrollBox;Logo:TPaintBox;Shot,Rec,Live,Share,Cur,Clock,Keys,About:TTabSheet;
       Basic,Options,ComponentCard:TV16Card;I:Integer;
   function Page(const S:string):TTabSheet;
-  begin Result:=TTabSheet.Create(Self);Result.PageControl:=FPages;Result.Caption:=S;Result.Color:=V16Background;end;
+  begin Result:=TV16LazyTabSheet.Create(Self);Result.PageControl:=FPages;Result.Caption:=S;Result.Color:=V16Background;end;
   procedure Small(P:TWinControl;const S:string;X,Y:Integer);
   begin with LabelAt(P,S,X,Y)do begin Font.Height:=-11;Font.Color:=V16Muted;end;end;
   procedure KeyChip(P:TWinControl;const S:string;X,Y,W:Integer);
@@ -335,6 +362,8 @@ begin
   with TPanel.Create(Self)do begin Parent:=Self;BevelOuter:=bvNone;Color:=$D6C9BF;SetBounds(0,0,1,540);Anchors:=[akLeft,akTop,akBottom];end;
   with TPanel.Create(Self)do begin Parent:=Self;BevelOuter:=bvNone;Color:=$D6C9BF;SetBounds(719,0,1,540);Anchors:=[akRight,akTop,akBottom];end;
   AutoAdjustLayout(lapAutoAdjustForDPI,96,Screen.PixelsPerInch,1,1);
+  FPrewarmTimer:=TTimer.Create(Self);FPrewarmTimer.Name:='SettingsPagePrewarm';FPrewarmTimer.Enabled:=False;FPrewarmTimer.Interval:=25;FPrewarmTimer.OnTimer:=@PrewarmNext;
+  UpdatePageVisibility;
   FInitializing:=False;
 end;
 procedure TClockSettingsForm.DiscardOnClose(Sender:TObject;var CanClose:Boolean);
@@ -367,7 +396,7 @@ end;
 procedure TClockSettingsForm.HotkeyWindowDeactivated(Sender:TObject);
 begin SetHotkeyEditing(False);end;
 procedure TClockSettingsForm.DoHide;
-begin SetHotkeyEditing(False);inherited DoHide;end;
+begin if FPrewarmTimer<>nil then FPrewarmTimer.Enabled:=False;SetHotkeyEditing(False);inherited DoHide;end;
 procedure TClockSettingsForm.BeginPageUpdate;
 begin
   Inc(FPageUpdateDepth);if FPageUpdateDepth<>1 then Exit;
@@ -398,64 +427,141 @@ end;
 procedure TClockSettingsForm.SetVisible(Value:Boolean);
 var W:HWND;
 begin
-  if Value then begin PreparePages;EnsureMediaLoaded;end;
+  if Value then begin UpdatePageVisibility;EnsureMediaLoaded;end
+  else if FPrewarmTimer<>nil then FPrewarmTimer.Enabled:=False;
   inherited SetVisible(Value);
   if Value then begin
     W:=FPendingRedrawWindow;FPendingRedrawWindow:=0;
     if(W<>0)and IsWindow(W)then begin SendMessageW(W,WM_SETREDRAW,1,0);RedrawWindow(W,nil,0,RDW_INVALIDATE or RDW_ERASE or RDW_FRAME or RDW_ALLCHILDREN);end;
+    if FMedia<>nil then FMedia.RefreshViewport;
+    PrepareCurrentPage;SchedulePrewarm;
   end;
 end;
 procedure TClockSettingsForm.DoShow;
 begin EnsureMediaLoaded;inherited DoShow;end;
-procedure TClockSettingsForm.PreparePages;
-var I,EntryDepth:Integer;R:TRect;Surface:TBitmap;
-  procedure CreateHandles(P:TWinControl);
-  var K:Integer;
+procedure TClockSettingsForm.UpdatePageVisibility;
+var I:Integer;
+begin
+  if FPages=nil then Exit;
+  // Keep the local flags aligned with navigation. The lazy sheet additionally
+  // prevents global autosizing from treating inactive content as visible.
+  for I:=0 to FPages.PageCount-1 do FPages.Pages[I].Visible:=I=FPages.ActivePageIndex;
+end;
+procedure TClockSettingsForm.EnsurePreparationState;
+begin
+  if FPages=nil then Exit;
+  if(FWarmPPI=PixelsPerInch)and(FWarmWidth=ClientWidth)and(FWarmHeight=ClientHeight)and(Length(FWarmPages)=FPages.PageCount)then Exit;
+  if FPrewarmTimer<>nil then FPrewarmTimer.Enabled:=False;
+  FWarmPPI:=PixelsPerInch;FWarmWidth:=ClientWidth;FWarmHeight:=ClientHeight;
+  SetLength(FWarmPages,FPages.PageCount);if Length(FWarmPages)>0 then FillChar(FWarmPages[0],Length(FWarmPages)*SizeOf(Boolean),0);
+  SetLength(FWarmLayouts,FPages.PageCount);if Length(FWarmLayouts)>0 then FillChar(FWarmLayouts[0],Length(FWarmLayouts)*SizeOf(Boolean),0);
+  FPreparedPPI:=0;FPreparedControls:=0;FPrewarmError:='';
+end;
+function TClockSettingsForm.PreparedPageCount:Integer;
+var I:Integer;
+begin Result:=0;for I:=0 to High(FWarmPages)do if FWarmPages[I]then Inc(Result);end;
+procedure TClockSettingsForm.FinishPreparation;
+begin
+  if(FPages=nil)or(PreparedPageCount<>FPages.PageCount)then Exit;
+  if FPreparedPPI<>PixelsPerInch then begin FPreparedPPI:=PixelsPerInch;Inc(FPrepareCount);end;
+  if FPrewarmTimer<>nil then FPrewarmTimer.Enabled:=False;
+end;
+procedure TClockSettingsForm.PrepareCurrentPage;
+var Index:Integer;Page:TTabSheet;
+begin
+  if FInitializing or FPreparingPages or(FPages=nil)then Exit;EnsurePreparationState;
+  Index:=FPages.ActivePageIndex;if(Index<0)or(Index>=Length(FWarmPages))or FWarmPages[Index]then Exit;
+  // Let the visible page use normal LCL layout and its normal first paint.
+  // Do not measure hidden native DisplayRect or write tab bounds here.
+  FPreparingPages:=True;
+  try
+    Page:=FPages.Pages[Index];Page.HandleNeeded;Page.Realign;
+    if FCursors.Parent=Page then FCursors.PrepareForDisplay;
+    if FClocks.Parent=Page then FClocks.PrepareForDisplay;
+    FWarmLayouts[Index]:=True;FWarmPages[Index]:=True;FinishPreparation;
+  finally FPreparingPages:=False;end;
+end;
+procedure TClockSettingsForm.PreparePage(Index:Integer;Budgeted:Boolean);
+var Page:TTabSheet;Started,Frequency:Int64;I:Integer;ChromeReady:Boolean;
+  function CreateHandleSlice(P:TWinControl):Boolean;
+  var K:Integer;NowCounter:Int64;Children:TList;C:TControl;
   begin
-    P.HandleNeeded;P.Realign;
-    for K:=0 to P.ControlCount-1 do if P.Controls[K]is TWinControl then CreateHandles(TWinControl(P.Controls[K]));
-  end;
-  procedure Prime(P:TWinControl);
-  var K:Integer;C:TControl;DC:HDC;Saved:Integer;
-  begin
-    for K:=0 to P.ControlCount-1 do begin
-      C:=P.Controls[K];
-      if C.Visible and(C.Width>0)and(C.Height>0)then begin
-        // This surface is only a first-paint warmup target, never a page shown
-        // to the user. Bound large scroll contents to the first viewport.
-        Surface.SetSize(Math.Min(C.Width,FPages.Width),Math.Min(C.Height,FPages.Height));
-        DC:=Surface.Canvas.Handle;Saved:=SaveDC(DC);
-        try
-          if C is TGraphicControl then TGraphicWarmAccess(C).Prime(DC)
-          else if C is TCustomControl then TCustomWarmAccess(C).Prime(DC)
-          else if C is TWinControl then begin
-            SendMessageW(TWinControl(C).Handle,WM_ERASEBKGND,WPARAM(DC),0);
-            SendMessageW(TWinControl(C).Handle,WM_PRINTCLIENT,WPARAM(DC),PRF_CLIENT or PRF_ERASEBKGND);
-          end;
-          Inc(FPreparedControls);
-        finally RestoreDC(DC,Saved);end;
+    Result:=False;
+    if not P.HandleAllocated then begin
+      QueryPerformanceCounter(NowCounter);if Budgeted and((NowCounter-Started)*1000>=Frequency*8)then Exit;
+      // CreateWnd normally calls HandleNeeded on every visible child before
+      // returning, defeating a budget around the recursive traversal. While
+      // this inactive page is hidden, suppress only those child flags around
+      // this one HWND creation, restoring them before yielding to the UI.
+      Children:=TList.Create;P.DisableAutoSizing;P.DisableAlign;
+      try
+        for K:=0 to P.ControlCount-1 do begin
+          C:=P.Controls[K];if(C is TWinControl)and C.Visible then begin Children.Add(C);C.Visible:=False;end;
+        end;
+        try P.HandleNeeded;Inc(FPreparedControls);
+        finally for K:=0 to Children.Count-1 do TControl(Children[K]).Visible:=True;end;
+      finally
+        P.EnableAlign;P.EnableAutoSizing;Children.Free;
       end;
-      // Inactive tab sheets stay hidden; their existing child controls still
-      // need handles and a first paint without logically selecting the page.
-      if C is TWinControl then Prime(TWinControl(C));
     end;
+    for K:=0 to P.ControlCount-1 do if(P.Controls[K]is TWinControl)and not CreateHandleSlice(TWinControl(P.Controls[K]))then Exit;
+    Result:=True;
   end;
 begin
-  if FInitializing or FPreparingPages or(FPages=nil)or(FPreparedPPI=PixelsPerInch)then Exit;
-  FPreparingPages:=True;Surface:=nil;EntryDepth:=FPageUpdateDepth;
+  if FInitializing or FPreparingPages or(FPages=nil)then Exit;EnsurePreparationState;
+  if(Index<0)or(Index>=Length(FWarmPages))or FWarmPages[Index]then Exit;
+  FPreparingPages:=True;
   try
-    Surface:=TBitmap.Create;BeginPageUpdate;
-    // Build an empty reusable media shell. Directory scans remain exclusively
-    // in EnsureMediaLoaded when the user actually requests a file page.
-    MediaList;
-    FPages.HandleNeeded;R:=TPageWarmAccess(FPages).DisplayRect;
-    for I:=0 to FPages.PageCount-1 do FPages.Pages[I].BoundsRect:=R;
-    CreateHandles(Self);FCursors.PrepareForDisplay;FClocks.PrepareForDisplay;
-    FPreparedControls:=0;Prime(Self);FPreparedPPI:=PixelsPerInch;Inc(FPrepareCount);
-  finally
-    try if FPageUpdateDepth>EntryDepth then EndPageUpdate;
-    finally Surface.Free;FPreparingPages:=False;end;
-  end;
+    QueryPerformanceCounter(Started);QueryPerformanceFrequency(Frequency);Page:=FPages.Pages[Index];
+    // Only reusable native layout and HWNDs are cached. Normal WM_PAINT draws
+    // current content when a page is visible; no throwaway page image exists.
+    if not FWarmLayouts[Index]then begin
+      if Page=FMediaPage then MediaList;
+      Page.Realign;
+      if FCursors.Parent=Page then FCursors.PrepareForDisplay;
+      if FClocks.Parent=Page then FClocks.PrepareForDisplay;
+      FWarmLayouts[Index]:=True;
+    end;
+    // Header file actions and footer buttons also have hidden native shells.
+    // Cache them within the same budget rather than on a later first visit.
+    ChromeReady:=True;
+    for I:=0 to ControlCount-1 do if(Controls[I]is TWinControl)and(Controls[I]<>FPages)then
+      if not CreateHandleSlice(TWinControl(Controls[I]))then begin ChromeReady:=False;Break;end;
+    if ChromeReady then FWarmPages[Index]:=CreateHandleSlice(Page);FinishPreparation;
+  finally FPreparingPages:=False;end;
+end;
+procedure TClockSettingsForm.SchedulePrewarm;
+begin
+  if FInitializing or(FPrewarmTimer=nil)or not Visible then Exit;EnsurePreparationState;
+  FPrewarmError:='';FPrewarmTimer.Enabled:=PreparedPageCount<FPages.PageCount;
+end;
+function TClockSettingsForm.CanPrewarmIdlePages:Boolean;
+var Info:TSettingsLastInputInfo;Elapsed:QWord;
+begin
+  Info.cbSize:=SizeOf(Info);Info.dwTime:=0;
+  Result:=False;if not ReadSettingsLastInputInfo(Info)then Exit;
+  Elapsed:=(QWord(Windows.GetTickCount)+QWord($100000000)-Info.dwTime)and QWord($FFFFFFFF);
+  Result:=(Elapsed>=2000)and((GetQueueStatus(QS_INPUT)shr 16)and QS_INPUT=0);
+end;
+procedure TClockSettingsForm.PrewarmNext(Sender:TObject);
+var I:Integer;
+begin
+  FPrewarmTimer.Enabled:=False;if not Visible or FPreparingPages or(csDestroying in ComponentState)then Exit;
+  if not CanPrewarmIdlePages then begin FPrewarmTimer.Interval:=250;FPrewarmTimer.Enabled:=True;Exit;end;
+  FPrewarmTimer.Interval:=25;
+  EnsurePreparationState;
+  try
+    for I:=0 to High(FWarmPages)do if not FWarmPages[I]then begin PreparePage(I);Break;end;
+  except on E:Exception do begin FPrewarmError:=E.Message;Exit;end;end;
+  if Visible and(PreparedPageCount<FPages.PageCount)then FPrewarmTimer.Enabled:=True;
+end;
+procedure TClockSettingsForm.PreparePages;
+var I:Integer;
+begin
+  // Explicit synchronous HWND preparation for diagnostics; Show never calls it.
+  if FInitializing or FPreparingPages or(FPages=nil)then Exit;EnsurePreparationState;
+  if FPreparedPPI=PixelsPerInch then Exit;if FPrewarmTimer<>nil then FPrewarmTimer.Enabled:=False;
+  for I:=0 to FPages.PageCount-1 do PreparePage(I,False);FinishPreparation;
 end;
 procedure TClockSettingsForm.SetMediaContext(const Folder,Excluded:string);
 begin
@@ -497,8 +603,8 @@ begin
     end;
     FNavigation.Invalidate;
   end;
-  if(PreviousPPI<>PixelsPerInch)or(PreviousWidth<>ClientWidth)or(PreviousHeight<>ClientHeight)then FPreparedPPI:=0;
-  if not FInitializing and not FPreparingPages and Visible then PreparePages;
+  if(PreviousPPI<>PixelsPerInch)or(PreviousWidth<>ClientWidth)or(PreviousHeight<>ClientHeight)then EnsurePreparationState;
+  if not FInitializing and not FPreparingPages and Visible then begin PrepareCurrentPage;SchedulePrewarm;end;
 end;
 procedure TClockSettingsForm.PaintLogo(Sender:TObject);
 var C:TCanvas;
@@ -519,6 +625,7 @@ Begin
       FMediaDirty:=True;
     End
   Else FPages.ActivePageIndex := FNavigation.ItemIndex-1;
+  UpdatePageVisibility;
   FTitle.Caption := FNavigation.Items[FNavigation.ItemIndex];
   FHeadActions.Visible:=IsFileView;FHeadCount.Visible:=IsFileView;
   if FLiveAction<>nil then FLiveAction.Visible:=FNavigation.ItemIndex=4;
@@ -534,6 +641,7 @@ Begin
       EnsureMediaLoaded;
       UpdateEditorKeyError;
   finally EndPageUpdate;end;
+  if Visible and not FInitializing then begin PrepareCurrentPage;SchedulePrewarm;end;
 End;
 procedure TClockSettingsForm.DrawNavigation(Control:TWinControl;Index:Integer;R:TRect;State:TOwnerDrawState);
 var C:TCanvas;Ink,Back:TColor;Y,S:Integer;Group:string;

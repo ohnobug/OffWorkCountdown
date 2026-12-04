@@ -21,7 +21,7 @@ Use Adjust desktop position above the clock library to open a fullscreen wallpap
 
 The workspace has one reusable window. Screenshot lists omit duration; recording lists retain it. During recording or pause, drag the frame's header to move the capture region without changing video size, output file or elapsed time.
 
-Before the first show, settings pages prepare their native controls, layout and first paint; later switches reuse them. Cursor preview images are cached. Clocks and service state remain live, and file data refreshes on demand.
+Settings show the current page first, then prepare other pages in idle batches. Later switches reuse page instances, native controls and cached images. Clocks and service state remain live, and file data refreshes on demand.
 
 ![Native Windows workspace](docs/screenshots/v16-recordings.png)
 ![Recording frame](docs/screenshots/recording-frame-v5.png)

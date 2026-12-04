@@ -1,5 +1,17 @@
 # V16 本地版本检查点与回退
 
+## dev 首开列宽与响应修复（2026-12-04）
+
+基线提交为 `6bcfe1706a4c463566627fb1f2295fe9f8f62221`，改动前已推送标签 `checkpoint-2026-12-04-before-startup-layout-fix`。完成点用 `checkpoint-2026-12-04-dev-startup-layout-fix` 标记，不创建 Release，也不变更线上发布版本。
+
+仅撤销本轮首开修复：
+
+```powershell
+git revert --no-edit checkpoint-2026-12-04-dev-startup-layout-fix
+```
+
+回退代码和程序文件时保留 `config.json`、便携 `data`、截图、录像及共享文件。相关首开失败证据、性能样本和验证结果在本地 `lib/first-open-layout/` 与 `lib/first-library-width/`。
+
 ## dev 截图、设置与时钟交互修复（2026-12-04）
 
 本轮基线为 `70b60422ec808d973b140a3f7788869abfb9373d`，开工前已推送标签 `checkpoint-2026-12-04-before-capture-edit-mask`。时钟配置弹框扩展前再保存 `79e408b`，推送标签 `checkpoint-2026-12-04-before-clock-context-editor`。整合回归通过后、预绘制页面前，另推送 `checkpoint-2026-12-04-before-page-prewarm`。最终完成点由 `checkpoint-2026-12-04-dev-ux-fixes` 标记；只更新 `dev` 和本地测试包，不创建 GitHub Release，线上发布版本保持不变。

@@ -2,13 +2,17 @@ program WorkspaceRefreshTests;
 {$mode objfpc}{$H+}{$codepage utf8}
 {$R ../app.res}
 uses Interfaces,Forms,Classes,SysUtils,Windows,Types,Controls,StdCtrls,ComCtrls,AppConfig,ToolsConfig,
- DesktopTools,DesktopServices,SettingsDialog,RecordingListForm,RecordingLibrary,TestWindowIsolation,WorkspaceWindowIsolation;
+ DesktopTools,DesktopServices,SettingsDialog,RecordingListForm,RecordingLibrary,TestWindowIsolation,WorkspaceWindowIsolation,ConfigStore,fpjson;
 type
  TSettingsAccess=class(TClockSettingsForm)
   procedure BeginBatch;procedure EndBatch;
  end;
  TFactoryTools=class(TDesktopTools)
  public Created,Reentries:Integer;
+ protected function CreateWorkspace:TClockSettingsForm;override;
+ end;
+ TFirstLibraryTools=class(TDesktopTools)
+ public TargetPPI:Integer;
  protected function CreateWorkspace:TClockSettingsForm;override;
  end;
  TDriver=class
@@ -26,6 +30,13 @@ begin
  Inc(Created);if SettingsWorkspace=nil then Inc(Reentries);ShowSettings(nil);ShowLibrary(nil);ShowClocks(nil);
  Result:=inherited CreateWorkspace;
 end;
+function TFirstLibraryTools.CreateWorkspace:TClockSettingsForm;
+begin
+ Result:=inherited CreateWorkspace;Result.Scaled:=False;Result.ShowInTaskbar:=stNever;
+ // Model the monitor's initial DPI before the first real opening action.
+ // No page is selected, loaded, shown or laid out by this fixture factory.
+ Result.AutoAdjustLayout(lapAutoAdjustForDPI,Result.PixelsPerInch,TargetPPI,1,1);
+end;
 procedure TDriver.FailPage(Sender:TObject);begin raise Exception.Create('expected page failure');end;
 function MediaForms(Form:TClockSettingsForm):Integer;
 var K:Integer;
@@ -40,7 +51,7 @@ begin
   if C is TClockSettingsForm then if M^.message=WM_SETREDRAW then begin
    if M^.wParam=0 then Inc(RedrawOff)else begin Inc(RedrawOn);if not TClockSettingsForm(C).Visible then Inc(HiddenEnable);end;
   end;
-  if C is TListView then begin
+  if(C is TListView)and not(csDestroying in C.ComponentState)then begin
    if M^.message=WM_SETREDRAW then ListLocked:=M^.wParam=0;
    if(M^.message=LVM_DELETEALLITEMS)and not ListLocked then Inc(ClearWithoutLock);
   end;
@@ -58,11 +69,53 @@ var N,K,Total:Integer;Info:TScrollInfo;
 begin
  Pump;N:=4+Ord(Recording);Check(List.Columns.Count=N,'real list has '+IntToStr(N)+' columns at '+IntToStr(PPI));
  for K:=0 to List.Columns.Count-1 do if not Recording then Check(List.Columns[K].Caption<>'时长','screenshots do not expose a duration column');
- Total:=0;for K:=0 to List.Columns.Count-1 do Inc(Total,List.Columns[K].Width);Windows.GetClientRect(List.Handle,R);
- Check((Total>0)and(Total<=R.Right-R.Left),'column widths fit actual native client at '+IntToStr(PPI));
+ Total:=0;for K:=0 to List.Columns.Count-1 do Inc(Total,SendMessageW(List.Handle,LVM_GETCOLUMNWIDTH,K,0));Windows.GetClientRect(List.Handle,R);
+ Check(Abs(Total-(R.Right-R.Left-1))<=1,Format('columns fill actual native client at %d (sum=%d, client=%d)',[PPI,Total,R.Right-R.Left]));
  Check((GetWindowLongPtrW(List.Handle,GWL_STYLE)and WS_HSCROLL)=0,'actual media list has no horizontal scroll bar at '+IntToStr(PPI));
  FillChar(Info,SizeOf(Info),0);Info.cbSize:=SizeOf(Info);Info.fMask:=SIF_RANGE or SIF_PAGE;
  if GetScrollInfo(List.Handle,SB_HORZ,Info)then Check(Info.nMax<=Integer(Info.nPage),'native horizontal scroll range cannot overflow');
+end;
+procedure FirstLibraryRegression;
+var TestTools:TFirstLibraryTools;Workspace:TClockSettingsForm;Media:TListView;CaseConfig:TDesktopToolsConfig;
+ D,K,Q,Failures:Integer;Bounds:TRect;
+ procedure ClearOwnMediaIndex;
+ var Empty:TJSONArray;
+ begin Empty:=TJSONArray.Create;try SaveConfigValue('mediaLibrary',Empty);finally Empty.Free;end;end;
+ procedure Inspect(const Phase:string;Recording:Boolean;ExpectedItems:Integer);
+ var C,Total,Logical,Count,Width:Integer;Widths:string;HasVertical,Pass:Boolean;
+ begin
+  Windows.GetClientRect(Media.Handle,Bounds);Width:=Bounds.Right-Bounds.Left;Total:=0;Logical:=0;Widths:='';
+  for C:=0 to Media.Columns.Count-1 do begin
+   Count:=SendMessageW(Media.Handle,LVM_GETCOLUMNWIDTH,C,0);Inc(Total,Count);Inc(Logical,Media.Columns[C].Width);if C>0 then Widths:=Widths+',';Widths:=Widths+IntToStr(Count);
+  end;
+  HasVertical:=(GetWindowLongPtrW(Media.Handle,GWL_STYLE)and WS_VSCROLL)<>0;
+  Pass:=(Media.Columns.Count=4+Ord(Recording))and(Media.Items.Count=ExpectedItems)and(Abs(Total-(Width-1))<=1)and(Abs(Logical-Total)<=1)
+    and((GetWindowLongPtrW(Media.Handle,GWL_STYLE)and WS_HSCROLL)=0)and(Recording or HasVertical);
+  WriteLn(Format('FIRST-LIBRARY dpi=%d phase=%s kind=%s items=%d nativeClient=%d sum=%d logicalSum=%d widths=[%s] vscroll=%s pass=%s',
+   [D,Phase,BoolToStr(Recording,True),Media.Items.Count,Width,Total,Logical,Widths,BoolToStr(HasVertical,True),BoolToStr(Pass,True)]));Flush(Output);
+  if not Pass then Inc(Failures);
+ end;
+begin
+ Failures:=0;
+ for Q:=0 to 2 do begin
+  D:=96+Q*48;CaseConfig:=Config;CaseConfig.RecordDir:=Base+'\first-library-'+IntToStr(D)+'\movies';CaseConfig.ScreenshotDir:=Base+'\first-library-'+IntToStr(D)+'\shots';
+  ForceDirectories(CaseConfig.RecordDir);ForceDirectories(CaseConfig.ScreenshotDir);
+  for K:=1 to 5 do TinyFile(CaseConfig.RecordDir+'\video'+IntToStr(K)+'.mp4');for K:=1 to 29 do TinyFile(CaseConfig.ScreenshotDir+'\image'+IntToStr(K)+'.png');
+  SaveToolsConfig(CaseConfig);ClearOwnMediaIndex;TestTools:=TFirstLibraryTools.Create(Owner,nil);TestTools.TargetPPI:=D;
+  try
+   // This must be the first workspace operation, exactly like a tray double
+   // click after launch. Do not prime via SettingsWorkspace or ShowSettings.
+   TestTools.ShowLibrary(nil);Workspace:=nil;
+   for K:=0 to Screen.FormCount-1 do if Screen.Forms[K]is TClockSettingsForm then Workspace:=TClockSettingsForm(Screen.Forms[K]);
+   Check((Workspace<>nil)and Workspace.IsFileView,'first user action directly opens the recording library at '+IntToStr(D));
+   Media:=nil;for K:=0 to Workspace.MediaList.ComponentCount-1 do if Workspace.MediaList.Components[K]is TListView then Media:=TListView(Workspace.MediaList.Components[K]);
+   Check(Media<>nil,'first recording view owns a real native list');Inspect('first-return',True,5);Pump;Inspect('queued-settled',True,5);
+   Workspace.SelectToolPage(1);Inspect('screenshot-return',False,29);Pump;Inspect('screenshot-settled',False,29);
+   Windows.GetWindowRect(Workspace.Handle,Bounds);Check((Bounds.Left>=20000)and(Bounds.Top>=20000)and TestApplicationWindowIsolated and TestDesktopWidgetsMatch,'first-library fixture stays offscreen with isolated proxy and services');
+  finally TestTools.Free;Pump;end;
+ end;
+ SaveToolsConfig(Config);ClearOwnMediaIndex;RedrawOff:=0;RedrawOn:=0;HiddenEnable:=0;ClearWithoutLock:=0;ListLocked:=False;
+ Check(Failures=0,'first direct library and screenshot columns fill native width before and after queued work at all three DPIs');
 end;
 begin
  Application.Initialize;HideTestApplicationWindow;Previous:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');Base:=ExpandFileName('lib\tests\workspace-refresh-'+IntToStr(GetCurrentProcessId)+'-'+IntToStr(GetTickCount64));ForceDirectories(Base);SetEnvironmentVariableW('LOCALAPPDATA',PWideChar(UTF8Decode(Base)));
@@ -71,10 +124,11 @@ begin
   try
    Config:=LoadToolsConfig;Config.ScreenshotKey:='';Config.RecordKey:='';Config.RecordStopKey:='';Config.RecordPauseKey:='';Config.LiveKey:='';Config.LiveStopKey:='';Config.RecordDir:=Base+'\movies';Config.ScreenshotDir:=Base+'\shots';ForceDirectories(Config.RecordDir);ForceDirectories(Config.ScreenshotDir);SaveToolsConfig(Config);
    for I:=1 to 29 do TinyFile(Config.ScreenshotDir+'\shot'+IntToStr(I)+'.png');Shot:=Config.ScreenshotDir+'\shot7.png';Movie:=Config.RecordDir+'\movie.mp4';ActiveMovie:=Config.RecordDir+'\active.mp4';TinyFile(Movie);TinyFile(ActiveMovie);
+   FirstLibraryRegression;
    Tools:=TFactoryTools.Create(Owner,nil);F:=Tools.SettingsWorkspace;Check((F<>nil)and(Tools.Created=1)and(Tools.Reentries=1),'factory reentry returns safely without constructing another workspace');
    Check((WorkspaceCount(False)=1)and(MediaForms(F)=0),'hidden default constructor creates one workspace and does not scan or create media');
    Check(not IsWindowVisible(F.Handle),'constructing a default file-page window never shows its native HWND');F.Scaled:=False;F.ShowInTaskbar:=stNever;
-   Tools.ShowSettings(nil);Pump;Check((MediaForms(F)=1)and(F.MediaList.ReloadCount=0)and(F.MediaList.ScanCount=0)and not F.IsFileView,'opening screenshot settings may prewarm the empty media shell without scanning files');
+   Tools.ShowSettings(nil);Pump;Check((MediaForms(F)<=1)and not F.IsFileView,'opening screenshot settings retains at most one lazy media shell');if MediaForms(F)>0 then Check((F.MediaList.ReloadCount=0)and(F.MediaList.ScanCount=0),'idle media preparation never scans files');
    Check(WorkspaceCount(True)=1,'one actual workspace is visible after settings open');Check(TestApplicationWindowIsolated,'application proxy cannot create a taskbar thumbnail');
    Windows.GetWindowRect(F.Handle,R);Check((R.Left>=20000)and(R.Top>=20000),'visible native workspace remains entirely offscreen');
    Tools.ShowLibrary(nil);GetList;Check(F.MediaList.ReloadCount=1,'ShowLibrary performs exactly one reload across navigation, host callback and Show');
