@@ -40,6 +40,10 @@ Type
   End;
   TCursorPage = Class(TNativePage)
     Private FGrid: TScrollBox;
+      FSidebar:TV16ScrollBox;
+      FPreviewCard,FStatesCard,FSettingsCard:TV16Card;
+      FBackground:TButton;
+      FSidebarQueued,FLayoutUpdating:Boolean;
       FRoleGrid: TPanel;
       FRoleImages: array[0..16] Of TImage;
       FPreview: TPaintBox;
@@ -51,6 +55,8 @@ Type
       FFilterTabs:TV16Segments;
       FRoleCards:array[0..16] of TV16Card;
       FCursorSnapshot:TJSONObject;
+      procedure QueueSidebarLayout(Sender:TObject);
+      procedure LayoutSidebar(Data:PtrInt);
       procedure Snapshot;
       procedure Background(Sender:TObject);
       Procedure ThemeClick(Sender:TObject);
@@ -291,26 +297,59 @@ begin
   FTheme:=Combo('全部|萌宠|甜美自然|像素与个性',0,0,170);FTheme.Visible:=False;
   FFilterTabs:=TV16Segments.Create(Self);FFilterTabs.Parent:=Self;FFilterTabs.SetBounds(0,0,359,31);FFilterTabs.Items.Assign(FTheme.Items);FFilterTabs.Filled:=True;FFilterTabs.OnChange:=@Filter;
   FGrid:=TV16ScrollBox.Create(Self);FGrid.Parent:=Self;FGrid.SetBounds(0,39,359,363);FGrid.BorderStyle:=bsNone;FGrid.Color:=V16Background;FGrid.HorzScrollBar.Visible:=False;
-  Scroll:=TV16ScrollBox.Create(Self);Scroll.Parent:=Self;Scroll.SetBounds(367,39,190,363);Scroll.BorderStyle:=bsNone;Scroll.Color:=V16Background;Scroll.HorzScrollBar.Visible:=False;
-  Card:=V16Card(Self,Scroll,Types.Rect(0,0,173,141),'');with L('实时体验',9,9,Card)do Font.Style:=[fsBold];
-  with B('换背景',126,9,40,@Background,Card)do begin Height:=20;Font.Height:=-10;end;
+  FSidebar:=TV16ScrollBox.Create(Self);Scroll:=FSidebar;Scroll.Parent:=Self;Scroll.SetBounds(367,39,205,363);Scroll.BorderStyle:=bsNone;Scroll.Color:=V16Background;Scroll.HorzScrollBar.Visible:=False;
+  Card:=V16Card(Self,Scroll,Types.Rect(0,0,173,141),'');FPreviewCard:=Card;with L('实时体验',9,9,Card)do Font.Style:=[fsBold];
+  FBackground:=B('换背景',126,9,40,@Background,Card);with FBackground do begin Height:=20;Font.Height:=-10;end;
   FPreview:=TPaintBox.Create(Self);FPreview.Parent:=Card;FPreview.SetBounds(9,32,155,100);FPreview.OnPaint:=@PaintPreview;
   FDark:=CB('',0,0,Card);FDark.Visible:=False;
   FRole:=Combo('正常选择|帮助选择|后台运行|忙碌等待|精确选择|文本选择|手写|不可用|垂直调整|水平调整|对角调整Ⅰ|对角调整Ⅱ|移动|候选选择|链接选择|位置选择|人员选择',0,0,120,Scroll);FRole.Visible:=False;
-  Card:=V16Card(Self,Scroll,Types.Rect(0,149,173,517),'');with L('光标状态 · 17种',9,9,Card)do Font.Style:=[fsBold];
+  Card:=V16Card(Self,Scroll,Types.Rect(0,149,173,517),'');FStatesCard:=Card;with L('光标状态 · 17种',9,9,Card)do Font.Style:=[fsBold];
   FRoleGrid:=TPanel.Create(Self);FRoleGrid.Parent:=Card;FRoleGrid.SetBounds(9,32,155,327);FRoleGrid.BevelOuter:=bvNone;FRoleGrid.Color:=clWhite;
   for I:=0 to 16 do begin
     FRoleCards[I]:=TV16Card.Create(Self);FRoleCards[I].Parent:=FRoleGrid;FRoleCards[I].SetBounds((I mod 3)*53,(I div 3)*55,50,52);FRoleCards[I].Tag:=I;FRoleCards[I].OnClick:=@RoleClick;
     FRoleImages[I]:=TImage.Create(Self);with FRoleImages[I]do begin Parent:=FRoleCards[I];SetBounds(9,3,32,32);Stretch:=True;Proportional:=True;Tag:=I;OnClick:=@RoleClick;Picture.LoadFromFile(Services.Cursors.ImagePath(Services.Cursors.Selected,I));end;
     RoleName:=L(FRole.Items[I],0,36,FRoleCards[I]);RoleName.Font.Height:=-9;RoleName.AutoSize:=False;RoleName.Width:=50;RoleName.Alignment:=taCenter;RoleName.Tag:=I;RoleName.OnClick:=@RoleClick;
   end;
-  Card:=V16Card(Self,Scroll,Types.Rect(0,525,173,770),'');with L('鼠标设置',9,9,Card)do Font.Style:=[fsBold];
+  Card:=V16Card(Self,Scroll,Types.Rect(0,525,173,770),'');FSettingsCard:=Card;with L('鼠标设置',9,9,Card)do Font.Style:=[fsBold];
   L('启用自定义',9,39,Card);FEnabled:=CB('',149,36,Card);FEnabled.Width:=16;FEnabled.Checked:=Services.Cursors.Enabled;
   L('大小 %',9,72,Card);FScale:=N(Services.Cursors.Scale,75,150,91,66,73,Card);FScale.OnChange:=@Selection;
   FAnimated:=CB('等待动画',9,108,Card);FAnimated.Checked:=Services.Cursors.Animated;FAnimated.OnChange:=@Selection;
   B('恢复默认',9,145,72,@Restore,Card);
   L('热点 X / Y',9,185,Card);FX:=N(2,0,39,9,208,69,Card);FY:=N(2,0,39,88,208,76,Card);FX.OnChange:=@Selection;FY.OnChange:=@Selection;
-  Snapshot;Filter(nil);
+  Snapshot;Filter(nil);OnResize:=@QueueSidebarLayout;FSidebar.OnResize:=@QueueSidebarLayout;QueueSidebarLayout(nil);
+end;
+procedure TCursorPage.QueueSidebarLayout(Sender:TObject);
+begin
+ if FSidebarQueued or FLayoutUpdating or(FSettingsCard=nil)or(csDestroying in ComponentState)then Exit;
+ FSidebarQueued:=True;Application.QueueAsyncCall(@LayoutSidebar,0);
+end;
+procedure TCursorPage.LayoutSidebar(Data:PtrInt);
+var Form:TCustomForm;PPI,W,I,J,Col,CellLeft,CellRight:Integer;C:TControl;
+ function D(Value:Integer):Integer;begin Result:=MulDiv(Value,PPI,96);end;
+ procedure Number(Edit:TSpinEdit;X,Y,Width:Integer);
+ begin Edit.Parent.SetBounds(X,Y,Width,D(31));Edit.SetBounds(D(8),D(5),Max(1,Width-D(16)),D(21));end;
+begin
+ FSidebarQueued:=False;if FLayoutUpdating or(csDestroying in ComponentState)then Exit;
+ Form:=GetParentForm(Self);PPI:=96;if Form<>nil then PPI:=Form.PixelsPerInch;
+ FLayoutUpdating:=True;
+ try
+  // Use the actual viewport after the native scrollbar has claimed its space;
+  // a second hard-coded scrollbar allowance created the empty right gutter.
+  FSidebar.SetBounds(D(367),D(39),Max(D(205),ClientWidth-D(367)),D(363));
+  W:=Max(D(160),FSidebar.ClientWidth-D(8));
+  FPreviewCard.Width:=W;FStatesCard.Width:=W;FSettingsCard.Width:=W;
+  FBackground.SetBounds(W-D(49),D(9),D(40),D(20));FPreview.SetBounds(D(9),D(32),W-D(18),D(100));
+  FRoleGrid.SetBounds(D(9),D(32),W-D(18),D(327));
+  for I:=0 to 16 do begin
+   Col:=I mod 3;CellLeft:=Col*(FRoleGrid.Width+D(4))div 3;CellRight:=(Col+1)*(FRoleGrid.Width+D(4))div 3-D(4);
+   FRoleCards[I].SetBounds(CellLeft,D((I div 3)*55),CellRight-CellLeft,D(52));
+   FRoleImages[I].SetBounds((CellRight-CellLeft-D(32))div 2,D(3),D(32),D(32));
+   for J:=0 to FRoleCards[I].ControlCount-1 do begin C:=FRoleCards[I].Controls[J];if C is TLabel then C.SetBounds(0,D(36),CellRight-CellLeft,D(13));end;
+  end;
+  FEnabled.SetBounds(W-D(25),D(36),D(16),D(24));
+  Number(FScale,W-D(82),D(66),D(73));
+  CellLeft:=(W-D(28))div 2;Number(FX,D(9),D(208),CellLeft);Number(FY,D(19)+CellLeft,D(208),W-D(28)-CellLeft);
+ finally FLayoutUpdating:=False;end;
 end;
 procedure TCursorPage.Snapshot;
 var I,X,Y:Integer;
@@ -392,6 +431,7 @@ Begin
 End;
 destructor TCursorPage.Destroy;
 Begin
+  Application.RemoveAsyncCalls(Self);
   FPreview.Cursor := crDefault;
   Screen.Cursors[1001] := 0;
   If FPreviewHandle<>0 Then DestroyCursor(FPreviewHandle);
@@ -463,6 +503,7 @@ begin
   FFilter:=Combo('已启用|全部|圆盘时钟|普通时钟|下班倒计时|计时工具|多国时钟',0,0,558);FFilter.Visible:=False;FFilter.ItemIndex:=2;
   FFilterTabs:=TV16Segments.Create(Self);FFilterTabs.Parent:=Self;FFilterTabs.SetBounds(0,0,572,27);FFilterTabs.Font.Height:=-11;FFilterTabs.Items.Assign(FFilter.Items);FFilterTabs.ItemIndex:=2;FFilterTabs.OnChange:=@Filter;
   FEnabledCount:=L('',0,39);FEnabledCount.Font.Height:=-11;
+  FAdjust:=B('调整桌面位置',236,34,112,@Adjust);FAdjust.Height:=25;FAdjust.Font.Height:=-11;
   FGrid:=TV16ScrollBox.Create(Self);FGrid.Parent:=Self;FGrid.SetBounds(0,64,365,338);FGrid.BorderStyle:=bsNone;FGrid.Color:=V16Background;FGrid.HorzScrollBar.Visible:=False;
   FConfig:=TV16ScrollBox.Create(Self);FConfig.Parent:=Self;FConfig.SetBounds(370,34,202,368);FConfig.BorderStyle:=bsNone;FConfig.Color:=V16Background;FConfig.HorzScrollBar.Visible:=False;
   FInstances:=Combo('',0,0,160,FConfig);FInstances.Visible:=False;FInstances.OnChange:=@InstanceChanged;
@@ -481,7 +522,6 @@ begin
   Row(FAppearance,'缩放',324);FScale:=N(100,60,200,0,0,50,FAppearance);FScale.Parent.Visible:=False;FScaleSlider:=TV16Slider.Create(Self);FScaleSlider.Parent:=FAppearance;FScaleSlider.SetBounds(89,330,88,18);FScaleSlider.Min:=60;FScaleSlider.Max:=200;FScaleSlider.OnChange:=@SliderChanged;
   Row(FAppearance,'字体',359);FFont:=Combo('Segoe UI|Microsoft YaHei UI|Consolas|Arial',91,365,86,FAppearance);FFont.OnChange:=@Changed;
   FAddButton:=B('添加同款时钟',0,0,98,@Duplicate,FConfig);FRemoveButton:=B('删除实例',105,0,80,@Remove,FConfig);
-  FAdjust:=B('调整桌面位置',8,0,169,@Adjust,FConfig);
   S:='';for I:=0 to High(ZoneNames)do begin if I>0 then S:=S+'|';S:=S+ZoneNames[I];end;
   FZoneCard:=C('时区',80);Row(FZoneCard,'城市',32);FZone:=Combo(S,91,38,86,FZoneCard);FZone.OnChange:=@Changed;
   FDialCard:=C('表盘设置',172);Row(FDialCard,'显示刻度',32);FTicks:=CB('',162,36,FDialCard);FTicks.Width:=16;FTicks.OnChange:=@Changed;
@@ -494,8 +534,10 @@ begin
   FWorld:=C('城市设置',204);FCityCount:=N(2,2,4,0,0,50,FWorld);FCityCount.Parent.Visible:=False;
   for I:=0 to 3 do begin L('城市 '+IntToStr(I+1),8,39+I*41,FWorld);FCities[I]:=Combo(S,91,34+I*41,86,FWorld);FCities[I].OnChange:=@Changed;end;
   FWork:=C('工作与收入',594);L('开始时间',8,39,FWork);FStart:=E('09:00',91,32,86,FWork);L('结束时间',8,80,FWork);FEnd:=E('18:00',91,73,86,FWork);
+  FStart.Name:='ClockWorkStart';FEnd.Name:='ClockWorkEnd';
   L('午休开始',8,121,FWork);FLunchAt:=E('12:00',91,114,86,FWork);L('休息分钟',8,162,FWork);FLunch:=N(60,0,1439,91,155,86,FWork);
   L('每日工资',8,203,FWork);FPay:=E('0.00',91,196,86,FWork);
+  FLunchAt.Name:='ClockWorkLunchAt';FLunch.Name:='ClockWorkLunch';FPay.Name:='ClockWorkPay';
   FDays:=TCheckGroup.Create(Self);FDays.Parent:=FWork;FDays.SetBounds(8,235,169,100);FDays.Caption:='工作日';FDays.Columns:=3;FDays.Items.Delimiter:='|';FDays.Items.StrictDelimiter:=True;FDays.Items.DelimitedText:='周一|周二|周三|周四|周五|周六|周日';
   L('开始标签',8,350,FWork);FStartLabel:=E('',91,343,86,FWork);L('结束标签',8,391,FWork);FEndLabel:=E('',91,384,86,FWork);
   L('收入标签',8,432,FWork);FIncome:=E('',91,425,86,FWork);L('金额前缀',8,473,FWork);FCurrency:=E('',91,466,86,FWork);L('标题',8,514,FWork);FTitle:=E('',91,507,86,FWork);
@@ -530,10 +572,20 @@ begin Result:=nil;for I:=0 to FWorking.Count-1 do if FWorking.Item(I).TemplateIn
 function TClockPage.TileModel(TagValue:Integer):TClockInstance;
 begin if TagValue>=1000 then begin if TagValue-1000<FWorking.Count then Result:=FWorking.Item(TagValue-1000)else Result:=nil;end else Result:=BaseModel(TagValue);end;
 procedure TClockPage.LayoutConfig;
-var Y,H,I:Integer;RoundFace:Boolean;Heading:TLabel;
+var Y,H,I,WorkY:Integer;RoundFace,ShowBreak,ShowPay:Boolean;Heading:TLabel;
   function D(V:Integer):Integer;var Form:TCustomForm;begin Form:=GetParentForm(Self);if Form=nil then Result:=V else Result:=MulDiv(V,Form.PixelsPerInch,96);end;
   procedure Place(P:TControl;VisibleValue:Boolean);
   begin P.Visible:=VisibleValue;if not VisibleValue then Exit;P.Top:=Y;Inc(Y,P.Height+D(8));end;
+  procedure WorkRow(Control:TControl;const Caption:string;VisibleValue:Boolean);
+  var Box:TControl;K:Integer;
+  begin
+    Box:=Control;if(Control.Parent<>FWork)and(Control.Parent<>nil)then Box:=Control.Parent;
+    Box.Visible:=VisibleValue;
+    for K:=0 to FWork.ControlCount-1 do if(FWork.Controls[K]is TLabel)and(TLabel(FWork.Controls[K]).Caption=Caption)then begin
+      FWork.Controls[K].Visible:=VisibleValue;if VisibleValue then FWork.Controls[K].Top:=D(WorkY+7);
+    end;
+    if VisibleValue then begin Box.Top:=D(WorkY);Inc(WorkY,41);end;
+  end;
 begin
   if FSelected=nil then Exit;RoundFace:=FSelected.TemplateIndex>=24;
   H:=92;if RoundFace then H:=158;FPreview.Height:=D(H);FPreviewCard.Height:=D(H+40);
@@ -544,8 +596,16 @@ begin
   Place(FZoneCard,not(FSelected.TemplateIndex in[8..23]));Place(FDialCard,RoundFace);Place(FTimeCard,not RoundFace and not(FSelected.TemplateIndex in[8..19]));
   Place(FTimerPanel,FSelected.TemplateIndex in[17..19]);
   FWorld.Height:=D(40+ClockCitySlots(FSelected.TemplateIndex)*41);for I:=0 to 3 do FCities[I].Visible:=I<ClockCitySlots(FSelected.TemplateIndex);FCityCount.Value:=ClockCitySlots(FSelected.TemplateIndex);
-  Place(FWorld,FSelected.TemplateIndex in[20..23]);Place(FWork,FSelected.TemplateIndex in[8..13]);
-  FAdjust.Top:=Y;Inc(Y,D(39));FConfig.VertScrollBar.Range:=Y;
+  Place(FWorld,FSelected.TemplateIndex in[20..23]);
+  if FSelected.TemplateIndex in[8..13]then begin
+    ShowBreak:=FSelected.TemplateIndex in[9,11,12];ShowPay:=FSelected.TemplateIndex in[11,12];WorkY:=32;
+    WorkRow(FStart,'开始时间',True);WorkRow(FEnd,'结束时间',True);WorkRow(FLunchAt,'午休开始',ShowBreak);WorkRow(FLunch,'休息分钟',ShowBreak);WorkRow(FPay,'每日工资',ShowPay);
+    FDays.Top:=D(WorkY);Inc(WorkY,115);
+    WorkRow(FStartLabel,'开始标签',True);WorkRow(FEndLabel,'结束标签',True);WorkRow(FIncome,'收入标签',True);WorkRow(FCurrency,'金额前缀',True);WorkRow(FTitle,'标题',True);
+    WorkRow(FName,'',True);FWork.Height:=D(WorkY+5);
+  end;
+  Place(FWork,FSelected.TemplateIndex in[8..13]);
+  FConfig.VertScrollBar.Range:=Y;
 end;
 procedure TClockPage.SliderChanged(Sender:TObject);
 begin if FLoading then Exit;FOpacity.Value:=FOpacitySlider.Position;FScale.Value:=FScaleSlider.Position;Changed(Sender);end;
@@ -748,14 +808,18 @@ Begin
       S.StartMinute := ParseMinute(FStart.Text);
       S.EndMinute := ParseMinute(FEnd.Text);
       Span := (S.EndMinute-S.StartMinute+1440)Mod 1440;
-      S.MorningMinutes := (ParseMinute(FLunchAt.Text)-S.StartMinute+1440)Mod 1440;
-      S.AfternoonMinutes := Span-S.MorningMinutes-FLunch.Value;
+      if M.TemplateIndex in[9,11,12]then begin
+        S.MorningMinutes := (ParseMinute(FLunchAt.Text)-S.StartMinute+1440)Mod 1440;
+        S.AfternoonMinutes := Span-S.MorningMinutes-FLunch.Value;
+      end;
       S.WorkDaysMask := 0;
       For I:=0 To 6 Do
         If FDays.Checked[I]Then S.WorkDaysMask := S.WorkDaysMask Or(1 shl I);
-      If Not TryStrToFloat(FPay.Text,Pay)Then raise Exception.Create('请输入有效的每日工资');
-      S.DailyPayCents := Round(Pay*100);
-      If Not ValidateSchedule(S,Err)Then raise Exception.Create(Err);
+      if M.TemplateIndex in[11,12]then begin
+        If Not TryStrToFloat(FPay.Text,Pay)or IsNan(Pay)or IsInfinite(Pay)or(Pay<0)or(Pay>1000000)Then raise Exception.Create('请输入有效的每日工资');S.DailyPayCents:=Round(Pay*100);
+      end;
+      if M.TemplateIndex in[8,10,13]then begin if not ValidateSchedule(CountdownSchedule(S),Err)then raise Exception.Create(Err);end
+      else If Not ValidateSchedule(S,Err)Then raise Exception.Create(Err);
     End;
   M.Schedule := S;
   M.Name := FName.Text;
@@ -904,10 +968,14 @@ begin
  if FSelected.Running then FTimerButton.Caption:='暂停'else FTimerButton.Caption:='开始';FPreview.Invalidate;
 end;
 Procedure TClockPage.Adjust(Sender:TObject);
+var SelectedID:string;I:Integer;
 begin
  if FSelected=nil then Exit;
- ReadControls;
- if EditClockDesktopLayout(Self,FWorking,FSelected.ID)then begin
+ ReadControls;SelectedID:=FSelected.ID;
+ if EditClockDesktopLayout(Self,FWorking,SelectedID)then begin
+   // A stage deletion can remove the former sidebar selection.
+   FSelected:=nil;for I:=0 to FWorking.Count-1 do if FWorking.Item(I).ID=SelectedID then FSelected:=FWorking.Item(I);
+   if(FSelected=nil)and(FWorking.Count>0)then FSelected:=FWorking.Item(0);PopulateInstances;
    // Refresh controls before Save reads them, preserving the editor's enabled/monitor choices.
    Fill;Save;
  end;

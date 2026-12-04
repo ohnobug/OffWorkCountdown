@@ -15,6 +15,9 @@ type
     FHeader:TPanel;
     FBottom:TPanel;FRefresh:TButton;FTableHeader:TPaintBox;FRowImages:TImageList;
     FCountCaption:string;FOnCountChanged:TNotifyEvent;
+    FReloadCount,FScanCount:Integer;
+    FLayoutColumns:Boolean;
+    procedure LayoutColumns(Sender:TObject);
     procedure PaintTableHeader(Sender:TObject);
     procedure DrawRow(Sender:TCustomListView;Item:TListItem;R:TRect;State:TOwnerDrawState);
   private
@@ -40,6 +43,8 @@ type
     property CountCaption:string read FCountCaption;
     property OnCountChanged:TNotifyEvent read FOnCountChanged write FOnCountChanged;
     property CurrentFile:string read SelectedFile;
+    property ReloadCount:Integer read FReloadCount;
+    property ScanCount:Integer read FScanCount;
   end;
 implementation
 uses AppConfig, ToolsConfig;
@@ -71,17 +76,43 @@ begin
   FTableHeader:=TPaintBox.Create(Self);FTableHeader.Parent:=Self;FTableHeader.Align:=alTop;FTableHeader.Height:=35;FTableHeader.OnPaint:=@PaintTableHeader;
   FList.ViewStyle:=vsReport; FList.RowSelect:=True; FList.ReadOnly:=True; FList.HideSelection:=False;
   FList.OnDblClick:=@PlayClicked; FList.OnSelectItem:=@SelectionChanged;
-  Column('文件名',226); Column('保存时间',118); Column('时长',59); Column('大小',78); Column('画面',85);
+  Column('文件名',285);Column('保存时间',118);Column('大小',78);Column('画面',85);FList.OnResize:=@LayoutColumns;
   FEmpty:=TLabel.Create(Self); FEmpty.Parent:=FList;
   FEmpty.SetBounds(24,72,600,30); FEmpty.Font.Color:=$00675B51;
   FMetaTimer:=TTimer.Create(Self);FMetaTimer.Interval:=250;FMetaTimer.OnTimer:=@MetadataReady;
 end;
+procedure TRecordingListForm.LayoutColumns(Sender:TObject);
+var R:TRect;I,W,Fixed,NameWidth,N:Integer;Widths:array[0..4]of Integer;Recording:Boolean;
+  procedure Column(const Caption:string);
+  begin FList.Columns.Add.Caption:=Caption;end;
+begin
+  if FLayoutColumns or(FList=nil)then Exit;FLayoutColumns:=True;
+  try
+    Recording:=FTabs.TabIndex=1;N:=4+Ord(Recording);
+    FList.Columns.BeginUpdate;
+    try
+      if FList.Columns.Count<>N then begin
+        FList.Columns.Clear;Column('文件名');Column('保存时间');if Recording then Column('时长');Column('大小');Column('画面');
+      end;
+      W:=FList.ClientWidth;if FList.HandleAllocated and Windows.GetClientRect(FList.Handle,R)then W:=R.Right-R.Left;
+      W:=Max(1,W-1);Widths[1]:=Scale96ToForm(118);
+      if Recording then begin Widths[2]:=Scale96ToForm(59);Widths[3]:=Scale96ToForm(78);Widths[4]:=Scale96ToForm(85);end
+      else begin Widths[2]:=Scale96ToForm(78);Widths[3]:=Scale96ToForm(85);end;
+      Fixed:=0;for I:=1 to N-1 do Inc(Fixed,Widths[I]);NameWidth:=Max(1,W-Fixed);
+      if NameWidth<Scale96ToForm(100)then begin
+        NameWidth:=Min(W,Scale96ToForm(100));for I:=1 to N-1 do Widths[I]:=Max(0,Int64(Widths[I])*(W-NameWidth)div Max(1,Fixed));
+      end;
+      FList.Columns[0].Width:=NameWidth;for I:=1 to N-1 do FList.Columns[I].Width:=Widths[I];
+    finally FList.Columns.EndUpdate;end;
+    if FTableHeader<>nil then FTableHeader.Invalidate;
+  finally FLayoutColumns:=False;end;
+end;
 procedure TRecordingListForm.AttachChrome(Head,Footer:TWinControl);
 begin
   FSearchPanel.Parent:=Head;FSearchPanel.Align:=alClient;FSearchPanel.Color:=V16Background;
-  FSearch.Parent.SetBounds(0,0,125,31);FSearch.SetBounds(9,6,107,19);FSearch.Font.Name:='Microsoft YaHei UI';FSearch.Font.Height:=-13;
-  FRefresh.Parent:=FSearchPanel;FRefresh.SetBounds(131,0,51,31);FRefresh.Font.Assign(FSearch.Font);
-  FBottom.Parent:=Footer;FBottom.Align:=alClient;Font.Name:='Microsoft YaHei UI';Font.Height:=-13;
+  FSearch.Parent.SetBounds(0,0,Scale96ToForm(125),Scale96ToForm(31));FSearch.SetBounds(Scale96ToForm(9),Scale96ToForm(6),Scale96ToForm(107),Scale96ToForm(19));FSearch.Font.Name:='Microsoft YaHei UI';FSearch.Font.Height:=-Scale96ToForm(13);
+  FRefresh.Parent:=FSearchPanel;FRefresh.SetBounds(Scale96ToForm(131),0,Scale96ToForm(51),Scale96ToForm(31));FRefresh.Font.Assign(FSearch.Font);
+  FBottom.Parent:=Footer;FBottom.Align:=alClient;Font.Name:='Microsoft YaHei UI';Font.Height:=-Scale96ToForm(13);
   FBottom.SendToBack;
 end;
 procedure TRecordingListForm.ShowChrome(Value:Boolean);
@@ -99,7 +130,8 @@ begin
   C:=FList.Canvas;C.Brush.Color:=clWhite;if Item.Selected then C.Brush.Color:=$FFF3ED;C.FillRect(R);C.Font.Assign(FList.Font);C.Font.Height:=FList.Font.Height;C.Font.Color:=V16Text;X:=0;
   for I:=0 to FList.ColumnCount-1 do begin
     W:=FList.Column[I].Width;TextR:=Types.Rect(X+Scale96ToForm(10),R.Top,X+W-Scale96ToForm(8),R.Bottom);
-    if I=0 then begin CellText:=Item.Caption;DrawV16Icon(C,Types.Rect(TextR.Left,R.Top+9,TextR.Left+16,R.Top+25),Ord(FTabs.TabIndex=0),V16Blue);Inc(TextR.Left,Scale96ToForm(24));end else CellText:=Item.SubItems[I-1];
+    if I=0 then begin CellText:=Item.Caption;DrawV16Icon(C,Types.Rect(TextR.Left,R.Top+Scale96ToForm(9),TextR.Left+Scale96ToForm(16),R.Top+Scale96ToForm(25)),Ord(FTabs.TabIndex=0),V16Blue);Inc(TextR.Left,Scale96ToForm(24));end
+    else if I-1<Item.SubItems.Count then CellText:=Item.SubItems[I-1]else CellText:='';
     V16TextOut(C,CellText,TextR,DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);Inc(X,W);
   end;C.Pen.Color:=$F5F0ED;C.Line(0,R.Bottom-1,FList.Width,R.Bottom-1);
 end;
@@ -120,35 +152,44 @@ begin CloseAction:=caHide; end;
 procedure TRecordingListForm.AddCompleted(const Path:string; DurationMS:QWord; ImageWidth,ImageHeight:Integer);
 begin FLibrary.Add(Path,DurationMS,ImageWidth,ImageHeight); end;
 procedure TRecordingListForm.SelectKind(Kind:TMediaKind);
-begin FTabs.OnChange:=nil; FTabs.TabIndex:=Ord(Kind); FTabs.OnChange:=@TabChanged; end;
+begin FTabs.OnChange:=nil; FTabs.TabIndex:=Ord(Kind); FTabs.OnChange:=@TabChanged;LayoutColumns(nil);end;
 procedure TRecordingListForm.TabChanged(Sender:TObject);
 begin if FFolder<>'' then Reload(FFolder,FExcluded,''); end;
 procedure TRecordingListForm.Reload(const Folder,ExcludedFile,SelectedPath:string);
-var I:Integer; E:TRecordingEntry; Item:TListItem; Seconds:QWord; Config:TDesktopToolsConfig;
+var I:Integer; E:TRecordingEntry; Item:TListItem; Seconds:QWord; Config:TDesktopToolsConfig;Selection:string;
 begin
   FList.HandleNeeded;
-  FFolder:=Folder; FExcluded:=ExcludedFile; FList.Items.Clear; FLibrary.Refresh(Folder,ExcludedFile);
-  Config:=LoadToolsConfig; FLibrary.Refresh(Config.ScreenshotDir,ExcludedFile);
+  Inc(FReloadCount);Selection:=SelectedPath;if Selection=''then Selection:=SelectedFile;
+  FFolder:=Folder; FExcluded:=ExcludedFile;
   FList.Items.BeginUpdate;
+  FList.OnSelectItem:=nil;
   try
+    // Clear only after redraw is suspended, before Refresh can remove entries
+    // that the previous native rows referenced through Data.
+    FList.Items.Clear;
+    Inc(FScanCount);FLibrary.Refresh(Folder,ExcludedFile);
+    Config:=LoadToolsConfig;
+    if not SameText(ExcludeTrailingPathDelimiter(ExpandFileName(Folder)),ExcludeTrailingPathDelimiter(ExpandFileName(Config.ScreenshotDir)))then begin
+      Inc(FScanCount);FLibrary.Refresh(Config.ScreenshotDir,ExcludedFile);
+    end;
     for I:=0 to FLibrary.Count-1 do
     begin
-      E:=FLibrary[I]; Item:=FList.Items.Add; Item.Caption:=ExtractFileName(E.FileName); Item.Data:=E;
-      if Ord(E.Kind)<>FTabs.TabIndex then begin Item.Delete; Continue; end;
-      if(FSearch.Text<>'')and(Pos(LowerCase(FSearch.Text),LowerCase(Item.Caption))=0)then begin Item.Delete;Continue;end;
+      E:=FLibrary[I];if Ord(E.Kind)<>FTabs.TabIndex then Continue;
+      if(FSearch.Text<>'')and(Pos(LowerCase(FSearch.Text),LowerCase(ExtractFileName(E.FileName)))=0)then Continue;
+      Item:=FList.Items.Add; Item.Caption:=ExtractFileName(E.FileName); Item.Data:=E;
       Item.SubItems.Add(FormatDateTime('mm-dd hh:nn',E.Modified)); Seconds:=E.DurationMS div 1000;
-      if E.DurationMS>0 then Item.SubItems.Add(Format('%.2d:%.2d',[Seconds div 60,Seconds mod 60])) else Item.SubItems.Add('—');
+      if E.Kind=mkRecording then begin if E.DurationMS>0 then Item.SubItems.Add(Format('%.2d:%.2d',[Seconds div 60,Seconds mod 60]))else Item.SubItems.Add('—');end;
       Item.SubItems.Add(FormatFloat('0.0',E.Size/1024/1024)+' MB');
       if E.Width>0 then Item.SubItems.Add(Format('%d × %d',[E.Width,E.Height])) else Item.SubItems.Add('—');
-      if SameText(E.FileName,SelectedPath) then Item.Selected:=True;
+      if SameText(E.FileName,Selection) then Item.Selected:=True;
     end;
     if (FList.Selected=nil)and(FList.Items.Count>0) then FList.Items[0].Selected:=True;
-  finally FList.Items.EndUpdate; end;
   if FTabs.TabIndex=0 then
   begin FEmpty.Caption:='暂无截屏文件'; FPlay.Caption:='打开图片'; FSubtitle.Caption:=Format('%d 张截图  ·  %s',[FList.Items.Count,Config.ScreenshotDir]); end
   else begin FEmpty.Caption:='暂无录像文件'; FPlay.Caption:='播放录像'; FSubtitle.Caption:=Format('%d 个录像  ·  %s',[FList.Items.Count,Folder]); end;
   FCountCaption:=IntToStr(FList.Items.Count)+' 个文件';if Assigned(FOnCountChanged)then FOnCountChanged(Self);
   FEmpty.Visible:=FList.Items.Count=0; FPlay.Enabled:=SelectedFile<>''; FShowFile.Enabled:=FPlay.Enabled;
+  finally FList.OnSelectItem:=@SelectionChanged;FList.Items.EndUpdate;LayoutColumns(nil);end;
   if FMeta=nil then begin
     FMeta:=TMetadataThread.Create;
     for I:=0 to FLibrary.Count-1 do if(FLibrary[I].Width=0)and(FLibrary[I].Size>100)then begin

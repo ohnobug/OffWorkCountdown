@@ -32,7 +32,7 @@ begin
   end;
   C:=TV16Combo.Create(Self); C.Parent:=FToolbar; C.Style:=csDropDownList;
   C.SetBounds(397,9,51,26); C.Items.Add('2 px'); C.Items.Add('3 px'); C.Items.Add('6 px'); C.Items.Add('10 px');
-  C.ItemIndex:=1; C.OnChange:=@WidthChanged; C.Hint:='线宽'; C.ShowHint:=True;
+  C.ItemIndex:=1;C.Font.Height:=-11;C.OnChange:=@WidthChanged;C.Hint:='线宽';C.ShowHint:=True;
   LabelColor:=TLabel.Create(Self);LabelColor.Parent:=FToolbar;LabelColor.Caption:='颜色';
   LabelColor.SetBounds(12,49,38,22);LabelColor.Font.Color:=$E8DED2;
   for I:=0 to High(FColorSwatches)do begin
@@ -42,13 +42,13 @@ begin
       Hint:=ColorNames[I];ShowHint:=True;GroupIndex:=2;SetBounds(54+I*28,43,26,28);OnClick:=@ColorPicked;
     end;
   end;
-  B:=TButton.Create(Self);B.Parent:=FToolbar;B.Caption:='更多颜色…';B.Tag:=12;
+  B:=TV16Button.Create(Self);B.Parent:=FToolbar;B.Caption:='更多颜色…';B.Tag:=12;TV16Button(B).Dark:=True;B.Font.Height:=-11;
   B.SetBounds(320,44,128,26);B.OnClick:=@Command;
   for I:=0 to 4 do
   begin
-    B:=TButton.Create(Self); B.Parent:=FToolbar; B.Caption:=Names[I]; B.Tag:=Tags[I];
-    if(I=0)and FEditing then begin B.Caption:='贴到屏幕';B.Tag:=8;B.Hint:='贴到屏幕';B.ShowHint:=True;end;
-    B.SetBounds(8+I*88,78,80,30); B.OnClick:=@Command;
+    B:=TV16Button.Create(Self);B.Parent:=FToolbar;B.Caption:=Names[I];B.Tag:=Tags[I];TV16Button(B).Dark:=True;B.Font.Height:=-11;
+    if(I=0)and FEditing then begin B.Caption:='贴到屏幕';B.Tag:=8;B.Hint:='贴到屏幕';B.ShowHint:=True;TV16Button(B).Primary:=True;end;
+    B.SetBounds(8+I*88,78,80,27);B.OnClick:=@Command;
   end;
   FPicture:=TPaintBox.Create(Self); FPicture.Parent:=Self; FPicture.Align:=alClient;
   FPicture.OnPaint:=@DrawImage; FPicture.OnMouseDown:=@MoveImage;
@@ -83,6 +83,7 @@ begin
   R:=ImageToolbarBounds(BoundsRect,Work,W,H,MulDiv(8,ImageMonitor.PixelsPerInch,96));
   FToolbar.SetBounds(R.Left,R.Top,R.Right-R.Left,R.Bottom-R.Top);
   if FOverlay<>nil then FOverlay.UpdateExclusions(BoundsRect,FToolbar.BoundsRect,FShowTools);
+  if FPicture<>nil then UpdateToolCursor;
 end;
 procedure TPinForm.CloseToolbar(Sender:TObject; var AAction:TCloseAction);
 begin
@@ -116,7 +117,16 @@ end;
 procedure TPinForm.SelectTool(Sender:TObject);
 begin
   FTool:=TAnnotationTool(TComponent(Sender).Tag);
-  if FTool=atMove then FPicture.Cursor:=crSizeAll else FPicture.Cursor:=crCross;
+  UpdateToolCursor;
+end;
+procedure TPinForm.UpdateToolCursor;
+begin
+  case FTool of
+    atMove:FPicture.Cursor:=crSizeAll;
+    atText:FPicture.Cursor:=crIBeam;
+    atPen,atHighlight:FPicture.Cursor:=PenToolCursor(Screen.MonitorFromRect(BoundsRect).PixelsPerInch);
+    else FPicture.Cursor:=crCross;
+  end;
 end;
 procedure TPinForm.BuildMenu;
 var Sub:TMenuItem; I:Integer;
@@ -269,7 +279,7 @@ begin
   for I:=0 to ComponentCount-1 do
     if(Components[I]is TSpeedButton)and(TSpeedButton(Components[I]).GroupIndex=1)then TSpeedButton(Components[I]).Down:=TSpeedButton(Components[I]).Tag=0;
   for I:=0 to ComponentCount-1 do
-    if(Components[I]is TButton)and(TButton(Components[I]).Tag=8)then begin TButton(Components[I]).Tag:=4;TButton(Components[I]).Caption:='收起工具栏';TButton(Components[I]).Hint:='';end;
+    if(Components[I]is TButton)and(TButton(Components[I]).Tag=8)then begin TButton(Components[I]).Tag:=4;TButton(Components[I]).Caption:='收起工具栏';TButton(Components[I]).Hint:='';if Components[I]is TV16Button then TV16Button(Components[I]).Primary:=False;end;
 end;
 procedure TPinForm.ClosePin(Sender:TObject; var Key:Word; Shift:TShiftState);
 begin

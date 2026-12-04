@@ -4,9 +4,9 @@ Fully extract the Windows ZIP. If components are missing, use **安装 / 修复�
 
 ## F1 screenshots
 
-Press F1, drag a region and release. The screenshot stays at its original position and size, with a soft shadow and separate toolbar. Use the move tool to drag the image; dragging the toolbar background also moves it. **复制** copies the image; **保存** saves a PNG. Only clicking **提取文本** starts local PP-OCR. Opening, moving or saving a screenshot never automatically invokes OCR. Edit the result and click **复制全部文本** to copy it. Escape cancels a selection or closes a screenshot. Right-clicking the image opens a menu.
+Press F1, drag a region and release. The screenshot stays at its original position and size, with the area outside dimmed and the drawing/color toolbar visible. Use the move tool to drag the image; dragging the toolbar background also moves it. Double-click or **复制** copies the image and closes this temporary editor. **保存** saves a PNG and keeps editing available. Only clicking **提取文本** starts local PP-OCR. Opening, moving or saving a screenshot never automatically invokes OCR. Edit the result and click **复制全部文本** to copy it. Escape cancels a selection or closes a screenshot. Right-clicking the image opens a menu.
 
-The toolbar provides move, rectangle, ellipse, arrow, pen, translucent highlight, mosaic, text, eraser, undo/redo, color and stroke width. Hover to see tool names. The eraser restores the original pixels of the current source image. Ctrl+Z undoes; Ctrl+Y redoes. Copy/save/OCR use the edited image. **贴图** hides the toolbar and returns to moving the image.
+The toolbar provides move, rectangle, ellipse, arrow, pen, translucent highlight, mosaic, text, eraser, undo/redo, color and stroke width. Pen and text tools have matching pointers. Hover to see tool names. The eraser restores the original pixels of the current source image. Ctrl+Z undoes; Ctrl+Y redoes. Copy/save/OCR use the edited image. Explicitly choosing **贴到屏幕** removes the outside mask and hides the toolbar; double-clicking this pinned image copies it while keeping the pin.
 
 The context menu controls toolbar and shadow visibility, zoom, display opacity, rotation/flip/grayscale, clipboard image replacement, position lock and close. Zoom and opacity affect display only: exported images retain source pixel dimensions. The window shadow is excluded from exports and OCR. Image transforms and replacement can be undone.
 
@@ -14,7 +14,7 @@ While selecting with F1, hold **Alt** to see a pixel magnifier, crosshair, deskt
 
 ## F2 recording
 
-Press F2 to prepare a recording region. Drag its toolbar background to move it, and edges or corners to resize. Click **REC** to start. A persistent red frame marks the fixed region. The default F2 stops; Ctrl+F2 pauses/resumes. Start, stop and pause bindings can be configured independently. Stopping saves H.264 MP4 and opens the recording list. Pauses are excluded from the recording duration. Recording is currently video-only.
+Press F2 to prepare a recording region. Drag its toolbar background to move it, and edges or corners to resize. Click **REC** to start. A persistent red frame marks the captured region. During recording or pause, dragging the header moves the capture origin while preserving video size, file and elapsed time; stop before resizing. The default F2 stops; Ctrl+F2 pauses/resumes. Start, stop and pause bindings can be configured independently. Stopping saves H.264 MP4 and opens the recording list. Pauses are excluded from the recording duration. Recording is currently video-only.
 
 ## F3 live viewing
 
@@ -26,6 +26,6 @@ Defaults are 15 FPS, quality 75 and a 10-viewer cap. The cap can be set to 1–1
 
 ## Settings and hotkey conflicts
 
-The sidebar separates screenshot, recording, live, clock and shortcut settings. The central **快捷键** page and individual feature pages edit the same F1/F2/F3 values with two-way synchronization. Clock position adjustment is inside **时钟 → 外观**. F12 is reserved by Windows. If Snipaste owns F1/F3, exit it or choose different shortcuts.
+The sidebar separates screenshot, recording, live, clock and shortcut settings. The central **快捷键** page and individual feature pages edit the same customizable global shortcuts with two-way synchronization. Clock position adjustment is above the clock library. F12 is reserved by Windows. If Snipaste owns F1/F3, exit it or choose different shortcuts.
 
-Double-click the tray icon to open **截图与录像**, with separate screenshot and video lists. Double-click an entry to open it; reveal it in Explorer or refresh the list. Screenshot originals are automatically archived by default; turn off **自动保存截图到列表** in screenshot settings to disable that. Manually saved edits are also indexed. Double-clicking a pinned screenshot copies it without darkening its content. Right-click the tray for settings or **调整倒计时位置**.
+Single-click the tray icon to open the workspace, defaulting to the recording list. Repeated clicks reuse the same window. Screenshot lists omit duration; video lists retain it. Double-click an entry to open it; reveal it in Explorer or refresh the list. Screenshot originals are automatically archived by default; turn off **自动保存截图到列表** in screenshot settings to disable that. Manually saved edits are also indexed. Right-click the tray for settings, capture, recording or desktop streaming. All three action labels show their current saved hotkeys and omit disabled keys.

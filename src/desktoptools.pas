@@ -26,9 +26,10 @@ type
     FRecordFrame,FLiveFrame:TRegionFrame;
     FRecordPicker,FLivePicker:TRegionPicker;
     FWorkspace:TClockSettingsForm;
+    FCreatingWorkspace:Boolean;
     FOnSettingsChanged,FOnAdjustPosition:TNotifyEvent;
     procedure ScreenshotShown(Sender:TObject);
-    procedure EnsureWorkspace;
+    function EnsureWorkspace:Boolean;
     procedure WorkspaceApplied(Sender:TObject);
     procedure WorkspaceCancelled(Sender:TObject);
     procedure WorkspaceClosed(Sender:TObject; var CloseAction:TCloseAction);
@@ -58,6 +59,7 @@ type
     procedure CloseBar(Sender:TObject; var Action:TCloseAction);
     procedure StartLive(const Bounds:TRect);
     procedure StartPickedRecord(Sender:TObject; const Bounds:TRect);
+    procedure RecordRegionMoved(Sender:TObject;const Bounds:TRect);
     procedure StartPickedLive(Sender:TObject; const Bounds:TRect);
     procedure CancelPicker(Sender:TObject);
     procedure RegionAction(Sender:TObject; Command:TRegionCommand);
@@ -69,6 +71,7 @@ type
     procedure ReselectLiveRegion;
     function MakeBar(const Title:string; Height:Integer):TForm;
   protected
+    function CreateWorkspace:TClockSettingsForm;virtual;
     procedure ExecuteGlobalAction(Action:TGlobalAction);virtual;
     function RecordingActive:Boolean;virtual;
     function LivePublisherActive:Boolean;virtual;
@@ -250,6 +253,7 @@ begin
  try
   try
    Selector:=CreateScreenshotSelector;
+   if(RecordBefore<>nil)or(LiveBefore<>nil)then NativeSetWindowDisplayAffinity(Selector.Handle,$11);
    FPreviousSelectorShow:=Selector.OnShow;Selector.OnShow:=@ScreenshotShown;
    try
     Action:=Selector.Execute(R,Image);
@@ -299,7 +303,7 @@ begin
   except on E:Exception do Notify(E.Message); end;
 end;
 procedure TDesktopTools.ArchiveScreenshot(Image:TBitmap; const Path:string);
-var Target:string; G:TGUID;
+var Target:string; G:TGUID;LibraryIndex:TRecordingLibrary;
 begin
   Target:=Path;
   if Target='' then
@@ -308,7 +312,11 @@ begin
     Target:=IncludeTrailingPathDelimiter(FConfig.ScreenshotDir)+'截图-'+FormatDateTime('yyyymmdd-hhnnss',Now)+'-'+Copy(GUIDToString(G),2,6)+'.png';
   end;
   SavePNG(Image,Target);
-  EnsureWorkspace; FWorkspace.MediaList.AddCompleted(Target,0,Image.Width,Image.Height);
+  if EnsureWorkspace then FWorkspace.MediaList.AddCompleted(Target,0,Image.Width,Image.Height)
+  else begin
+    LibraryIndex:=TRecordingLibrary.Create(ConfigFileName);
+    try LibraryIndex.Add(Target,0,Image.Width,Image.Height);finally LibraryIndex.Free;end;
+  end;
 end;
 procedure TDesktopTools.StartOCR(Image:TBitmap);
 var Session,ImagePath:string;
@@ -368,7 +376,7 @@ begin
       if Selector.Execute(R,Image)=caRegion then
       begin
         Image.Free; FRecordPicker:=CreateRecordingPicker(R);
-        FRecordPicker.OnStart:=@StartPickedRecord; FRecordPicker.OnCancel:=@CancelPicker; FRecordPicker.OnAction:=@RegionAction; FRecordPicker.ShowPicker;
+        FRecordPicker.OnStart:=@StartPickedRecord;FRecordPicker.OnRegionMoved:=@RecordRegionMoved; FRecordPicker.OnCancel:=@CancelPicker; FRecordPicker.OnAction:=@RegionAction; FRecordPicker.ShowPicker;
       end;
     finally Selector.Free; end;
   except on E:Exception do Notify('录屏失败：'+E.Message); end;
@@ -403,6 +411,10 @@ begin
     FRecordPicker.HidePicker; FRecordingBounds:=Bounds; FRecorder.Start(Bounds,FConfig);
     FRecordPicker.UpdateSession('00:00','暂停',True,True);
   except on E:Exception do begin FRecordPicker.ShowPicker; Notify('录屏失败：'+E.Message); end; end;
+end;
+procedure TDesktopTools.RecordRegionMoved(Sender:TObject;const Bounds:TRect);
+begin
+ if(Sender=FRecordPicker)and FRecorder.UpdateOrigin(Bounds.Left,Bounds.Top)then FRecordingBounds:=Bounds;
 end;
 procedure TDesktopTools.StartPickedLive(Sender:TObject; const Bounds:TRect);
 begin
@@ -445,7 +457,7 @@ begin
       ShellExecuteW(0,'open',PWideChar(Path),nil,nil,SW_SHOWNORMAL);
     end;
     rcFileList:ShowLibrary(nil);
-    rcSettings:begin EnsureWorkspace;if IsLive then FWorkspace.SelectToolPage(4)else FWorkspace.SelectToolPage(3);FWorkspace.Show;FWorkspace.BringToFront;WorkspacePageChanged(nil);end;
+    rcSettings:begin if not EnsureWorkspace then Exit;if IsLive then FWorkspace.SelectToolPage(4)else FWorkspace.SelectToolPage(3);FWorkspace.Show;FWorkspace.BringToFront;WorkspacePageChanged(nil);end;
     rcCopyRegion:begin Image:=CaptureRectangle(Picker.Region);try Clipboard.Assign(Image);finally Image.Free;end;end;
     rcHideWorkspace:begin if FWorkspace<>nil then FWorkspace.Hide;RegisterKeys;end;
   end;
@@ -457,24 +469,33 @@ end;
 procedure TDesktopTools.ShowLibrary(Sender:TObject);
 var Excluded:string;
 begin
-  EnsureWorkspace;
+  if not EnsureWorkspace then Exit;
   Excluded:=''; if FRecorder.Active then Excluded:=FRecorder.OutputFile;
   FWorkspace.ShowFiles(mkRecording,FConfig.RecordDir,Excluded,''); FWorkspace.Show; FWorkspace.BringToFront;
   WorkspacePageChanged(nil);
 end;
 procedure TDesktopTools.ShowSettings(Sender:TObject);
-begin EnsureWorkspace; FWorkspace.SelectSettings; FWorkspace.Show; FWorkspace.BringToFront; WorkspacePageChanged(nil); end;
+begin if not EnsureWorkspace then Exit;FWorkspace.SelectSettings; FWorkspace.Show; FWorkspace.BringToFront; WorkspacePageChanged(nil); end;
 function TDesktopTools.SettingsWorkspace:TClockSettingsForm;
-begin EnsureWorkspace;Result:=FWorkspace;end;
-procedure TDesktopTools.EnsureWorkspace;
+begin if EnsureWorkspace then Result:=FWorkspace else Result:=nil;end;
+function TDesktopTools.CreateWorkspace:TClockSettingsForm;
+begin Result:=TClockSettingsForm.CreateSettings(nil,LoadConfig);end;
+function TDesktopTools.EnsureWorkspace:Boolean;
+var Created:TClockSettingsForm;
 begin
-  if FWorkspace<>nil then Exit;
-  FWorkspace:=TClockSettingsForm.CreateSettings(nil,LoadConfig);
+  Result:=False;if FClosing then Exit;Result:=FWorkspace<>nil;if Result or FCreatingWorkspace then Exit;
+  FCreatingWorkspace:=True;Created:=nil;
+  try
+  Created:=CreateWorkspace;
+  if FClosing then Exit;
+  FWorkspace:=Created;Created:=nil;
   FWorkspace.OnApply:=@WorkspaceApplied; FWorkspace.OnCancel:=@WorkspaceCancelled;
   FWorkspace.OnAdjust:=@WorkspaceAdjust; FWorkspace.OnPageChanged:=@WorkspacePageChanged;
   FWorkspace.OnHotkeyEditingChanged:=@WorkspaceHotkeyEditingChanged;FWorkspace.OnLiveCommand:=@WorkspaceLiveCommand;
   FWorkspace.OnClose:=@WorkspaceClosed;
   FWorkspace.OnHide:=@WorkspacePageChanged;SyncLiveUI(FLivePageState,FLiveStatusText);
+  Result:=True;
+  finally Created.Free;FCreatingWorkspace:=False;end;
 end;
 procedure TDesktopTools.WorkspaceApplied(Sender:TObject);
 begin
@@ -486,6 +507,9 @@ procedure TDesktopTools.WorkspaceCancelled(Sender:TObject);
 begin FWorkspace.Close; end;
 procedure TDesktopTools.WorkspaceClosed(Sender:TObject; var CloseAction:TCloseAction);
 begin
+  // caFree is asynchronous in LCL. Hide immediately so a rapid reopen cannot
+  // leave the old native taskbar window visible until Release is processed.
+  TForm(Sender).Hide;
   FWorkspace:=nil;FHotkeyInputActive:=False;CloseAction:=caFree;
   if not FClosing then RegisterKeys;
 end;
@@ -495,12 +519,11 @@ begin
   if FLivePicker<>nil then FLivePicker.DismissMenus;
   if FRecordPicker<>nil then FRecordPicker.DismissMenus;
   if FClosing then Exit;
-  if(FWorkspace=nil)or not FWorkspace.Visible then begin SetHotkeyInputActive(False);Exit;end;
-  if FWorkspace.IsFileView then
-  begin
-    Excluded:=''; if FRecorder.Active then Excluded:=FRecorder.OutputFile;
-    FWorkspace.MediaList.Reload(FConfig.RecordDir,Excluded,FWorkspace.MediaList.CurrentFile);
+  if FWorkspace<>nil then begin
+    Excluded:='';if FRecorder.Active then Excluded:=FRecorder.OutputFile;
+    FWorkspace.SetMediaContext(FConfig.RecordDir,Excluded);
   end;
+  if(FWorkspace=nil)or not FWorkspace.Visible then begin SetHotkeyInputActive(False);Exit;end;
   SetHotkeyInputActive(FWorkspace.EditingHotkey);
 end;
 procedure TDesktopTools.WorkspaceHotkeyEditingChanged(Sender:TObject);
@@ -510,7 +533,7 @@ begin
   ConfigureClock(nil);
 end;
 procedure TDesktopTools.ConfigureClock(Sender:TObject);
-begin EnsureWorkspace; FWorkspace.SelectClock(Services.Clocks.Selected); FWorkspace.Show; FWorkspace.BringToFront; WorkspacePageChanged(nil); end;
+begin if not EnsureWorkspace then Exit;FWorkspace.SelectClock(Services.Clocks.Selected); FWorkspace.Show; FWorkspace.BringToFront; WorkspacePageChanged(nil); end;
 procedure TDesktopTools.ShowClocks(Sender:TObject);
 begin ConfigureClock(Sender); end;
 procedure TDesktopTools.AdjustClockLayout(Sender:TObject);
@@ -565,7 +588,7 @@ begin
  if FLiveReady then SyncLiveUI(lpsRunning,Status)else SyncLiveUI(lpsStarting,'正在生成观看地址…');
 end;
 procedure TDesktopTools.Poll;
-var S:string; Seconds:QWord;
+var S:string; Seconds:QWord;LibraryIndex:TRecordingLibrary;
 begin
   FRecorder.Poll; Seconds:=FRecorder.ElapsedMS div 1000;
   case FRecorder.State of
@@ -584,15 +607,18 @@ begin
     begin
       FRecordBar.Hide; FreeAndNil(FRecordFrame); Notify('录屏已保存：'+FRecorder.OutputFile);
       if Assigned(FRecordPicker) then FRecordPicker.HidePicker;
-      EnsureWorkspace;
-      try
+      if EnsureWorkspace then try
         FWorkspace.MediaList.AddCompleted(FRecorder.OutputFile,FRecorder.ElapsedMS,FRecordingBounds.Right-FRecordingBounds.Left,FRecordingBounds.Bottom-FRecordingBounds.Top);
         if not FClosing then
         begin
           FWorkspace.ShowFiles(mkRecording,FConfig.RecordDir,'',FRecorder.OutputFile); FWorkspace.Show; FWorkspace.BringToFront;
           WorkspacePageChanged(nil);
         end;
-      except on E:Exception do Notify('录像已保存，但列表更新失败：'+E.Message); end;
+      except on E:Exception do Notify('录像已保存，但列表更新失败：'+E.Message);end
+      else begin
+        LibraryIndex:=TRecordingLibrary.Create(ConfigFileName);
+        try LibraryIndex.Add(FRecorder.OutputFile,FRecorder.ElapsedMS,FRecordingBounds.Right-FRecordingBounds.Left,FRecordingBounds.Bottom-FRecordingBounds.Top);finally LibraryIndex.Free;end;
+      end;
     end;
     if FRecorder.State=rsError then
     begin FRecordBar.Hide; FreeAndNil(FRecordFrame); if Assigned(FRecordPicker) then FRecordPicker.ShowPicker; Notify(FRecorder.ErrorText); end;

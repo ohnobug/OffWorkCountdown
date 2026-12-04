@@ -23,6 +23,14 @@ begin
       Changed:=ClockLayoutResize(Original,33,2,-1000,-1000,Mon);Check(Changed.Scale=60,'minimum zoom agrees with the existing model');
       Changed:=ClockLayoutResize(Original,33,2,10000,10000,Mon);Check(Changed.Scale=200,'maximum zoom agrees with the existing model');
       for K:=0 to 3 do begin Changed:=ClockLayoutResize(Original,33,K,0,0,Mon);Check((Changed.X=Original.X)and(Changed.Y=Original.Y)and(Changed.Scale=100),'no-motion resize preserves corner '+IntToStr(K));end;
+      for K:=4 to 7 do begin
+        case K of 4:Changed:=ClockLayoutResize(Original,33,K,0,-112,Mon);5:Changed:=ClockLayoutResize(Original,33,K,125,0,Mon);6:Changed:=ClockLayoutResize(Original,33,K,0,112,Mon);7:Changed:=ClockLayoutResize(Original,33,K,-125,0,Mon);end;
+        Check(Changed.Scale=200,'edge '+IntToStr(K)+' resizes uniformly');
+        if K in[4,6]then Check(Abs((Changed.X+125)-(Original.X+62))<=1,'vertical edge preserves horizontal center')
+        else Check((Changed.Y+112)=(Original.Y+56),'horizontal edge preserves vertical center');
+        case K of 4:Check(Changed.Y+224=Original.Y+112,'top edge fixes bottom');5:Check(Changed.X=Original.X,'right edge fixes left');6:Check(Changed.Y=Original.Y,'bottom edge fixes top');7:Check(Changed.X+250=Original.X+125,'left edge fixes right');end;
+        Changed:=ClockLayoutResize(Original,33,K,0,0,Mon);Check((Changed.X=Original.X)and(Changed.Y=Original.Y)and(Changed.Scale=100),'edge '+IntToStr(K)+' without motion preserves layout');
+      end;
       Original.X:=1790;Changed:=ClockLayoutResize(Original,33,2,1000,1000,Mon);
       Check((Changed.X+Round(125*Changed.Scale/100)<=1920)and(Changed.Scale<200),'resizing near monitor edge stays within the work area');
       Mon.Bounds:=Types.Rect(-2560,0,0,1440);Mon.WorkArea:=Types.Rect(-2560,0,0,1400);Mon.DPI:=192;Original.X:=-2000;Original.Y:=200;Original.Monitor:=1;

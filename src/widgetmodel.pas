@@ -204,7 +204,9 @@ Begin
   Schedule.AfternoonMinutes := O.Get('afternoon',Schedule.AfternoonMinutes);
   Schedule.WorkDaysMask := O.Get('days',Schedule.WorkDaysMask);
   Schedule.DailyPayCents := O.Get('pay',Schedule.DailyPayCents);
-  If Not ValidateSchedule(Schedule,E)Then Schedule := ConfigSchedule(LoadConfig);
+  if TemplateIndex in[8,10,13]then begin
+    if not ValidateSchedule(CountdownSchedule(Schedule),E)then Schedule:=ConfigSchedule(LoadConfig);
+  end else If Not ValidateSchedule(Schedule,E)Then Schedule := ConfigSchedule(LoadConfig);
   StartLabel := O.Get('startLabel',StartLabel);
   EndLabel := O.Get('endLabel',EndLabel);
   IncomeLabel := O.Get('incomeLabel',IncomeLabel);

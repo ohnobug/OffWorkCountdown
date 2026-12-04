@@ -2,8 +2,11 @@ program RecordingFrameV5Tests;
 {$mode objfpc}{$H+}{$codepage utf8}
 {$R ../app.res}
 uses Interfaces,Forms,Classes,SysUtils,Math,Types,Windows,Graphics,Controls,StdCtrls,Menus,LMessages,
-  RegionPicker,RecordOverlay,CaptureIcons,V16Storage,ActionShortcuts;
+  RegionPicker,RecordOverlay,CaptureIcons,V16Storage,ActionShortcuts,TestWindowIsolation,DesktopServices;
 type
+  TIsolatedOverlay=class(TRecordOverlay)
+  protected procedure CapturePointer(Value:Boolean);override;
+  end;
   TPickerAccess=class(TRegionPicker)
   public function RefreshAccelerators:Boolean;
   end;
@@ -16,6 +19,15 @@ var Count,I,J,K:Integer;Picker,Live:TRegionPicker;Driver:TDriver;OldBase,Base:st
     B,Composite:TBitmap;PNG:TPortableNetworkGraphic;Overlay:TRecordOverlay;CommandButton:TCaptureIconButton;
     Registry:TActionShortcuts;Message:TLMKey;NativeBounds,Expected:TRect;
     HeaderHandle,MenuHandle,GripHandle:HWND;
+procedure Check(OK:Boolean;const S:string);forward;
+procedure TIsolatedOverlay.CapturePointer(Value:Boolean);
+begin end;
+procedure CheckHidden(P:TRegionPicker;const Context:string);
+begin
+ HideTestApplicationWindow;
+ Check(not P.Visible and not IsWindowVisible(P.Handle)and not IsWindowVisible(P.Toolbar.Handle)and not IsWindowVisible(P.ResizeGrip.Handle),Context+' keeps frame, header and grip hidden');
+ Check(not IsWindowVisible(Application.Handle)and TestApplicationWindowIsolated,Context+' keeps the application proxy isolated');
+end;
 function TPickerAccess.RefreshAccelerators:Boolean;
 var Msg:TLMKey;
 begin FillChar(Msg,SizeOf(Msg),0);Msg.CharCode:=VK_F24;Result:=IsShortCut(Msg);end;
@@ -32,16 +44,19 @@ begin P.PopupMenu.OnPopup(P.PopupMenu);Item:=FindMenu(P.PopupMenu.Items,Tag);Che
 procedure ExportToolbar(P:TRegionPicker;const Path:string);
 var K,Saved:Integer;C:TControl;
 begin
-  B.SetSize(P.Toolbar.Width,P.Toolbar.Height);B.Canvas.Brush.Color:=P.Toolbar.Color;B.Canvas.FillRect(0,0,B.Width,B.Height);P.Toolbar.PaintTo(B.Canvas,0,0);
+  B.SetSize(P.Toolbar.Width,P.Toolbar.Height);B.Canvas.Brush.Color:=P.Toolbar.Color;B.Canvas.FillRect(0,0,B.Width,B.Height);P.Toolbar.Perform(WM_PRINT,B.Canvas.Handle,PRF_NONCLIENT or PRF_CLIENT or PRF_ERASEBKGND);
   for K:=0 to P.Toolbar.ControlCount-1 do begin C:=P.Toolbar.Controls[K];if not C.Visible then Continue;Saved:=SaveDC(B.Canvas.Handle);SetViewportOrgEx(B.Canvas.Handle,C.Left,C.Top,nil);IntersectClipRect(B.Canvas.Handle,0,0,C.Width,C.Height);C.Perform(LM_PAINT,B.Canvas.Handle,0);RestoreDC(B.Canvas.Handle,Saved);end;
   PNG.Assign(B);PNG.SaveToFile(Path);
+  CheckHidden(P,'native toolbar export');
 end;
 begin
  try
   Application.Initialize;OldBase:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');Base:=ExpandFileName('lib\live-frame-fix\frame-v5-'+IntToStr(GetCurrentProcessId));ForceDirectories(Base);SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));
+  InitializeTestDesktopServices;HideTestApplicationWindow;
   Driver:=TDriver.Create;Picker:=nil;Live:=nil;B:=TBitmap.Create;Composite:=TBitmap.Create;PNG:=TPortableNetworkGraphic.Create;
   try
     Picker:=TRegionPicker.CreatePicker(Types.Rect(100,100,510,560),'开始录屏',True);Picker.OnStart:=@Driver.Start;Picker.OnAction:=@Driver.Action;
+    CheckHidden(Picker,'offscreen-preview constructor');
     Check(Picker.Toolbar.Height=30,'toolbar is 30 logical pixels at 100% DPI');
     Check(not Picker.Active,'new frame does not start recording');
     for I:=1 to 2 do begin
@@ -63,6 +78,7 @@ begin
     RunMenu(Picker,33);RunMenu(Picker,200);Picker.Start;Check((Driver.Starts=1)and(Driver.Last=rcHideWorkspace),'start invokes real host and hides workspace preference');
     // The test paints hidden forms; no selection UI is displayed on the user's desktop.
     Picker.UpdateSession('录制中 00:00','暂停',True,True);Picker.HidePicker;
+    CheckHidden(Picker,'active recording preview');
     Check(Picker.Active,'recording state is active');Original:=Picker.Region;Picker.SetRegion(Types.Rect(1,1,800,500));Check(EqualRect(Picker.Region,Original),'active encoding geometry cannot be changed');
     RunMenu(Picker,110);Check(EqualRect(Picker.Region,Original),'presets are unavailable during recording');
     Picker.Start;Check(Driver.Last=rcPause,'Start retains existing F2 pause callback semantics');
@@ -72,6 +88,7 @@ begin
     ExportToolbar(Picker,Base+'\paused-toolbar.png');
     RunMenu(Picker,1);Check(Driver.Last=rcStop,'stop command reaches recorder');
     Picker.ShowPicker;Picker.HidePicker;RunMenu(Picker,201);Picker.Start;Check(Driver.Starts=1,'delay does not invoke recorder immediately');
+    CheckHidden(Picker,'ShowPicker preview guard');
     Sleep(1100);Application.ProcessMessages;Picker.HidePicker;Check(Driver.Starts=2,'delay invokes recorder after its deadline');
     Live:=TRegionPicker.CreatePicker(Types.Rect(100,100,510,560),'开始推流',True);Live.OnStart:=@Driver.Start;Live.OnAction:=@Driver.Action;Live.Start;Live.UpdateSession('2 人观看','复制地址',True,True);Live.HidePicker;Live.Start;Check(Driver.Last=rcStop,'active live primary command stops live; copy has a separate button');Live.SetLiveURL('http://127.0.0.1:8765/watch');for I:=0 to Live.Toolbar.ComponentCount-1 do if(Live.Toolbar.Components[I]is TCaptureIconButton)and(TCaptureIconButton(Live.Toolbar.Components[I]).Tag=20)then TCaptureIconButton(Live.Toolbar.Components[I]).Click;Check(Driver.Last=rcCopyURL,'separate live button dispatches copy URL');
     Picker.Free;Picker:=TRegionPicker.CreatePicker(Types.Rect(100,100,510,560),'开始录屏',True);Check(FindMenu(Picker.PopupMenu.Items,201)<>nil,'preferences reopen without losing menu');RunMenu(Picker,200);
@@ -97,7 +114,7 @@ begin
     Picker.SetRegion(Types.Rect(100,100,510,560));ExportToolbar(Picker,Base+'\ready-toolbar.png');
     ExportToolbar(Live,Base+'\live-toolbar.png');ExportToolbar(Picker,Base+'\ready-toolbar.png');
     Composite.SetSize(520,560);Composite.Canvas.Brush.Color:=$fcfaf7;Composite.Canvas.FillRect(0,0,520,560);Composite.Canvas.Pen.Color:=$e5dfd8;for I:=0 to 12 do Composite.Canvas.Line(20+I*40,0,20+I*40,560);for I:=0 to 13 do Composite.Canvas.Line(0,20+I*40,520,20+I*40);Composite.Canvas.Pen.Color:=$9e7447;Composite.Canvas.Pen.Width:=2;Composite.Canvas.Brush.Style:=bsClear;Composite.Canvas.Rectangle(45,54,455,514);Composite.Canvas.Brush.Style:=bsSolid;Composite.Canvas.Draw(45,24,B);Composite.Canvas.Font.Name:='Microsoft YaHei UI';Composite.Canvas.Font.Size:=12;Composite.Canvas.Font.Color:=$6f5b48;Composite.Canvas.TextOut(65,90,'原生录屏框 · 区域可拖动和缩放');PNG.Assign(Composite);ForceDirectories('docs\screenshots');PNG.SaveToFile(Base+'\recording-frame-v5.png');
-    Overlay:=TRecordOverlay.CreateOverlay;
+    Overlay:=TIsolatedOverlay.CreateOverlay;HideTestApplicationWindow;
     try
       Overlay.Place(Types.Rect(10000,10000,10320,10240),10000); // hidden, synthetic surface only
       Overlay.OnMouseDown(Overlay,mbLeft,[],20,20);Overlay.OnMouseMove(Overlay,[ssLeft],80,20);Overlay.OnMouseUp(Overlay,mbLeft,[],80,20);
@@ -118,7 +135,7 @@ begin
     HeaderHandle:=Live.Toolbar.Handle;MenuHandle:=Live.MenuCanvas.Handle;GripHandle:=Live.ResizeGrip.Handle;Live.Free;Live:=nil;
     Check(not IsWindow(HeaderHandle)and not IsWindow(MenuHandle)and not IsWindow(GripHandle),'closing live frame releases toolbar, menu and grip HWNDs');
     Application.NotifyUserInputHandler(Picker,LM_LBUTTONDOWN);Check(True,'closed menu leaves no stale application input listener');
-  finally Picker.Free;Live.Free;Driver.Free;B.Free;Composite.Free;PNG.Free;SetEnvironmentVariable('LOCALAPPDATA',PChar(OldBase));end;
+  finally Picker.Free;Live.Free;Driver.Free;B.Free;Composite.Free;PNG.Free;StopServices;SetEnvironmentVariable('LOCALAPPDATA',PChar(OldBase));end;
   WriteLn('PASS ',Count,' V5 native frame checks');
  except on E:Exception do begin WriteLn(E.ClassName+': '+E.Message);Halt(1);end;end;
 end.

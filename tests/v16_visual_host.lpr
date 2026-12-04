@@ -3,12 +3,13 @@ program V16VisualHost;
 {$R ../app.res}
 // Isolated interactive QA host. Never reads or writes the user's live config,
 // never registers global hotkeys, and does not replace the running application.
-uses Interfaces,Forms,SysUtils,Windows,SettingsDialog,AppConfig,DesktopServices;
+uses Interfaces,Forms,SysUtils,Windows,SettingsDialog,AppConfig,DesktopServices,TestWindowIsolation;
 var Settings:TClockSettingsForm;Sandbox:string;Page:Integer;
 begin
   Sandbox:=ExpandFileName('lib\design-parity\interactive-'+IntToStr(GetCurrentProcessId));
   ForceDirectories(Sandbox);SetEnvironmentVariable('LOCALAPPDATA',PChar(Sandbox));
   Application.Initialize;Application.Title:='V16 设计对照测试';
+  InitializeTestDesktopServices;HideTestApplicationWindow;
   Settings:=TClockSettingsForm.CreateSettings(nil,LoadConfig);
   try
     Settings.Caption:='V16 设计对照测试';Settings.Position:=poScreenCenter;

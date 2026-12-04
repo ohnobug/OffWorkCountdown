@@ -80,17 +80,23 @@ begin
       R:=Stage.WidgetRect(Stage.Session.Find(A.ID));Wall.OnMouseDown(Wall,mbLeft,[],R.Left+10,R.Top+10);Wall.OnMouseMove(Wall,[ssLeft],R.Left+80,R.Top+60);Wall.OnMouseUp(Wall,mbLeft,[],R.Left+80,R.Top+60);
       Check((Stage.Session.Find(A.ID).X=A.X+70)and(Stage.Session.Find(A.ID).Y=A.Y+50),'actual canvas drag ignores saved Locked and ClickThrough preferences');
       Check(LayoutString(A)=Before,'actual native drag remains isolated until Save');
-      for I:=0 to 3 do begin
+      for I:=0 to 7 do begin
         Draft:=Stage.Session.Find(A.ID);Draft.X:=A.X;Draft.Y:=A.Y;Draft.Scale:=A.Scale;R:=Stage.WidgetRect(Draft);
         case I of
           0:begin P:=Types.Point(R.Left,R.Top);DX:=-30;DY:=-20;end;
           1:begin P:=Types.Point(R.Right,R.Top);DX:=30;DY:=-20;end;
           2:begin P:=Types.Point(R.Right,R.Bottom);DX:=30;DY:=20;end;
-          else begin P:=Types.Point(R.Left,R.Bottom);DX:=-30;DY:=20;end;
+          3:begin P:=Types.Point(R.Left,R.Bottom);DX:=-30;DY:=20;end;
+          4:begin P:=Types.Point((R.Left+R.Right)div 2,R.Top);DX:=0;DY:=-20;end;
+          5:begin P:=Types.Point(R.Right,(R.Top+R.Bottom)div 2);DX:=30;DY:=0;end;
+          6:begin P:=Types.Point((R.Left+R.Right)div 2,R.Bottom);DX:=0;DY:=20;end;
+          else begin P:=Types.Point(R.Left,(R.Top+R.Bottom)div 2);DX:=-30;DY:=0;end;
         end;
         Wall.OnMouseMove(Wall,[],P.X,P.Y);
         if I in[0,2]then Check(Wall.Cursor=crSizeNWSE,'corner '+IntToStr(I)+' shows diagonal resize cursor')
-        else Check(Wall.Cursor=crSizeNESW,'corner '+IntToStr(I)+' shows diagonal resize cursor');
+        else if I in[1,3]then Check(Wall.Cursor=crSizeNESW,'corner '+IntToStr(I)+' shows diagonal resize cursor')
+        else if I in[4,6]then Check(Wall.Cursor=crSizeNS,'edge '+IntToStr(I)+' shows vertical resize cursor')
+        else Check(Wall.Cursor=crSizeWE,'edge '+IntToStr(I)+' shows horizontal resize cursor');
         Wall.OnMouseDown(Wall,mbLeft,[],P.X,P.Y);Wall.OnMouseMove(Wall,[ssLeft],P.X+DX,P.Y+DY);Wall.OnMouseUp(Wall,mbLeft,[],P.X+DX,P.Y+DY);
         Q:=Stage.WidgetRect(Draft);
         Check((Draft.Scale>A.Scale)and(Draft.Scale<=200),'corner '+IntToStr(I)+' resizes the selected draft instead of moving it');
@@ -99,6 +105,10 @@ begin
           1:Check((Abs(Q.Left-R.Left)<=1)and(Abs(Q.Bottom-R.Bottom)<=1),'NE resize keeps opposite corner anchored');
           2:Check((Abs(Q.Left-R.Left)<=1)and(Abs(Q.Top-R.Top)<=1),'SE resize keeps opposite corner anchored');
           3:Check((Abs(Q.Right-R.Right)<=1)and(Abs(Q.Top-R.Top)<=1),'SW resize keeps opposite corner anchored');
+          4:Check((Abs(Q.Bottom-R.Bottom)<=1)and(Abs((Q.Left+Q.Right)-(R.Left+R.Right))<=1),'N resize fixes bottom and horizontal center');
+          5:Check((Abs(Q.Left-R.Left)<=1)and(Abs((Q.Top+Q.Bottom)-(R.Top+R.Bottom))<=1),'E resize fixes left and vertical center');
+          6:Check((Abs(Q.Top-R.Top)<=1)and(Abs((Q.Left+Q.Right)-(R.Left+R.Right))<=1),'S resize fixes top and horizontal center');
+          7:Check((Abs(Q.Right-R.Right)<=1)and(Abs((Q.Top+Q.Bottom)-(R.Top+R.Bottom))<=1),'W resize fixes right and vertical center');
         end;
         Check((LayoutString(A)=Before)and(A.Scale=100)and A.Locked and A.ClickThrough,'corner '+IntToStr(I)+' does not apply scale, placement or interaction settings early');
       end;
@@ -113,7 +123,11 @@ begin
       Stage.ModalResult:=mrNone;Key:=VK_ESCAPE;Stage.SendKey(Key,[]);Check((Key=0)and(Stage.ModalResult=mrNone),'remapped cancellation consumes old Escape without closing');
       Key:=Ord('Q');Stage.SendKey(Key,[ssCtrl]);Check((Key=0)and(Stage.ModalResult=mrCancel),'chosen cancellation binding controls stage Cancel');
       Check(LayoutString(A)=Before,'keyboard modal results cannot mutate original before transaction Commit');
+      Stage.ModalResult:=mrNone;Key:=VK_DELETE;Stage.SendKey(Key,[]);
+      Check((Key=0)and(Stage.SelectedClock=nil)and(Stage.Session.Count=0),'Delete key removes the selected stage draft and its resize frame');
+      Check((C.Count=1)and(LayoutString(A)=Before),'Delete key does not remove the source before Save');
       Stage.Free;Stage:=nil;
+      Check((C.Count=1)and(LayoutString(A)=Before),'cancelling a keyboard deletion preserves the source instance');
       Check(not FileExists(ChangeFileExt(UnifiedConfigFileName,'.ini')),'layout editor creates no parallel INI configuration');
       WriteLn('PASS ',Checks,' fullscreen clock layout geometry, transaction and native UI checks');
     except on E:Exception do begin WriteLn('FAIL ',E.ClassName,': ',E.Message);DumpExceptionBackTrace(Output);ExitCode:=1;end;end;

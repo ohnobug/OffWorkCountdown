@@ -1,7 +1,7 @@
 program HotkeyRegistrationTests;
 {$mode objfpc}{$H+}{$codepage utf8}
 {$R ../app.res}
-uses Interfaces,Forms,Classes,SysUtils,Windows,AppConfig,ToolsConfig,ConfigStore,DesktopTools;
+uses Interfaces,Forms,Classes,SysUtils,Windows,AppConfig,ToolsConfig,ConfigStore,DesktopTools,TestWindowIsolation,WorkspaceWindowIsolation;
 
 type
   THotkey=record Modifiers,Key:UINT;Caption:string;end;
@@ -58,6 +58,7 @@ begin
  CreateGUID(G);Base:=ExpandFileName('lib\tests\hotkey-registration-'+GUIDToString(G));
  Windows.SetEnvironmentVariableW('LOCALAPPDATA',PWideChar(UTF8Decode(Base)));
  try
+  InitializeTestDesktopServices;InstallWorkspaceWindowIsolation;
   Check(not IsPortableMode,'test uses an isolated nonportable config');
   Check(ConfigFileName=Base+'\OffWorkCountdown\config.json','hotkeys persist in isolated config.json');
   Owner:=TForm.CreateNew(nil);Owner.Caption:='Hotkey registration owner';Owner.ShowInTaskbar:=stNever;Owner.HandleNeeded;
@@ -102,7 +103,7 @@ begin
   WriteLn('PASS ',Checks,' real Windows hotkey registration checks');
  finally
   try ClearProbes;FreeAndNil(Tools);
-  finally Settings.Free;Observer.Free;Owner.Free;Probe.Free;
+  finally Settings.Free;Observer.Free;Owner.Free;Probe.Free;UninstallWorkspaceWindowIsolation;
    if PreviousBase=''then Windows.SetEnvironmentVariableW('LOCALAPPDATA',nil)else Windows.SetEnvironmentVariableW('LOCALAPPDATA',PWideChar(UTF8Decode(PreviousBase)));
   end;
  end;

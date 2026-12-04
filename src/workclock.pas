@@ -27,10 +27,18 @@ function CountdownText(Seconds: Int64): string;
 function CountdownMillisecondsText(Milliseconds: Int64): string;
 function MinuteText(Value: Integer): string;
 function ValidateSchedule(const S: TWorkSchedule; out ErrorText: string): Boolean;
+function CountdownSchedule(const S:TWorkSchedule):TWorkSchedule;
 function CalculateSchedule(AtTime: TDateTime; const S: TWorkSchedule): TShiftInfo;
 function MoneyText(Cents: Int64): string;
 
 implementation
+
+function CountdownSchedule(const S:TWorkSchedule):TWorkSchedule;
+begin
+  Result:=S;
+  Result.MorningMinutes:=(S.EndMinute-S.StartMinute+1440)mod 1440;
+  Result.AfternoonMinutes:=0;Result.DailyPayCents:=0;
+end;
 
 function ValidateSchedule(const S: TWorkSchedule; out ErrorText: string): Boolean;
 var Span: Integer;

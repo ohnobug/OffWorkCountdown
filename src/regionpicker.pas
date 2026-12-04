@@ -35,6 +35,7 @@ Type
       FOverlay: TRecordOverlay;
       FOnAction: TRegionActionEvent;
       FOnStart: TRegionStartEvent;
+      FOnRegionMoved:TRegionStartEvent;
       FOnCancel: TNotifyEvent;
       procedure SetInputSuspended(Value:Boolean);
       Procedure PaintFrame(Sender:TObject);
@@ -63,6 +64,9 @@ Type
       Function D(Value:Integer): Integer;
       Function StateName: string;
     Protected
+      function PointerPosition:TPoint;virtual;
+      function DesktopArea:TRect;virtual;
+      procedure CapturePointer(Value:Boolean);virtual;
       function IsShortCut(var Message:TLMKey):Boolean;override;
       Procedure WndProc(Var Message:TLMessage);
       override;
@@ -84,6 +88,7 @@ Type
       property OnAction: TRegionActionEvent read FOnAction write FOnAction;
       property Region: TRect read FRegion;
       property OnStart: TRegionStartEvent read FOnStart write FOnStart;
+      property OnRegionMoved:TRegionStartEvent read FOnRegionMoved write FOnRegionMoved;
       property OnCancel: TNotifyEvent read FOnCancel write FOnCancel;
       property Toolbar: TForm read FHeader;
       property ResizeGrip:TForm read FGrip;
@@ -357,16 +362,21 @@ Procedure TRegionPicker.SetRegion(Const Bounds:TRect);
 Var Outer,Inner: HRGN;
   Desktop: TRect;
   W,H,FrameL,FrameT,FrameR,FrameB: Integer;
-  DX,DY: UINT;
+  DX,DY: UINT;PreviousRegion:TRect;
 Begin
-  If FActive And Not EqualRect(FRegion,Bounds)Then Exit;
+  If FActive And Not EqualRect(FRegion,Bounds)Then
+    if FIsLive or FInputSuspended or(Bounds.Right-Bounds.Left<>FRegion.Right-FRegion.Left)or(Bounds.Bottom-Bounds.Top<>FRegion.Bottom-FRegion.Top)then Exit;
   if FGeometryUpdating then Exit;FGeometryUpdating:=True;
+  PreviousRegion:=FRegion;
   try
-  Desktop := VirtualDesktop;
+  Desktop := DesktopArea;
   If FActive Then
     Begin
       W := FRegion.Right-FRegion.Left;
       H := FRegion.Bottom-FRegion.Top;
+      FRegion.Left:=EnsureRange(Bounds.Left,Desktop.Left,Desktop.Right-W);
+      FRegion.Top:=EnsureRange(Bounds.Top,Desktop.Top,Desktop.Bottom-H);
+      FRegion.Right:=FRegion.Left+W;FRegion.Bottom:=FRegion.Top+H;
     End
   Else
     Begin
@@ -400,6 +410,7 @@ Begin
   ApplyOpacity;
   Invalidate;
   finally FGeometryUpdating:=False;end;
+  if FActive and not FIsLive and not EqualRect(PreviousRegion,FRegion)and Assigned(FOnRegionMoved)then FOnRegionMoved(Self,FRegion);
 End;
 Procedure TRegionPicker.LayoutBar;
 var Area:TRect;W,H,BarW,BarX,BarY,L,R,SizeW,FullW,RecW,CopyW,Required:Integer;Compact:Boolean;
@@ -483,6 +494,7 @@ begin
 end;
 procedure TRegionPicker.SetInputSuspended(Value:Boolean);
 begin
+ if Value and FDragging then begin FDragging:=False;CapturePointer(False);SavePreferences;end;
  FInputSuspended:=Value;
  if Value then DismissMenus;
  if not Value and(FormStyle<>fsStayOnTop)then begin
@@ -589,13 +601,14 @@ End;
 Procedure TRegionPicker.PointerDown(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
 Begin
    DismissMenus;
-   If (Button<>mbLeft)Or FActive Or FStartRequested Or FInputSuspended Then Exit;
+   If (Button<>mbLeft)Or(FStartRequested and not FActive)Or FInputSuspended Then Exit;
+   if FActive and(FIsLive or((Sender<>FHeader)and(Sender<>FSize)))then Exit;
   FOriginal := FRegion;
-  GetCursorPos(FDown);
+  FDown:=PointerPosition;
   If Sender=Self Then FHit := GripAt(X,Y)
   Else if Sender=FGrip then FHit:=3 else FHit := 9;
   FDragging := True;
-  MouseCapture := True;
+  CapturePointer(True);
 End;
 Procedure TRegionPicker.PointerMove(Sender:TObject;Shift:TShiftState;X,Y:Integer);
 
@@ -605,6 +618,7 @@ Var P: TPoint;
 Begin
   If Not FDragging Then
     Begin
+      if FActive then begin Cursor:=crDefault;Exit;end;
       Case GripAt(X,Y) Of
         1,3: Cursor := crSizeNWSE;
         2,4: Cursor := crSizeNESW;
@@ -614,8 +628,8 @@ Begin
       End;
       Exit;
     End;
-  GetCursorPos(P);
-  R := AdjustRegion(FOriginal,VirtualDesktop,FHit,P.X-FDown.X,P.Y-FDown.Y);
+  P:=PointerPosition;
+  R := AdjustRegion(FOriginal,DesktopArea,FHit,P.X-FDown.X,P.Y-FDown.Y);
   If (FRatio>0)And(FHit<>9)Then
     Begin
       W := R.Right-R.Left;
@@ -629,10 +643,16 @@ Begin
     Begin
       PointerMove(Sender,Shift,X,Y);
       FDragging := False;
-      MouseCapture := False;
+      CapturePointer(False);
       SavePreferences;
     End;
 End;
+function TRegionPicker.PointerPosition:TPoint;
+begin GetCursorPos(Result);end;
+function TRegionPicker.DesktopArea:TRect;
+begin Result:=VirtualDesktop;end;
+procedure TRegionPicker.CapturePointer(Value:Boolean);
+begin if not FOffscreenPreview then MouseCapture:=Value;end;
 Procedure TRegionPicker.Action(Command:TRegionCommand);
 Begin
   DismissMenus;

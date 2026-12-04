@@ -45,6 +45,8 @@ Type
       Procedure HideTools;
       Function PixelAt(X,Y:Integer): DWORD;
       property Tools: TForm read FTools;
+    protected
+      procedure CapturePointer(Value:Boolean);virtual;
   End;
 
 Implementation
@@ -269,7 +271,7 @@ Begin
     End;
   If FCommands.Count>=200 Then FCommands.Delete(0);
   FCommands.Add(FCurrent);
-  MouseCapture := True;
+  CapturePointer(True);
   Render;
 End;
 Procedure TRecordOverlay.MoveAt(Sender:TObject;Shift:TShiftState;X,Y:Integer);
@@ -291,8 +293,10 @@ Procedure TRecordOverlay.UpAt(Sender:TObject;Button:TMouseButton;Shift:TShiftSta
 Begin
   If FCurrent<>Nil Then MoveAt(Sender,Shift,X,Y);
   FCurrent := Nil;
-  MouseCapture := False;
+  CapturePointer(False);
 End;
+procedure TRecordOverlay.CapturePointer(Value:Boolean);
+begin MouseCapture:=Value;end;
 Procedure TRecordOverlay.Render;
 
 Var BI: TBitmapInfo;

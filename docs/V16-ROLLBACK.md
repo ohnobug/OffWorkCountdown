@@ -1,5 +1,17 @@
 # V16 本地版本检查点与回退
 
+## dev 截图、设置与时钟交互修复（2026-12-04）
+
+本轮基线为 `70b60422ec808d973b140a3f7788869abfb9373d`，开工前已推送标签 `checkpoint-2026-12-04-before-capture-edit-mask`。时钟配置弹框扩展前再保存 `79e408b`，推送标签 `checkpoint-2026-12-04-before-clock-context-editor`。整合回归通过后、预绘制页面前，另推送 `checkpoint-2026-12-04-before-page-prewarm`。最终完成点由 `checkpoint-2026-12-04-dev-ux-fixes` 标记；只更新 `dev` 和本地测试包，不创建 GitHub Release，线上发布版本保持不变。
+
+只撤销本轮交互修复，保留前一轮 SRS 后端：
+
+```powershell
+git revert --no-edit checkpoint-2026-12-04-dev-ux-fixes checkpoint-2026-12-04-before-page-prewarm 79e408b
+```
+
+该命令按逆序撤销三笔任务提交，不删除 `config.json`、便携 `data`、截图、录像、共享文件或迁移备份。旧主 EXE 与新包的 SHA256、测试汇总记录在本地 `lib/ux-integration/verification.txt`。替换程序前退出测试版本；运行文件回退优先使用上一份完整、已验证测试包，继续保留现有用户数据。
+
 ## dev SRS 直播后端替换
 
 改造前基线为 `d0e72e5`，标签 `checkpoint-2026-12-03-before-srs` 已推送后才开始修改。完成点由 `checkpoint-2026-12-03-dev-srs` 标记。此次只更新 `dev` 与本地便携测试包，不创建 GitHub Release，原线上发布版本不变。

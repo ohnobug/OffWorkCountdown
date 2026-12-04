@@ -29,7 +29,7 @@ type
   protected procedure CreateWnd;override;procedure DestroyWnd;override;
   end;
   TV16Button=class(TButton)
-  private FPrimary,FFlat,FSelected,FHover,FSwatch:Boolean;FOldProc:Pointer;
+  private FPrimary,FFlat,FSelected,FHover,FSwatch,FDark:Boolean;FOldProc:Pointer;
     FWindowGlyph:TV16WindowGlyph;
     procedure Draw(DC:HDC);
   private FTextAlign:TAlignment;
@@ -43,6 +43,7 @@ type
     property Selected:Boolean read FSelected write SetSelected;
     property Swatch:Boolean read FSwatch write FSwatch;
     property TextAlign:TAlignment read FTextAlign write FTextAlign;
+    property Dark:Boolean read FDark write FDark;
     property WindowGlyph:TV16WindowGlyph read FWindowGlyph write SetWindowGlyph;
   end;
   TV16CheckBox=class(TCheckBox)
@@ -280,8 +281,10 @@ var C:TCanvas;R:TRect;Back,Border,Ink:TColor;Rad,GX,GY,Half:Integer;Flags:Cardin
 begin
   C:=TCanvas.Create;try C.Handle:=DC;R:=ClientRect;Back:=clWhite;Border:=V16InputBorder;Ink:=$6A5040;
     if FFlat then begin Back:=ParentInk(Self);Border:=Back;end;
+    if FDark then begin Back:=$372A1B;Border:=$584834;Ink:=$F8F0E8;end;
     if FSelected then begin Back:=V16Selection;Border:=$F6C3A9;Ink:=V16SelectedInk;end;
     if FHover then Back:=$FFF3ED;
+    if FDark and FHover then Back:=$493824;
     if(FWindowGlyph=wgClose)and FHover and Enabled then begin Back:=$3937DE;Border:=Back;Ink:=clWhite;end;
     if FPrimary then begin Back:=V16Blue;Border:=V16Blue;Ink:=clWhite;if FHover then begin Back:=$D86428;Border:=Back;end;end;
     if not Enabled then begin Back:=$FAF8F5;Ink:=$A59A8D;Border:=V16Border;if FFlat then begin Back:=ParentInk(Self);Border:=Back;end;end;

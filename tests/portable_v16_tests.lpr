@@ -6,7 +6,7 @@ procedure Check(OK:Boolean;const S:string);begin Inc(N);if not OK then raise Exc
 begin
   Application.Initialize;Root:=ExtractFilePath(ExpandFileName(ParamStr(0)));Shared:=Root+'共享文件';
   Check(IsPortableMode,'portable marker is present');Check(ConfigFileName=Root+'data\config.json','all settings are beside executable');
-  Clocks:=TClockCollection.Create;Cursor:=TCursorManager.Create;Share:=TNativeShare.Create;
+  Clocks:=TClockCollection.Create;Cursor:=TCursorManager.Create(False);Share:=TNativeShare.Create;
   try
     C:=LoadToolsConfig;
     if ParamStr(1)='seed' then begin

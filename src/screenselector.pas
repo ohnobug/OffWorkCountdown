@@ -53,9 +53,9 @@ procedure ShowScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreensh
 procedure EditScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean=True);overload;
 procedure EditScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean;DesktopSource:TBitmap;const DesktopOrigin:TPoint);overload;
 implementation
-uses LMessages, Buttons, Dialogs, Menus, ImageEditor, ImageShadow, PixelInspector, CaptureIcons,ActionShortcuts,ImageToolbarPlacement,V16Style,CaptureEditOverlay;
+uses LMessages, Buttons, Dialogs, Menus, ImageEditor, ImageShadow, PixelInspector, CaptureIcons,ActionShortcuts,ImageToolbarPlacement,V16Style,CaptureEditOverlay,AnnotationCursor;
 
-const CaptureToolbarWidth=456;CaptureToolbarHeight=116;
+const CaptureToolbarWidth=456;CaptureToolbarHeight=112;
 type
   TPinForm = class(TForm)
   private
@@ -86,6 +86,7 @@ type
     procedure WidthChanged(Sender:TObject);
     procedure ColorPicked(Sender:TObject);
     procedure SyncColor;
+    procedure UpdateToolCursor;
     procedure BuildMenu;
     procedure SyncShortcuts;
     procedure PrepareMenu(Sender:TObject);

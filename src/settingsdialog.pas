@@ -20,6 +20,12 @@ Type
       FPages: TPageControl;
       FMediaPage: TTabSheet;
       FMedia: TRecordingListForm;
+      FInitializing,FMediaDirty,FMediaLoading:Boolean;
+      FMediaFolder,FMediaExcluded,FMediaSelection:string;
+      FPageUpdateDepth:Integer;FPageRedrawWindow,FPendingRedrawWindow:HWND;
+      procedure EnsureMediaLoaded;
+      procedure SelectNavigation(Index:Integer);
+    private
       FTitle,FError,FHeadCount: TLabel;
       FFooter,FHeadActions:TPanel;
       procedure MeasureNavigation(Control:TWinControl;Index:Integer;var AHeight:Integer);
@@ -83,6 +89,10 @@ Type
       Procedure MoveTitle(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
       Procedure Minimize(Sender:TObject);
     protected
+      procedure BeginPageUpdate;
+      procedure EndPageUpdate;
+      procedure SetVisible(Value:Boolean);override;
+      procedure DoShow;override;
       procedure DoHide;override;
       procedure WndProc(var M:TLMessage);override;
     Public
@@ -96,6 +106,7 @@ Type
       Function MediaList: TRecordingListForm;
       Function IsFileView: Boolean;
       Procedure ShowFiles(Kind:TMediaKind;Const Folder,Excluded,SelectedPath:String);
+      procedure SetMediaContext(const Folder,Excluded:string);
       Procedure SelectSettings;
       Procedure SelectClock(C:TClockInstance=Nil);
       Procedure SelectToolPage(Index:Integer);
@@ -207,7 +218,7 @@ var Side,Titlebar:TPanel;RecBody,LiveBody,KeysBody:TScrollBox;Logo:TPaintBox;Sho
   function Card(P:TWinControl;const S:string;Y,H:Integer):TV16Card;
   begin if P is TScrollBox then Result:=V16Card(Self,P,Types.Rect(0,Y,555,Y+H),S)else Result:=V16Card(Self,P,Types.Rect(0,Y,572,Y+H),S);end;
 begin
-  inherited CreateNew(AOwner);FValue:=Config;FTools:=LoadToolsConfig;Caption:='桌面工具';BorderStyle:=bsNone;ShowInTaskbar:=stAlways;Position:=poScreenCenter;
+  inherited CreateNew(AOwner);FInitializing:=True;FMediaDirty:=True;FValue:=Config;FTools:=LoadToolsConfig;FMediaFolder:=FTools.RecordDir;Caption:='桌面工具';BorderStyle:=bsNone;ShowInTaskbar:=stAlways;Position:=poScreenCenter;
   Font.Name:='Microsoft YaHei UI';Font.Height:=-13;Font.Color:=V16Text;Color:=V16Background;ClientWidth:=720;ClientHeight:=540;DoubleBuffered:=True;OnCloseQuery:=@DiscardOnClose;
   Titlebar:=TPanel.Create(Self);Titlebar.Parent:=Self;Titlebar.SetBounds(0,0,720,31);Titlebar.BevelOuter:=bvNone;Titlebar.Color:=clWhite;Titlebar.OnMouseDown:=@MoveTitle;
   with LabelAt(Titlebar,'桌面工具',12,7)do begin Font.Height:=-12;OnMouseDown:=@MoveTitle;end;
@@ -305,6 +316,7 @@ begin
   with TPanel.Create(Self)do begin Parent:=Self;BevelOuter:=bvNone;Color:=$D6C9BF;SetBounds(0,0,1,540);Anchors:=[akLeft,akTop,akBottom];end;
   with TPanel.Create(Self)do begin Parent:=Self;BevelOuter:=bvNone;Color:=$D6C9BF;SetBounds(719,0,1,540);Anchors:=[akRight,akTop,akBottom];end;
   AutoAdjustLayout(lapAutoAdjustForDPI,96,Screen.PixelsPerInch,1,1);
+  FInitializing:=False;
 end;
 procedure TClockSettingsForm.DiscardOnClose(Sender:TObject;var CanClose:Boolean);
   begin SetHotkeyEditing(False);FCursors.CancelChanges;FClocks.CancelChanges;DiscardEditorKeys;CanClose:=True;end;
@@ -337,6 +349,64 @@ procedure TClockSettingsForm.HotkeyWindowDeactivated(Sender:TObject);
 begin SetHotkeyEditing(False);end;
 procedure TClockSettingsForm.DoHide;
 begin SetHotkeyEditing(False);inherited DoHide;end;
+procedure TClockSettingsForm.BeginPageUpdate;
+begin
+  Inc(FPageUpdateDepth);if FPageUpdateDepth<>1 then Exit;
+  DisableAlign;if FPages<>nil then FPages.DisableAlign;
+  FPageRedrawWindow:=0;
+  if HandleAllocated and IsWindowVisible(Handle)then begin
+    FPageRedrawWindow:=Handle;SendMessageW(FPageRedrawWindow,WM_SETREDRAW,0,0);
+  end;
+end;
+procedure TClockSettingsForm.EndPageUpdate;
+var W:HWND;
+begin
+  if FPageUpdateDepth=0 then Exit;Dec(FPageUpdateDepth);if FPageUpdateDepth<>0 then Exit;
+  W:=FPageRedrawWindow;FPageRedrawWindow:=0;
+  try
+    try if FPages<>nil then FPages.EnableAlign;finally EnableAlign;end;
+  finally
+  if(W<>0)and IsWindow(W)then if not Visible then begin
+    // WM_SETREDRAW(TRUE) adds WS_VISIBLE. Keep a hidden form suspended until
+    // its next explicit Show, rather than accidentally displaying it here.
+    FPendingRedrawWindow:=W;
+  end else begin
+    SendMessageW(W,WM_SETREDRAW,1,0);
+    RedrawWindow(W,nil,0,RDW_INVALIDATE or RDW_ERASE or RDW_FRAME or RDW_ALLCHILDREN);
+  end;
+  end;
+end;
+procedure TClockSettingsForm.SetVisible(Value:Boolean);
+var W:HWND;
+begin
+  if Value then EnsureMediaLoaded;
+  inherited SetVisible(Value);
+  if Value then begin
+    W:=FPendingRedrawWindow;FPendingRedrawWindow:=0;
+    if(W<>0)and IsWindow(W)then begin SendMessageW(W,WM_SETREDRAW,1,0);RedrawWindow(W,nil,0,RDW_INVALIDATE or RDW_ERASE or RDW_FRAME or RDW_ALLCHILDREN);end;
+  end;
+end;
+procedure TClockSettingsForm.DoShow;
+begin EnsureMediaLoaded;inherited DoShow;end;
+procedure TClockSettingsForm.SetMediaContext(const Folder,Excluded:string);
+begin
+  if not SameText(FMediaFolder,Folder)or not SameText(FMediaExcluded,Excluded)then FMediaDirty:=True;
+  FMediaFolder:=Folder;FMediaExcluded:=Excluded;
+end;
+procedure TClockSettingsForm.EnsureMediaLoaded;
+begin
+  if FInitializing or(FNavigation=nil)or not IsFileView or not FMediaDirty or FMediaLoading then Exit;
+  FMediaLoading:=True;
+  try
+    MediaList.SelectKind(TMediaKind(1-FNavigation.ItemIndex));
+    FMedia.Reload(FMediaFolder,FMediaExcluded,FMediaSelection);FMediaDirty:=False;FMediaSelection:='';
+  finally FMediaLoading:=False;end;
+end;
+procedure TClockSettingsForm.SelectNavigation(Index:Integer);
+begin
+  FNavigation.OnSelectionChange:=nil;
+  try FNavigation.ItemIndex:=Index;finally FNavigation.OnSelectionChange:=@NavigationChanged;end;
+end;
 procedure TClockSettingsForm.BackToFiles(Sender:TObject);
 begin SelectToolPage(0);end;
 procedure TClockSettingsForm.AboutQuestion(Sender:TObject);
@@ -368,12 +438,13 @@ begin if FMedia<>nil then FHeadCount.Caption:=FMedia.CountCaption;end;
 Procedure TClockSettingsForm.NavigationChanged(Sender:TObject;User:Boolean);
 Begin
   If FNavigation.ItemIndex<0 Then Exit;
+  BeginPageUpdate;
+  try
   SetHotkeyEditing(False);
   If IsFileView Then
     Begin
       FPages.ActivePage := FMediaPage;
-      MediaList.SelectKind(TMediaKind(1-FNavigation.ItemIndex));
-      MediaList.Reload(FTools.RecordDir,'','');
+      FMediaDirty:=True;
     End
   Else FPages.ActivePageIndex := FNavigation.ItemIndex-1;
   FTitle.Caption := FNavigation.Items[FNavigation.ItemIndex];
@@ -388,7 +459,9 @@ Begin
     End;
   FShare.SetFooterVisible(FNavigation.ItemIndex=5);FAboutBack.Visible:=FNavigation.ItemIndex=9;
   If Assigned(FOnPageChanged)Then FOnPageChanged(Self);
+      EnsureMediaLoaded;
       UpdateEditorKeyError;
+  finally EndPageUpdate;end;
 End;
 procedure TClockSettingsForm.DrawNavigation(Control:TWinControl;Index:Integer;R:TRect;State:TOwnerDrawState);
 var C:TCanvas;Ink,Back:TColor;Y,S:Integer;Group:string;
@@ -499,8 +572,10 @@ Begin
   If FMedia=Nil Then
     Begin
       FMedia := TRecordingListForm.CreateList(Self);
+      FMedia.AutoAdjustLayout(lapAutoAdjustForDPI,FMedia.PixelsPerInch,PixelsPerInch,1,1);
       FMedia.EmbedIn(FMediaPage);
       FMedia.AttachChrome(FHeadActions,FFooter);FMedia.OnCountChanged:=@MediaChanged;
+      FMedia.ShowChrome(IsFileView);
     End;
   Result := FMedia;
 End;
@@ -510,25 +585,27 @@ Begin
 End;
 Procedure TClockSettingsForm.ShowFiles(Kind:TMediaKind;Const Folder,Excluded,SelectedPath:String);
 Begin
-  FNavigation.ItemIndex := 1-Ord(Kind);
-  NavigationChanged(Nil,False);
-  MediaList.Reload(Folder,Excluded,SelectedPath);
+  BeginPageUpdate;
+  try
+    SetMediaContext(Folder,Excluded);FMediaSelection:=SelectedPath;FMediaDirty:=True;
+    SelectNavigation(1-Ord(Kind));NavigationChanged(Nil,False);
+  finally EndPageUpdate;end;
 End;
 Procedure TClockSettingsForm.SelectSettings;
 Begin
-  FNavigation.ItemIndex := 2;
+  SelectNavigation(2);
   NavigationChanged(Nil,False);
 End;
 Procedure TClockSettingsForm.SelectToolPage(Index:Integer);
 Begin
-  FNavigation.ItemIndex := EnsureRange(Index,0,9);
+  SelectNavigation(EnsureRange(Index,0,9));
   NavigationChanged(Nil,False);
 End;
 Procedure TClockSettingsForm.SelectClock(C:TClockInstance);
 Begin
-  FNavigation.ItemIndex := 7;
-  NavigationChanged(Nil,False);
-  If C<>Nil Then FClocks.SelectInstance(C);
+  BeginPageUpdate;
+  try SelectNavigation(7);NavigationChanged(Nil,False);If C<>Nil Then FClocks.SelectInstance(C);
+  finally EndPageUpdate;end;
 End;
 Procedure TClockSettingsForm.Browse(Sender:TObject);
 

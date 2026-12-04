@@ -1,7 +1,7 @@
 program CaptureEditOverlayTests;
 {$mode objfpc}{$H+}{$codepage utf8}
 uses Interfaces,Forms,Classes,SysUtils,Types,Windows,Graphics,Controls,StdCtrls,
- ExtCtrls,Buttons,Menus,FPImage,IntfGraphics,ScreenSelector,ActionShortcuts,CaptureIcons;
+ ExtCtrls,Buttons,Menus,FPImage,IntfGraphics,ScreenSelector,ActionShortcuts,CaptureIcons,V16Style,AnnotationCursor;
 type
  TCommands=class
   Count:Integer;Action:TCaptureAction;Pixels:QWord;Width,Height:Integer;Sample0,Sample1:TColor;
@@ -154,6 +154,31 @@ begin
  Check(IsWindow(MaskWindow)and ToolsItem.Checked,'changing colors preserves the temporary mask and required toolbar');
  Picture.OnDblClick(Picture);Check((Commands.Count=3)and(Commands.Action=caCopy),'colored annotations complete through the same double click copy action');CheckReleased;
 end;
+procedure ToolCursorAndButtonRegression;
+const Captions:array[0..4]of string=('贴到屏幕','提取文本','保存','复制','关闭');
+var K,PPI:Integer;B:TButton;Info:TIconInfo;Mask:Windows.TBitmap;Cursor:HCURSOR;
+begin
+ OpenEditor;
+ for K:=0 to High(Captions)do begin
+  B:=FindButton(Editor,Captions[K]);Check((B is TV16Button)and TV16Button(B).Dark,'capture action uses the dark rounded native button');
+  Check((Abs(B.Font.Height)=MulDiv(11,Tools.PixelsPerInch,96))and(B.Height=MulDiv(27,Tools.PixelsPerInch,96)),'capture action uses compact 11px text and consistent 27px height');
+ end;
+ Check(TV16Button(PinButton).Primary,'explicit pin is visually highlighted');
+ Pen.Click;Check(Picture.Cursor>=24000,'selecting the pen changes the actual image control cursor');
+ TextTool.Click;Check(Picture.Cursor=crIBeam,'selecting text uses the text caret cursor');
+ for K:=0 to Editor.ComponentCount-1 do if(Editor.Components[K]is TSpeedButton)and(TSpeedButton(Editor.Components[K]).Hint='移动图片')then TSpeedButton(Editor.Components[K]).Click;
+ Check(Picture.Cursor=crSizeAll,'move tool restores the move cursor');
+ for K:=0 to 2 do begin
+  PPI:=96+K*48;Cursor:=Screen.Cursors[PenToolCursor(PPI)];FillChar(Info,SizeOf(Info),0);
+  Check(GetIconInfo(Cursor,Info),'pen cursor is a real Windows cursor at '+IntToStr(PPI)+' DPI');
+  try
+   FillChar(Mask,SizeOf(Mask),0);Windows.GetObject(Info.hbmMask,SizeOf(Mask),@Mask);
+   Check((Info.hbmColor=0)and(Mask.bmWidth=MulDiv(32,PPI,96))and(Mask.bmHeight=MulDiv(64,PPI,96)),'pen cursor scales its native mask rather than drawing a crosshair');
+   Check((Info.xHotspot=DWORD(MulDiv(3,PPI,96)))and(Info.yHotspot=DWORD(MulDiv(29,PPI,96))),'pen hotspot stays at the actual tip');
+  finally if Info.hbmMask<>0 then DeleteObject(Info.hbmMask);if Info.hbmColor<>0 then DeleteObject(Info.hbmColor);end;
+ end;
+ Editor.Close;CheckReleased;
+end;
 begin
  Application.Initialize;Previous:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');Base:=ExpandFileName('lib\tests\capture-edit-overlay-'+IntToStr(GetCurrentProcessID));ForceDirectories(Base);SetEnvironmentVariableW('LOCALAPPDATA',PWideChar(UTF8Decode(Base)));
  Desktop:=TBitmap.Create;Image:=TBitmap.Create;Commands:=TCommands.Create;Editor:=nil;Settings:=nil;
@@ -173,7 +198,7 @@ begin
    Action:=caFree;Tools.OnClose(Tools,Action);Menu.OnPopup(Menu);Check((Action=Forms.caNone)and ToolsItem.Checked,'closing the toolbar is rejected while capture remains temporary');CheckHole(ToolsWindow,'a rejected toolbar close preserves its mask hole');
    Pen.Click;Picture.OnMouseDown(Picture,mbLeft,[],10,30);Picture.OnMouseMove(Picture,[ssLeft],70,30);Picture.OnMouseUp(Picture,mbLeft,[],70,30);Check(IsWindow(MaskWindow),'annotation keeps the outside mask alive');
    Picture.OnDblClick(Picture);Check((Commands.Count=3)and(Commands.Action=caCopy)and(Commands.Pixels<>SourceHash),'double click copies the annotated image exactly once and finishes editing');CheckReleased;
-   ColorRegression;
+   ColorRegression;ToolCursorAndButtonRegression;
    OpenEditor;GetWindowRect(EditorWindow,SavedRect);PinButton.Click;
    Check((Editor.Caption='截图 · 拖动图片移动')and not IsWindow(MaskWindow),'explicit pin commits the image and destroys the outside mask');Check(not Tools.Visible,'explicit pin folds the annotation toolbar');
    Check(EqualRect(Editor.BoundsRect,SavedRect),'explicit pin preserves the image position and dimensions');Menu.OnPopup(Menu);Check(not PinItem.Visible and not ToolsItem.Checked,'committed pin exposes the resting image menu');

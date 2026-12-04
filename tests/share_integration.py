@@ -144,21 +144,60 @@ try:
 
     headers = auth()
     switching = partial_upload(headers, 'switch-canceled.txt')
+    original_url = u.geturl()
+    download_data = bytes(range(256)) * 32768
+    (folder / 'large-download.bin').write_bytes(download_data)
+    downloading = http.client.HTTPConnection(u.hostname, u.port, timeout=10)
+    downloading.request('GET', u.path + 'large-download.bin')
+    download_response = downloading.getresponse()
+    prefix = download_response.read(1024)
     switched_at = time.monotonic()
     command('upload-off')
     assert time.monotonic() - switched_at < 2, 'Live upload blocked settings switch'
+    assert u.geturl() == original_url, 'Upload permission changed the sharing address'
+    rejected = http.client.HTTPResponse(switching)
+    rejected.begin()
+    assert rejected.status == 403, 'In-progress upload was not revoked'
+    rejected.read()
     switching.close()
-    assert not [p for p in folder.glob('.upload-*.part')]
+    deadline = time.monotonic() + 2
+    while list(folder.glob('.upload-*.part')) and time.monotonic() < deadline:
+        time.sleep(.02)
+    assert not list(folder.glob('.upload-*.part'))
     assert not (folder / 'switch-canceled.txt').exists()
+    assert download_response.status == 200 and prefix + download_response.read() == download_data
+    downloading.close()
+    assert req('GET', path) == (200, data), 'Existing download URL stopped working'
     assert b'id="drop"' not in req('GET')[1]
     assert req('PUT', 'disabled.txt', b'denied', headers)[0] == 403
     command('upload-on')
-    headers = auth()
+    assert u.geturl() == original_url
+    # Reuse the pre-toggle CSRF token to prove neither token nor session rotated.
     assert req('PUT', 'reenabled.txt', b'accepted', headers)[0] == 201
+    epoch = partial_upload(headers, 'old-permit-must-not-resume.txt')
+    command('upload-off')
+    command('upload-on')
+    assert u.geturl() == original_url
+    try:
+        epoch.sendall(b'x' * (1000000 - len(b'partially received data')))
+        epoch.shutdown(socket.SHUT_WR)
+    except OSError:
+        pass
+    rejected = http.client.HTTPResponse(epoch)
+    rejected.begin()
+    assert rejected.status == 403, 'An old upload permit revived after off/on'
+    rejected.read()
+    epoch.close()
+    assert not (folder / 'old-permit-must-not-resume.txt').exists()
+    assert req('PUT', 'fresh-permit.txt', b'new request accepted', headers)[0] == 201
+    command('configure-upload-off')
+    assert u.geturl() == original_url and req('PUT', 'after-save.txt', b'no', headers)[0] == 403
+    command('upload-on')
+    assert u.geturl() == original_url
     command('restart')
     headers = auth()
     assert req('GET', 'reenabled.txt') == (200, b'accepted')
-    print('PASS upload switch and stop/start remain usable on the same port', flush=True)
+    print('PASS live permission revokes partial and old-epoch PUTs; URL/CSRF/downloads stay valid; new uploads recover', flush=True)
 
     outside = folder.parent / (folder.name + '-outside')
     outside.mkdir()

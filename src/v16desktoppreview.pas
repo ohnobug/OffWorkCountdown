@@ -2,7 +2,7 @@ unit V16DesktopPreview;
 {$mode objfpc}{$H+}{$codepage utf8}
 interface
 uses Classes,SysUtils,Types,Math,Windows,Forms,Controls,Graphics,ExtCtrls,StdCtrls,
-  WidgetModel,WidgetRenderer,V16Style,AlphaWidgetRaster,ClockLayoutSession,DesktopWallpaperImage;
+  WidgetModel,WidgetRenderer,V16Style,AlphaWidgetRaster,ClockLayoutSession,DesktopWallpaperImage,Menus;
 type
   TClockLayoutStage=class(TForm)
   private
@@ -12,6 +12,9 @@ type
     FScaleText:TLabel;FResizing:Integer;FResizeStart:TClockLayoutState;FResizeDown:TPoint;
     FBackdrop:TBitmap;FWallpaper:TDesktopWallpaperImage;FVirtual:TRect;
     FDisabledIDs:TStringList;FChanging:Boolean;
+    FContextMenu:TPopupMenu;
+    procedure ContextAction(Sender:TObject);
+    function HitModel(X,Y:Integer):TClockInstance;
     procedure DrawWall(Sender:TObject);
     procedure Tick(Sender:TObject);
     procedure SaveClick(Sender:TObject);
@@ -35,20 +38,22 @@ type
     procedure SelectMonitor(Index:Integer;MoveSelected:Boolean=True);
     function WidgetRect(M:TClockInstance):TRect;
     procedure RenderScene(TargetCanvas:TCanvas);
+    function ContextMenuAt(X,Y:Integer):TPopupMenu;
     property Session:TClockLayoutSession read FSession;
+    property SelectedClock:TClockInstance read FSelected;
   end;
 function EditClockDesktopLayout(Owner:TComponent;Collection:TClockCollection;const SelectedID:string=''):Boolean;
 procedure ShowClockDesktopPreview(Owner:TComponent;Collection:TClockCollection);
 implementation
-uses ActionShortcuts;
+uses ActionShortcuts,ClockDraftDialog;
 function MonitorDPI(M:HMONITOR;Kind:Integer;out X,Y:UINT):HRESULT;stdcall;
   external 'shcore.dll' name 'GetDpiForMonitor';
 constructor TClockLayoutStage.CreateEditor(AOwner:TComponent;Collection:TClockCollection;const SelectedID:string);
-var I,Initial:Integer;DX,DY:UINT;R:TRect;P:TPoint;S:string;
+var I,Initial:Integer;DX,DY:UINT;R:TRect;P:TPoint;S:string;Item:TMenuItem;
 begin
   inherited CreateNew(AOwner);Name:='ClockLayoutStage';Caption:='调整时钟桌面布局';
   FResizing:=-1;
-  BorderStyle:=bsNone;Position:=poDesigned;Scaled:=False;KeyPreview:=True;
+  BorderStyle:=bsNone;ShowInTaskbar:=stNever;Position:=poDesigned;Scaled:=False;KeyPreview:=True;
   PopupMode:=pmExplicit;PopupParent:=nil;DoubleBuffered:=True;Color:=clBlack;
   FDisabledIDs:=TStringList.Create;FSession:=TClockLayoutSession.Create(Collection);
   FBackdrop:=TBitmap.Create;FWallpaper:=TDesktopWallpaperImage.Create;
@@ -83,6 +88,11 @@ begin
   FCancel:=TV16Button.Create(Self);FCancel.Name:='ClockLayoutCancel';FCancel.Parent:=FBar;FCancel.Caption:='取消';FCancel.OnClick:=@CancelClick;
   // Neither Default nor Cancel is set: disabled/remapped Enter/Esc must remain disabled.
   FEnable:=TV16CheckBox.Create(Self);FEnable.Name:='ClockLayoutEnable';FEnable.Parent:=FBar;FEnable.Caption:='保存时启用此时钟';FEnable.OnClick:=@EnableChanged;
+  FContextMenu:=TPopupMenu.Create(Self);FContextMenu.Name:='ClockLayoutContext';FContextMenu.AutoPopup:=False;
+  for I:=0 to 3 do begin Item:=TMenuItem.Create(FContextMenu);Item.Tag:=I;
+    case I of 0:Item.Caption:='配置此时钟';1:Item.Caption:='锁定位置';2:Item.Caption:='鼠标穿透';3:Item.Caption:='删除';end;
+    Item.OnClick:=@ContextAction;FContextMenu.Items.Add(Item);
+  end;
   SelectMonitor(Initial,False);
   FTick:=TTimer.Create(Self);FTick.Interval:=200;FTick.OnTimer:=@Tick;
 end;
@@ -109,7 +119,7 @@ begin
   FBar.SetBounds((ClientWidth-W)div 2,TopY,W,H);
   FMonitor.SetBounds(Gap,Gap,Math.Max(50,W-4*Gap-2*BW-MulDiv(54,D,96)),CH);
   FScaleText.SetBounds(FMonitor.Left+FMonitor.Width+Gap,Gap,MulDiv(44,D,96),CH);
-  if FSelected<>nil then FScaleText.Caption:=IntToStr(FSelected.Scale)+'%';
+  if FSelected<>nil then FScaleText.Caption:=IntToStr(FSelected.Scale)+'%'else FScaleText.Caption:='';
   FCancel.SetBounds(W-Gap-BW,Gap,BW,CH);FSave.SetBounds(FCancel.Left-Gap-BW,Gap,BW,CH);
   FEnable.SetBounds(Gap,Gap+CH+MulDiv(5,D,96),W-2*Gap,MulDiv(22,D,96));FBar.BringToFront;
   FSave.Hint:=EditorShortcutCaption(eaConfirm);FSave.ShowHint:=FSave.Hint<>'';
@@ -138,7 +148,9 @@ begin
   Result:=Types.Rect(0,0,0,0);if FSelected=nil then Exit;R:=WidgetRect(FSelected);
   case Corner of
     0:P:=Types.Point(R.Left,R.Top);1:P:=Types.Point(R.Right,R.Top);
-    2:P:=Types.Point(R.Right,R.Bottom);else P:=Types.Point(R.Left,R.Bottom);
+    2:P:=Types.Point(R.Right,R.Bottom);3:P:=Types.Point(R.Left,R.Bottom);
+    4:P:=Types.Point((R.Left+R.Right)div 2,R.Top);5:P:=Types.Point(R.Right,(R.Top+R.Bottom)div 2);
+    6:P:=Types.Point((R.Left+R.Right)div 2,R.Bottom);else P:=Types.Point(R.Left,(R.Top+R.Bottom)div 2);
   end;
   Size:=Math.Max(8,MulDiv(8,FDisplays[FMonitor.ItemIndex].DPI,96));
   Result:=Types.Rect(P.X-Size div 2,P.Y-Size div 2,P.X+(Size+1)div 2,P.Y+(Size+1)div 2);
@@ -147,7 +159,32 @@ function TClockLayoutStage.CornerAt(X,Y:Integer):Integer;
 var I:Integer;
 begin
   Result:=-1;if(FSelected=nil)or not VisibleModel(FSelected)then Exit;
-  for I:=0 to 3 do if PtInRect(HandleRect(I),Types.Point(X,Y))then Exit(I);
+  for I:=0 to 7 do if PtInRect(HandleRect(I),Types.Point(X,Y))then Exit(I);
+end;
+function TClockLayoutStage.HitModel(X,Y:Integer):TClockInstance;
+var I:Integer;M:TClockInstance;
+begin Result:=nil;for I:=FSession.Count-1 downto 0 do begin M:=FSession.Item(I);if VisibleModel(M)and PtInRect(WidgetRect(M),Types.Point(X,Y))then Exit(M);end;end;
+function TClockLayoutStage.ContextMenuAt(X,Y:Integer):TPopupMenu;
+begin
+  Result:=nil;FSelected:=HitModel(X,Y);SyncEnable;LayoutToolbar;FWall.Invalidate;
+  if FSelected=nil then Exit;
+  FContextMenu.Items[1].Checked:=FSelected.Locked;FContextMenu.Items[2].Checked:=FSelected.ClickThrough;Result:=FContextMenu;
+end;
+procedure TClockLayoutStage.ContextAction(Sender:TObject);
+var M:TClockInstance;R:TRect;P:TPoint;
+begin
+  M:=FSelected;if M=nil then Exit;
+  case TMenuItem(Sender).Tag of
+    0:if EditClockDraft(Self,M,FSession.Source.Template(M.TemplateIndex).Name)then begin
+      if not M.Enabled then FSelected:=nil else begin
+        R:=WidgetRect(M);P:=ClockLayoutClamp(Types.Point(M.X,M.Y),R.Right-R.Left,R.Bottom-R.Top,FDisplays[FMonitor.ItemIndex].WorkArea);M.X:=P.X;M.Y:=P.Y;
+      end;
+    end;
+    1:M.Locked:=not M.Locked;
+    2:M.ClickThrough:=not M.ClickThrough;
+    3:begin FSelected:=nil;FDragging:=nil;FResizing:=-1;SetCaptureControl(nil);FSession.Remove(M);end;
+  end;
+  SyncEnable;LayoutToolbar;FWall.Invalidate;
 end;
 procedure TClockLayoutStage.DrawWall(Sender:TObject);
 begin RenderScene(FWall.Canvas);end;
@@ -164,12 +201,13 @@ begin
   if(FSelected<>nil)and VisibleModel(FSelected)then begin
     R:=WidgetRect(FSelected);TargetCanvas.Pen.Color:=V16Blue;TargetCanvas.Pen.Width:=1;TargetCanvas.Brush.Style:=bsClear;TargetCanvas.Rectangle(R);
     TargetCanvas.Brush.Style:=bsSolid;TargetCanvas.Brush.Color:=clWhite;
-    for I:=0 to 3 do TargetCanvas.Rectangle(HandleRect(I));
+    for I:=0 to 7 do TargetCanvas.Rectangle(HandleRect(I));
   end;
 end;
 procedure TClockLayoutStage.Down(Sender:TObject;Button:TMouseButton;Shift:TShiftState;X,Y:Integer);
-var I:Integer;M:TClockInstance;R:TRect;
+var I:Integer;M:TClockInstance;R:TRect;Popup:TPopupMenu;P:TPoint;
 begin
+  if Button=mbRight then begin Popup:=ContextMenuAt(X,Y);if Popup<>nil then begin P:=FWall.ClientToScreen(Types.Point(X,Y));Popup.PopUp(P.X,P.Y);end;Exit;end;
   if Button<>mbLeft then Exit;
   I:=CornerAt(X,Y);if I>=0 then begin
     FDragging:=FSelected;FResizing:=I;FResizeStart:=ClockLayoutSnapshot(FSelected);FResizeDown:=Types.Point(X,Y);
@@ -181,12 +219,14 @@ begin
       FSelected:=M;FDragging:=M;FResizing:=-1;FDelta:=Types.Point(X-R.Left,Y-R.Top);SyncEnable;SetCaptureControl(FWall);FBar.Hide;FWall.Invalidate;Exit;
     end;
   end;
+  FSelected:=nil;SyncEnable;LayoutToolbar;FWall.Invalidate;
 end;
 procedure TClockLayoutStage.Move(Sender:TObject;Shift:TShiftState;X,Y:Integer);
 var Mon:TClockLayoutMonitor;R:TRect;P:TPoint;I:Integer;Resized:TClockLayoutState;
 begin
   if FDragging=nil then begin
-    I:=CornerAt(X,Y);if I in[0,2]then FWall.Cursor:=crSizeNWSE else if I in[1,3]then FWall.Cursor:=crSizeNESW else begin
+    I:=CornerAt(X,Y);if I in[0,2]then FWall.Cursor:=crSizeNWSE else if I in[1,3]then FWall.Cursor:=crSizeNESW
+    else if I in[4,6]then FWall.Cursor:=crSizeNS else if I in[5,7]then FWall.Cursor:=crSizeWE else begin
       FWall.Cursor:=crDefault;for I:=FSession.Count-1 downto 0 do if VisibleModel(FSession.Item(I))and PtInRect(WidgetRect(FSession.Item(I)),Types.Point(X,Y))then begin FWall.Cursor:=crSizeAll;Break;end;
     end;Exit;
   end;
@@ -208,6 +248,7 @@ procedure TClockLayoutStage.CancelClick(Sender:TObject);begin ModalResult:=mrCan
 procedure TClockLayoutStage.KeyDown(var Key:Word;Shift:TShiftState);
 begin
   if FMonitor.DroppedDown then begin inherited;Exit;end;
+  if Key=VK_DELETE then begin if FSelected<>nil then ContextAction(FContextMenu.Items[3]);Key:=0;Exit;end;
   if EditorShortcutMatches(eaCancel,Key,Shift)then begin ModalResult:=mrCancel;Key:=0;Exit;end;
   if EditorShortcutMatches(eaConfirm,Key,Shift)then begin ModalResult:=mrOK;Key:=0;Exit;end;
   // Native dialog/button handling must not revive the old defaults after a

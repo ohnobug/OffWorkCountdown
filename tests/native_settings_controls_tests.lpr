@@ -2,7 +2,7 @@ program NativeSettingsControlsTests;
 {$mode objfpc}{$H+}{$codepage utf8}
 {$R ../app.res}
 uses Interfaces,Forms,Classes,SysUtils,Types,Windows,Controls,StdCtrls,
-  SettingsDialog,AppConfig,V16Style,DesktopServices;
+  SettingsDialog,AppConfig,V16Style,DesktopServices,TestWindowIsolation;
 var F:TClockSettingsForm;Base:string;Checks,I,J,N,ButtonCount,PPI:Integer;O:TComponent;
   Button:TButton;Number:TV16NumberEdit;Failed:Boolean;Saved:string;
   MinButton,CloseButton:TV16Button;
@@ -12,6 +12,7 @@ begin
   Application.Initialize;
   Base:=ExpandFileName('lib\tests\native-settings-controls-'+IntToStr(GetCurrentProcessId));ForceDirectories(Base);
   SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));F:=nil;
+  InitializeTestDesktopServices;HideTestApplicationWindow;
   try
     try
       F:=TClockSettingsForm.CreateSettings(nil,LoadConfig);F.Position:=poDesigned;F.ShowInTaskbar:=stNever;F.SetBounds(20000,20000,F.Width,F.Height);

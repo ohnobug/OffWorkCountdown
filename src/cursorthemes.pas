@@ -21,13 +21,13 @@ Type
     Private FThemes: array Of TCursorTheme;
       FBackup: array[0..16] Of HCURSOR;
       FSelected,FScale: Integer;
-      FEnabled,FAnimated,FOwnsSystem: Boolean;
+      FEnabled,FAnimated,FOwnsSystem,FSystemCursorChangesAllowed: Boolean;
       FX,FY: array[0..16] Of Integer;
       Function MakeCursor(Role,Frame:Integer): TMemoryStream;
       Procedure WriteANI(Const Path:String; Role:Integer);
       Procedure MarkDirty(Value:Boolean);
     Public
-      constructor Create;
+      constructor Create(AllowSystemCursorChanges:Boolean=True);
       destructor Destroy;
       override;
       Function Count: Integer;
@@ -44,6 +44,7 @@ Type
       property Scale: Integer read FScale write FScale;
       property Animated: Boolean read FAnimated write FAnimated;
       property Enabled: Boolean read FEnabled;
+      property SystemCursorChangesAllowed:Boolean read FSystemCursorChangesAllowed;
   End;
 
 Implementation
@@ -65,7 +66,7 @@ Procedure Four(S:TStream;Const C:AnsiString);
 Begin
   S.WriteBuffer(C[1],4);
 End;
-constructor TCursorManager.Create;
+constructor TCursorManager.Create(AllowSystemCursorChanges:Boolean);
 
 Const DraftHotspots:array[0..16]of Integer=(2,2,20,20,20,20,2,20,20,20,20,20,20,2,2,2,2);
 Var S: TStringList;
@@ -73,12 +74,12 @@ Var S: TStringList;
   O,Q: TJSONObject;
   I,J,X,Y: Integer;
 Begin
-  inherited;
+  inherited Create;FSystemCursorChangesAllowed:=AllowSystemCursorChanges;
   FScale := 100;
   FAnimated := True;
   O := LoadState('cursor');
   Try
-    If O.Get('dirty',False) Then begin
+    If O.Get('dirty',False)and FSystemCursorChangesAllowed Then begin
       if not SystemParametersInfoW($57,0,Nil,0)then RaiseLastOSError;
       MarkDirty(False);
     end;
@@ -353,6 +354,7 @@ Var I: Integer;
   S: TMemoryStream;
   C: array[0..16] Of HCURSOR;
 Begin
+  if not FSystemCursorChangesAllowed then begin FEnabled:=True;Save;Exit;end;
   FillChar(C,SizeOf(C),0);
   ForceDirectories(ExtractFilePath(StatePath('cursor'))+'cursors');
   Try
@@ -404,6 +406,10 @@ Procedure TCursorManager.Restore(Disable:Boolean);
 Var I: Integer;
   C: HCURSOR;
 Begin
+  if not FSystemCursorChangesAllowed then begin
+    if Disable then begin FEnabled:=False;Save;end;
+    Exit;
+  end;
   If FOwnsSystem Then
     For I:=0 To 16 Do
       If FBackup[I]<>0 Then
@@ -421,7 +427,7 @@ Begin
 End;
 Procedure TCursorManager.Save;
 
-Var O: TJSONObject;
+Var O,Previous: TJSONObject;
   I: Integer;
 Begin
   O := TJSONObject.Create;
@@ -431,7 +437,12 @@ Begin
     O.Add('scale',FScale);
     O.Add('animated',FAnimated);
     O.Add('enabled',FEnabled);
-    O.Add('dirty',FEnabled);
+    if FSystemCursorChangesAllowed then O.Add('dirty',FEnabled)
+    else begin
+      // A non-mutating manager can persist the requested enabled preference,
+      // but must not claim that it changed or restored the system scheme.
+      Previous:=LoadState('cursor');try O.Add('dirty',Previous.Get('dirty',False));finally Previous.Free;end;
+    end;
     For I:=0 To 16 Do
       Begin
         O.Add('hotx'+IntToStr(I),FX[I]);

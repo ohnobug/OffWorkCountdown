@@ -5,10 +5,29 @@ Program V16Probe;
 
 Uses Interfaces,Forms,SysUtils,Classes,Types,Math,Windows,Graphics,Controls,StdCtrls,LMessages,SettingsDialog,
 AppConfig,V16ScrollBox,V16Pages,
-DesktopServices,WidgetModel,WidgetRenderer,V16Storage,NativeShare,CursorThemes,fpjson,TypInfo;
+DesktopServices,WidgetModel,WidgetRenderer,V16Storage,NativeShare,CursorThemes,fpjson,TypInfo,TestWindowIsolation,
+ToolsConfig,ConfigStore,RecordingLibrary,WinMediaFoundation;
 
 type TControlAccess=class(TControl)
   public property Font;
+end;
+TDemoMovie=class(TThread)
+  public Path,ErrorText:string;
+  protected procedure Execute;override;
+end;
+procedure TDemoMovie.Execute;
+var Writer:TMFVideoWriter;Pixels:array of DWORD;K,N:Integer;
+begin
+  try
+    MFThreadStartup;
+    try
+      SetLength(Pixels,320*180);Writer:=TMFVideoWriter.Create(Path,320,180,10,500000);
+      try
+        for K:=0 to 9 do begin for N:=0 to High(Pixels)do Pixels[N]:=$00306090+DWORD(K shl 16);Writer.WriteRGB32(@Pixels[0],Length(Pixels)*4,Int64(K)*1000000,1000000);end;
+        Writer.Finish;
+      finally Writer.Free;end;
+    finally MFThreadShutdown;end;
+  except on E:Exception do ErrorText:=E.Message;end;
 end;
 
 Var Settings: TClockSettingsForm;
@@ -21,6 +40,27 @@ Var Settings: TClockSettingsForm;
   C: TClockInstance;
   Share: TNativeShare;
   SC: TShareConfig;
+procedure SeedDemoMedia;
+var Config:TDesktopToolsConfig;LibraryIndex:TRecordingLibrary;Empty:TJSONArray;
+  B:TBitmap;P:TPortableNetworkGraphic;Movie:TDemoMovie;
+  K:Integer;Path:string;
+begin
+  // Never scan the user's Pictures/Videos directories while producing docs.
+  Config:=LoadToolsConfig;Config.ScreenshotDir:=Base+'\demo-screenshots';Config.RecordDir:=Base+'\demo-recordings';
+  ForceDirectories(Config.ScreenshotDir);ForceDirectories(Config.RecordDir);SaveToolsConfig(Config);
+  Empty:=TJSONArray.Create;try SaveConfigValue('mediaLibrary',Empty);finally Empty.Free;end;
+  LibraryIndex:=TRecordingLibrary.Create(ConfigFileName);B:=TBitmap.Create;P:=TPortableNetworkGraphic.Create;
+  try
+    B.SetSize(640,360);
+    for K:=1 to 3 do begin
+      B.Canvas.Brush.Color:=RGB(30+K*15,60+K*20,100+K*25);B.Canvas.FillRect(0,0,640,360);
+      Path:=Config.ScreenshotDir+'\示例截图-'+IntToStr(K)+'.png';P.Assign(B);P.SaveToFile(Path);LibraryIndex.Add(Path,0,640,360);
+    end;
+    Path:=Config.RecordDir+'\示例录像.mp4';Movie:=TDemoMovie.Create(True);
+    try Movie.Path:=Path;Movie.Start;Movie.WaitFor;if Movie.ErrorText<>''then raise Exception.Create(Movie.ErrorText);finally Movie.Free;end;
+    LibraryIndex.Add(Path,1000,320,180);
+  finally P.Free;B.Free;LibraryIndex.Free;end;
+end;
 Procedure Check(OK:Boolean;Const S:String);
 Begin
   If Not OK Then raise Exception.Create(S);
@@ -129,11 +169,13 @@ Begin
   Settings.Hide;
 End;
 Begin
-  Application.Initialize;
+  Application.Initialize;HideTestApplicationWindow;
   Base := ExpandFileName('lib\tests\v16');
   ForceDirectories(Base);
   SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));
   Try
+  if(ParamStr(1)<>'share')and(ParamStr(1)<>'cursor')then SeedDemoMedia;
+  InitializeTestDesktopServices(ParamStr(1)='cursor');HideTestApplicationWindow;
     If ParamStr(1)='share' Then
       Begin
         Share := TNativeShare.Create;

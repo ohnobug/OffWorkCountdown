@@ -3,7 +3,7 @@ program ToolsUITests;
 {$R ../app.res}
 uses Interfaces, Forms, Classes, SysUtils, Types, Windows, Graphics, Controls,
   StdCtrls, ComCtrls, RegionPicker, RecordingLibrary, RecordingListForm, SettingsDialog, V16Pages,
-  AppConfig, ToolsConfig, CaptureIcons, LMessages,Menus,CommCtrl,V16Style;
+  AppConfig, ToolsConfig, CaptureIcons, LMessages,Menus,CommCtrl,V16Style,TestWindowIsolation;
 type TDriver=class
   Starts:Integer; Bounds:TRect;
   LastCommand:TRegionCommand;
@@ -95,6 +95,7 @@ begin
   Application.Initialize; Base:=ExpandFileName('lib\tests\ui-'+IntToStr(GetCurrentProcessId)); ForceDirectories(Base);
   OldBase:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA'); OldProfile:=SysUtils.GetEnvironmentVariable('USERPROFILE');
   SetEnvironmentVariable('LOCALAPPDATA',PChar(Base)); SetEnvironmentVariable('USERPROFILE','C:\Users\Example');
+  InitializeTestDesktopServices;HideTestApplicationWindow;
   try
     Movie:=Base+'\录像.mp4'; Shot:=Base+'\截图.png'; Touch(Movie); Touch(Shot); Touch(Base+'\saving.mp4'); Touch(Base+'\ignore.txt');
     L:=TRecordingLibrary.Create(Base+'\index.json');
@@ -109,14 +110,14 @@ begin
       for I:=0 to L.Count-1 do if L[I].Kind=mkRecording then Check((L[I].DurationMS=5123)and(L[I].Width=320),'recording metadata survives restart');
       SysUtils.DeleteFile(Shot); L.Refresh(Base,Base+'\saving.mp4'); Check(L.Count=1,'missing files leave list without deleting other media');
     finally L.Free; end;
-    Driver:=TDriver.Create; Picker:=TRegionPicker.CreatePicker(Types.Rect(100,100,500,400),'开始推流');
+    Driver:=TDriver.Create;Picker:=TRegionPicker.CreatePicker(Types.Rect(100,100,500,400),'开始推流',True);
     try
       Picker.OnStart:=@Driver.Start; Region:=CreateRectRgn(0,0,0,0); GetWindowRgn(Picker.Handle,Region);
       Check(not PtInRegion(Region,100,100),'region frame has a real input hole for live desktop'); DeleteObject(Region);
       Check(Driver.Starts=0,'preparing region does not start streaming'); Picker.Start;
       Check((Driver.Starts=1)and(Driver.Bounds.Left=100)and(Driver.Bounds.Right=500),'start uses selected screen coordinates');
       Picker.OnAction:=@Driver.Action; Picker.UpdateSession('直播中','复制地址',True,True);
-      Check(Picker.Active and Picker.Visible,'active session keeps the outline and attached controls visible');
+      Check(Picker.Active and not Picker.Visible and not Picker.Toolbar.Visible,'active offscreen fixture retains session without showing a user-facing outline');
       Picker.OnMouseDown(Picker,mbLeft,[],1,1); Picker.OnMouseMove(Picker,[ssLeft],30,30);
       Check((Picker.Region.Left=100)and(Picker.Region.Right=500),'active region stays fixed to encoder coordinates');
       Picker.Start; Check((Driver.Starts=1)and(Driver.LastCommand=rcStop),'live primary control stops an active session without restarting it');

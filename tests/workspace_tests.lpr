@@ -1,7 +1,7 @@
 program WorkspaceTests;
 {$mode objfpc}{$H+}{$codepage utf8}
 {$R ../app.res}
-uses Interfaces, Forms, Classes, SysUtils, Windows, StdCtrls, Controls, SettingsDialog, DesktopTools, ToolsConfig, AppConfig;
+uses Interfaces, Forms, Classes, SysUtils, Windows, StdCtrls, Controls, SettingsDialog, DesktopTools, ToolsConfig, AppConfig, TestWindowIsolation, WorkspaceWindowIsolation;
 type TDriver=class
   Applied:Integer;
   procedure SettingsChanged(Sender:TObject);
@@ -20,6 +20,7 @@ begin
   Application.Initialize; OldBase:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');
   Base:=ExpandFileName('lib\tests\workspace-'+IntToStr(GetCurrentProcessId)); ForceDirectories(Base);
   SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));
+  InitializeTestDesktopServices;InstallWorkspaceWindowIsolation;
   Driver:=TDriver.Create; Owner:=TForm.CreateNew(nil); Tools:=nil;
   try
     Config:=LoadToolsConfig; Config.ScreenshotKey:='Ctrl+Shift+F10'; Config.RecordKey:='Ctrl+Shift+F11';Config.RecordStopKey:=Config.RecordKey;Config.RecordPauseKey:=''; Config.LiveKey:='Ctrl+Shift+F13';Config.LiveStopKey:=Config.LiveKey;
@@ -49,6 +50,6 @@ begin
     Check(LoadToolsConfig.ScreenshotKey='Ctrl+Alt+F10','cancel does not overwrite saved values');
     Tools.ShowSettings(nil); Workspace:=FindWorkspace;
     Check(Workspace.ToolsValue.ScreenshotKey='Ctrl+Alt+F10','reopening configuration reloads saved values');
-  finally Tools.Free; Owner.Free; Driver.Free; SetEnvironmentVariable('LOCALAPPDATA',PChar(OldBase)); end;
+  finally Tools.Free; Owner.Free; Driver.Free; UninstallWorkspaceWindowIsolation; SetEnvironmentVariable('LOCALAPPDATA',PChar(OldBase)); end;
   WriteLn('PASS: ',Count,' workspace workflow checks');
 end.

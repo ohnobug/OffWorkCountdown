@@ -3,7 +3,7 @@ program LiveWorkflowTests;
 {$R ../app.res}
 uses Interfaces,Forms,Classes,SysUtils,Types,Windows,Graphics,Controls,StdCtrls,
  LMessages,fpjson,ToolsConfig,AppConfig,DesktopTools,SettingsDialog,ScreenSelector,
- RegionPicker,CaptureIcons,V16Storage;
+ RegionPicker,CaptureIcons,V16Storage,TestWindowIsolation,DesktopServices;
 type
  TRouteTools=class(TDesktopTools)
  public Recording,Publishing:Boolean;Hits:array[TGlobalAction]of Integer;
@@ -52,8 +52,10 @@ procedure TWorkflow.StartLivePublisher(const Bounds:TRect);begin Inc(Starts);Pub
 procedure TWorkflow.StopLivePublisher;begin Inc(Stops);Publishing:=False;end;
 procedure TWorkflow.WriteLiveClipboard(const Text:string);
 begin Inc(CopyAttempts);if CopyAttempts<=Failures then raise Exception.Create('test clipboard busy');Copied:=Text;end;
-function TWorkflow.CreateLivePicker(const Bounds:TRect):TRegionPicker;begin Result:=TRegionPicker.CreatePicker(Bounds,'开始推流',True);end;
-function TWorkflow.CreateRecordingPicker(const Bounds:TRect):TRegionPicker;begin Result:=TRegionPicker.CreatePicker(Bounds,'开始录屏',True);end;
+function TWorkflow.CreateLivePicker(const Bounds:TRect):TRegionPicker;
+begin Result:=TRegionPicker.CreatePicker(Bounds,'开始推流',True);HideTestApplicationWindow;Check(not IsWindowVisible(Result.Handle)and not IsWindowVisible(Result.Toolbar.Handle)and not IsWindowVisible(Result.ResizeGrip.Handle),'live factory creates only hidden preview windows');end;
+function TWorkflow.CreateRecordingPicker(const Bounds:TRect):TRegionPicker;
+begin Result:=TRegionPicker.CreatePicker(Bounds,'开始录屏',True);HideTestApplicationWindow;Check(not IsWindowVisible(Result.Handle)and not IsWindowVisible(Result.Toolbar.Handle)and not IsWindowVisible(Result.ResizeGrip.Handle),'recording factory creates only hidden preview windows');end;
 function TWorkflow.InteractiveSessionWindows:Boolean;begin Result:=False;end;
 function TWorkflow.CreateScreenshotSelector:TScreenSelector;
 var B:TBitmap;S:TCancelSelector;
@@ -82,10 +84,24 @@ function FrameButton(P:TRegionPicker;Kind,Tag:Integer):TCaptureIconButton;
 var K:Integer;
 begin Result:=nil;for K:=0 to P.Toolbar.ComponentCount-1 do if P.Toolbar.Components[K]is TCaptureIconButton then begin Result:=TCaptureIconButton(P.Toolbar.Components[K]);if(Result.Kind=Kind)and(Result.Tag=Tag)then Exit;end;Result:=nil;end;
 procedure OpenMenuOffscreen(B:TCaptureIconButton;P:TRegionPicker);
-begin B.Click;P.MenuCanvas.SetBounds(10000,10000,P.MenuCanvas.Width,P.MenuCanvas.Height);P.MenuCanvas.Show;end;
+var Area,Overlap:TRect;K:Integer;
+begin
+ // Keep the real menu HWND inside the isolated host as well as offscreen;
+ // LCL popup positioning can otherwise clamp a top-level menu back onscreen.
+ P.MenuCanvas.ParentWindow:=HWND(InitializeTestDesktopServices);
+ B.Click;P.MenuCanvas.SetBounds(0,0,P.MenuCanvas.Width,P.MenuCanvas.Height);
+ GetWindowRect(P.MenuCanvas.Handle,Area);
+ for K:=0 to Screen.MonitorCount-1 do if IntersectRect(Overlap,Area,Screen.Monitors[K].BoundsRect)then raise Exception.Create('Menu fixture intersects a visible monitor');
+ SetWindowLongPtrW(P.MenuCanvas.Handle,GWL_EXSTYLE,GetWindowLongPtrW(P.MenuCanvas.Handle,GWL_EXSTYLE)or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE);
+ P.MenuCanvas.Show;HideTestApplicationWindow;
+ GetWindowRect(P.MenuCanvas.Handle,Area);
+ for K:=0 to Screen.MonitorCount-1 do if IntersectRect(Overlap,Area,Screen.Monitors[K].BoundsRect)then raise Exception.Create('Shown menu fixture intersects a visible monitor');
+ Check((GetParent(P.MenuCanvas.Handle)=HWND(InitializeTestDesktopServices))and TestApplicationWindowIsolated,'real visible menu remains inside the isolated offscreen host');
+end;
 begin
  try
   Application.Initialize;OldBase:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');Base:=ExpandFileName('lib\live-frame-fix\workflow-'+IntToStr(GetCurrentProcessId)+'-'+IntToStr(GetTickCount64));ForceDirectories(Base);SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));
+  InitializeTestDesktopServices;HideTestApplicationWindow;
   Owner:=TForm.CreateNew(nil);Probe:=TForm.CreateNew(nil);Routes:=nil;Flow:=nil;
   try
    Owner.ShowInTaskbar:=stNever;Probe.ShowInTaskbar:=stNever;Owner.HandleNeeded;Probe.HandleNeeded;
@@ -130,6 +146,6 @@ begin
    Flow.LivePicker.SetRegion(Types.Rect(220,160,860,520));Flow.Free;Flow:=nil;O:=LoadState('live-frame');try Check((O.Get('left',-1)=220)and(O.Get('top',-1)=160)and(O.Get('width',0)=640)and(O.Get('height',0)=360),'live region persists all four geometry fields on discrete close');finally O.Free;end;
    R:=InitialLiveFrameRegion;Check((R.Right-R.Left=640)and(R.Bottom-R.Top=360),'next live preparation restores remembered dimensions');
    WriteLn('PASS ',Count,' live workflow and global routing checks (mock publisher, synthetic screen, mock clipboard)');
-  finally Flow.Free;Routes.Free;Probe.Free;Owner.Free;SetEnvironmentVariable('LOCALAPPDATA',PChar(OldBase));end;
+  finally Flow.Free;Routes.Free;Probe.Free;Owner.Free;StopServices;SetEnvironmentVariable('LOCALAPPDATA',PChar(OldBase));end;
  except on E:Exception do begin WriteLn(E.Message);Halt(1);end;end;
 end.

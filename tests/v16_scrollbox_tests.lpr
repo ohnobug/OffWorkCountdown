@@ -1,7 +1,7 @@
 program V16ScrollBoxTests;
 {$mode objfpc}{$H+}{$codepage utf8}
 uses Interfaces,Forms,Classes,SysUtils,Types,Math,Windows,Controls,ExtCtrls,StdCtrls,
-  Graphics,LMessages,V16ScrollBox;
+  Graphics,LMessages,V16ScrollBox,TestWindowIsolation;
 
 type
  TTestScrollBox=class(TV16ScrollBox)
@@ -37,7 +37,7 @@ end;
 
 begin
  try
-  Application.Initialize;F:=TForm.CreateNew(nil);Bitmap:=TBitmap.Create;PNG:=TPortableNetworkGraphic.Create;
+  Application.Initialize;HideTestApplicationWindow;F:=TForm.CreateNew(nil);Bitmap:=TBitmap.Create;PNG:=TPortableNetworkGraphic.Create;
   try
    F.BorderStyle:=bsNone;F.Position:=poDesigned;F.SetBounds(10000,10000,660,440);
    F.ShowInTaskbar:=stNever;F.Color:=$FBF8F6;F.Font.Name:='Microsoft YaHei UI';F.Font.Height:=-13;

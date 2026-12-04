@@ -15,6 +15,7 @@ type
     FState:TRecordingState;
     FError,FPath:string;
     FBounds:TRect;
+    FCaptureWidth,FCaptureHeight:Integer;
     FFPS:Integer;
     FCursor:Boolean;
     FPaused,FStop:LongInt;
@@ -28,6 +29,8 @@ type
     procedure Pause(Value:Boolean);
     procedure Stop;
     procedure Snapshot(out State:TRecordingState;out Elapsed:QWord;out ErrorText:string);
+    function UpdateOrigin(X,Y:Integer):Boolean;
+    function CaptureBounds:TRect;
   end;
 
   TScreenRecorder = class
@@ -45,18 +48,23 @@ type
     procedure Poll;
     function ElapsedMS:QWord;
     function Active:Boolean;
+    function UpdateOrigin(X,Y:Integer):Boolean;
+    function CaptureBounds:TRect;
     property State:TRecordingState read FState;
     property OutputFile:string read FOutput;
     property ErrorText:string read FError;
   end;
 
 function NewSessionDirectory(const Prefix:string):string;
+function RecorderCaptureSource:string;
 
 implementation
 
 uses Math,AppConfig,WinMediaFoundation;
 
 function GetNativeCursorInfo(var Info:TCursorInfo):BOOL;stdcall;external 'user32.dll' name 'GetCursorInfo';
+function RecorderCaptureSource:string;
+begin {$ifdef OWC_SYNTHETIC_CAPTURE}Result:='synthetic';{$else}Result:='desktop';{$endif}end;
 
 function NewSessionDirectory(const Prefix:string):string;
 var G:TGUID;
@@ -70,6 +78,7 @@ constructor TRecordingWorker.Create(const Path:string;const Bounds:TRect;const C
 begin
   inherited Create(True);FreeOnTerminate:=False;FGuard:=TCriticalSection.Create;
   FPath:=Path;FBounds:=Bounds;FFPS:=EnsureRange(Config.RecordFPS,1,60);FCursor:=Config.RecordCursor;FState:=rsRecording;
+  FCaptureWidth:=Bounds.Right-Bounds.Left;FCaptureHeight:=Bounds.Bottom-Bounds.Top;
 end;
 
 destructor TRecordingWorker.Destroy;
@@ -91,23 +100,38 @@ procedure TRecordingWorker.Pause(Value:Boolean);
 begin InterlockedExchange(FPaused,Ord(Value));end;
 procedure TRecordingWorker.Stop;
 begin InterlockedExchange(FStop,1);end;
+function TRecordingWorker.UpdateOrigin(X,Y:Integer):Boolean;
+begin
+  FGuard.Acquire;
+  try
+    Result:=(FState in[rsRecording,rsPaused])and(InterlockedCompareExchange(FStop,0,0)=0);
+    if Result then FBounds:=Types.Rect(X,Y,X+FCaptureWidth,Y+FCaptureHeight);
+  finally FGuard.Release;end;
+end;
+function TRecordingWorker.CaptureBounds:TRect;
+begin FGuard.Acquire;try Result:=FBounds;finally FGuard.Release;end;end;
 
 procedure TRecordingWorker.Execute;
 var Writer:TMFVideoWriter;DC,MemoryDC:HDC;Bitmap,Previous:HBITMAP;Info:TBitmapInfo;Pixels:Pointer;
     Width,Height,CaptureWidth,CaptureHeight,Bytes:Integer;StartedAt,PauseAt,PausedTotal,Elapsed,NextFrame,FrameDuration:QWord;
-    WasPaused,Initialized,HasFrame:Boolean;CI:TCursorInfo;II:TIconInfo;Cursor:HCURSOR;ErrorText:string;
+    WasPaused,Initialized,HasFrame:Boolean;CI:TCursorInfo;II:TIconInfo;Cursor:HCURSOR;ErrorText:string;FrameBounds:TRect;
+    {$ifdef OWC_SYNTHETIC_CAPTURE}Synthetic:array of DWORD;Pixel:DWORD;I:Integer;{$endif}
 begin
   Writer:=nil;DC:=0;MemoryDC:=0;Bitmap:=0;Previous:=0;Initialized:=False;Elapsed:=0;
   try
     try
       MFThreadStartup;Initialized:=True;
-      CaptureWidth:=FBounds.Right-FBounds.Left;CaptureHeight:=FBounds.Bottom-FBounds.Top;
+      CaptureWidth:=FCaptureWidth;CaptureHeight:=FCaptureHeight;
       Width:=(CaptureWidth+1)and not 1;Height:=(CaptureHeight+1)and not 1;Bytes:=Width*Height*4;
       Writer:=TMFVideoWriter.Create(FPath,Width,Height,FFPS,EnsureRange(Width*Height*FFPS div 8,800000,25000000));
       FillChar(Info,SizeOf(Info),0);Info.bmiHeader.biSize:=SizeOf(Info.bmiHeader);Info.bmiHeader.biWidth:=Width;
       Info.bmiHeader.biHeight:=-Height;Info.bmiHeader.biPlanes:=1;Info.bmiHeader.biBitCount:=32;Info.bmiHeader.biCompression:=BI_RGB;
+      {$ifdef OWC_SYNTHETIC_CAPTURE}
+      SetLength(Synthetic,Width*Height);Pixels:=@Synthetic[0];
+      {$else}
       DC:=GetDC(0);MemoryDC:=CreateCompatibleDC(DC);Bitmap:=CreateDIBSection(DC,Info,DIB_RGB_COLORS,Pixels,0,0);
       if(DC=0)or(MemoryDC=0)or(Bitmap=0)then RaiseLastOSError;Previous:=SelectObject(MemoryDC,Bitmap);
+      {$endif}
       StartedAt:=GetTickCount64;PausedTotal:=0;PauseAt:=0;WasPaused:=False;HasFrame:=False;NextFrame:=0;FrameDuration:=10000000 div FFPS;
       repeat
         if HasFrame and(Terminated or(InterlockedCompareExchange(FStop,0,0)<>0))then Break;
@@ -120,7 +144,14 @@ begin
         Elapsed:=GetTickCount64-StartedAt-PausedTotal;
         if Elapsed<NextFrame then begin Sleep(1);Continue;end;
         FillChar(Pixels^,Bytes,0);
-        if not BitBlt(MemoryDC,0,0,CaptureWidth,CaptureHeight,DC,FBounds.Left,FBounds.Top,SRCCOPY or $40000000)then RaiseLastOSError;
+        // One short critical-section snapshot supplies both capture and cursor
+        // translation. The writer, dimensions and timestamps never change.
+        FrameBounds:=CaptureBounds;
+        {$ifdef OWC_SYNTHETIC_CAPTURE}
+        Pixel:=DWORD((FrameBounds.Left and 255)shl 16)or DWORD((FrameBounds.Top and 255)shl 8)or DWORD((FrameBounds.Left xor FrameBounds.Top)and 255);
+        for I:=0 to High(Synthetic)do Synthetic[I]:=Pixel;
+        {$else}
+        if not BitBlt(MemoryDC,0,0,CaptureWidth,CaptureHeight,DC,FrameBounds.Left,FrameBounds.Top,SRCCOPY or $40000000)then RaiseLastOSError;
         if FCursor then
         begin
           FillChar(CI,SizeOf(CI),0);CI.cbSize:=SizeOf(CI);
@@ -129,11 +160,12 @@ begin
             Cursor:=CopyIcon(CI.hCursor);
             try
               if(Cursor<>0)and GetIconInfo(Cursor,II)then
-              try DrawIconEx(MemoryDC,CI.ptScreenPos.X-FBounds.Left-Integer(II.xHotspot),CI.ptScreenPos.Y-FBounds.Top-Integer(II.yHotspot),Cursor,0,0,0,0,DI_NORMAL);
+              try DrawIconEx(MemoryDC,CI.ptScreenPos.X-FrameBounds.Left-Integer(II.xHotspot),CI.ptScreenPos.Y-FrameBounds.Top-Integer(II.yHotspot),Cursor,0,0,0,0,DI_NORMAL);
               finally if II.hbmMask<>0 then DeleteObject(II.hbmMask);if II.hbmColor<>0 then DeleteObject(II.hbmColor);end;
             finally if Cursor<>0 then DestroyIcon(Cursor);end;
           end;
         end;
+        {$endif}
         // Timestamps use a monotonic clock with paused spans removed. Dropped
         // captures create a time gap instead of silently slowing the movie.
         Writer.WriteRGB32(Pixels,Bytes,Elapsed*10000,FrameDuration);HasFrame:=True;Update(rsRecording,Elapsed);
@@ -199,4 +231,8 @@ function TScreenRecorder.ElapsedMS:QWord;
 begin Poll;Result:=FElapsed;end;
 function TScreenRecorder.Active:Boolean;
 begin Result:=FState in[rsRecording,rsPausing,rsPaused,rsStopping,rsFinishing];end;
+function TScreenRecorder.UpdateOrigin(X,Y:Integer):Boolean;
+begin Result:=(FWorker<>nil)and Active;if Result then Result:=FWorker.UpdateOrigin(X,Y);end;
+function TScreenRecorder.CaptureBounds:TRect;
+begin FillChar(Result,SizeOf(Result),0);if FWorker<>nil then Result:=FWorker.CaptureBounds;end;
 end.

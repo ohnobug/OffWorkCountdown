@@ -16,7 +16,7 @@ type
     FTimer: TTimer;
     FTray: TTrayIcon;
     FMenu: TPopupMenu;
-    FShotMenu,FRecordMenu:TMenuItem;
+    FShotMenu,FRecordMenu,FLiveMenu:TMenuItem;
     FSave, FSettings, FCancel: TButton;
     FAdjustPanel: TForm;
     FTools:TDesktopTools;
@@ -124,7 +124,6 @@ begin
   SetBounds(FConfig.X, FConfig.Y, CardWidth, CardHeight);
   FMenu := TPopupMenu.Create(Self);
   AddMenu('设置…', @OpenSettings);
-  AddMenu('调整倒计时位置', @BeginEdit);
   AddMenu('-', nil);
   FAdjustPanel := TForm.CreateNew(Self);
   FAdjustPanel.Caption := '调整位置';
@@ -201,8 +200,7 @@ begin
   FTray.OnClick:=@TrayClicked;FTray.OnDblClick:=nil;
   AddMenu('截屏',@FTools.Capture); FShotMenu:=FMenu.Items[FMenu.Items.Count-1];
   AddMenu('录屏',@FTools.RecordVideo); FRecordMenu:=FMenu.Items[FMenu.Items.Count-1];
-  AddMenu('截图与录像',@FTools.ShowLibrary);
-  AddMenu('桌面直播',@FTools.LiveVideo);
+  AddMenu('桌面直播',@FTools.LiveVideo); FLiveMenu:=FMenu.Items[FMenu.Items.Count-1];
   AddMenu('-',nil);
   AddMenu('退出', @QuitApp);
   FMenu.OnPopup:=@UpdateMenuCaptions; UpdateMenuCaptions(nil);
@@ -244,6 +242,7 @@ begin
   Tools:=LoadToolsConfig;
   FShotMenu.Caption:=HotkeyMenuCaption('截屏',Tools.ScreenshotKey);
   FRecordMenu.Caption:=HotkeyMenuCaption('录屏',Tools.RecordKey);
+  FLiveMenu.Caption:=HotkeyMenuCaption('桌面直播',Tools.LiveKey);
 end;
 
 procedure TCountdownForm.ApplyRegion;
@@ -394,7 +393,7 @@ begin
   begin
     FNextTrayUpdate := GetTickCount64 + 1000;
     FTray.Hint := UTF8String('下班倒计时 ') + CountdownText(FInfo.RemainingSeconds) +
-      UTF8String(' · 双击打开截图与录像 / 右键设置');
+      UTF8String(' · 单击打开截图与录像 / 右键设置');
   end;
   Invalidate;
   if not FEditing and (FComposition <> nil) then

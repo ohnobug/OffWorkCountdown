@@ -1,7 +1,7 @@
 program WidgetDragTests;
 {$mode objfpc}{$H+}{$codepage utf8}
 {$R ../app.res}
-uses Interfaces,Forms,Controls,StdCtrls,ExtCtrls,SysUtils,Classes,Types,Windows,MultiMon,WidgetModel,WidgetManager,DesktopHost,AppConfig,V16DesktopPreview;
+uses Interfaces,Forms,Controls,StdCtrls,ExtCtrls,SysUtils,Classes,Types,Windows,MultiMon,WidgetModel,WidgetManager,DesktopHost,AppConfig,V16DesktopPreview,ClockLayoutSession,TestWindowIsolation;
 type
  TStageDriver=class
  private
@@ -16,7 +16,7 @@ type
 var Host,Icons,W:HWND;WC:TWNDCLASSW;ClassAtom:Windows.ATOM;M:TWidgetManager;C,D:TClockInstance;Disk:TClockCollection;
     Base,Previous:string;G:TGUID;R,HR:TRect;Checks,BeforeX,BeforeY:Integer;Saved,TimerClock:TClockInstance;
     MessageHook,ActivationHook:HHOOK;StageDriver:TStageDriver;StageHooksSeen:Integer;
-    StageWindow:HWND;StageOriginalProc:WNDPROC;
+    StageWindow,RemovedWindow:HWND;StageOriginalProc:WNDPROC;RemovedID:string;E:TClockInstance;Layout:TClockLayoutSession;
 procedure Check(OK:Boolean;const Name:string);begin Inc(Checks);if not OK then raise Exception.Create(Name);WriteLn('PASS ',Name);end;
 function MousePoint(X,Y:Integer):LPARAM;
 begin Result:=LPARAM(LongWord(X and $FFFF)or(LongWord(Y and $FFFF)shl 16));end;
@@ -100,6 +100,7 @@ begin
  if F=nil then Exit;FTimer.Enabled:=False;
  try
   GetWindowRect(F.Handle,Bounds);Check((Bounds.Left>=9000)and(Bounds.Top>=9000),'actual fullscreen stage remains offscreen during automated tests ('+IntToStr(Bounds.Left)+','+IntToStr(Bounds.Top)+', hooks '+IntToStr(StageHooksSeen)+')');
+  Check(TestApplicationWindowIsolated,'application proxy remains taskbar-isolated while the actual stage modal is shown');
   Check((C.X=FOriginalX)and(C.Y=FOriginalY)and(C.Monitor=FOriginalMonitor),'opening stage leaves the live embedded model unchanged');
   Check(C.Locked and C.ClickThrough,'stage never temporarily changes saved lock or click-through preferences');
   Draft:=F.Session.Find(C.ID);Check((Draft<>nil)and(Draft<>C),'fullscreen editing uses a separate instance draft');
@@ -139,7 +140,7 @@ begin
  except on E:Exception do begin FError:=E.Message;F.ModalResult:=mrCancel;end;end;
 end;
 begin
- Application.Initialize;M:=nil;Host:=0;Icons:=0;ClassAtom:=0;Disk:=nil;StageDriver:=nil;MessageHook:=0;ActivationHook:=0;Previous:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');CreateGUID(G);Base:=ExpandFileName('lib\tests\widget-drag-'+GUIDToString(G));SetEnvironmentVariableW('LOCALAPPDATA',PWideChar(UTF8Decode(Base)));
+ Application.Initialize;HideTestApplicationWindow;M:=nil;Host:=0;Icons:=0;ClassAtom:=0;Disk:=nil;StageDriver:=nil;MessageHook:=0;ActivationHook:=0;Previous:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');CreateGUID(G);Base:=ExpandFileName('lib\tests\widget-drag-'+GUIDToString(G));SetEnvironmentVariableW('LOCALAPPDATA',PWideChar(UTF8Decode(Base)));
  try
  try
   FillChar(WC,SizeOf(WC),0);WC.hInstance:=HInstance;WC.lpfnWndProc:=@DefWindowProcW;WC.lpszClassName:='SHELLDLL_DefView';ClassAtom:=RegisterClassW(WC);Check(ClassAtom<>0,'isolated icon-view class is registered in the test process');
@@ -184,6 +185,16 @@ begin
   StageDriver.Run(1);Check(C.Enabled and(M.WindowFor(C)<>0),'Save enables the explicitly selected clock and embeds it after editing');
   Check(StageHooksSeen>0,'offscreen isolation intercepts actual native positioning messages');
   C.X:=10100;C.Y:=10100;C.Locked:=False;C.ClickThrough:=False;M.Refresh;W:=M.WindowFor(C);DragTo(10210,10170);CheckSaved(10210,10170,'ordinary free drag still saves on mouse release after stage sessions');
+  D.Enabled:=True;M.Refresh;RemovedID:=D.ID;RemovedWindow:=M.WindowFor(D);M.Configure(D);M.DeleteInstance(D);
+  Check((M.Selected=nil)and not IsWindow(RemovedWindow),'direct desktop deletion clears selection and destroys the actual native window');
+  Disk:=TClockCollection.Create;try Check(FindSaved(RemovedID)=nil,'direct desktop deletion removes the saved instance instead of hiding it');finally FreeAndNil(Disk);end;
+  Check(IsWindow(M.WindowFor(C)),'deleting one instance preserves the other actual widget window');
+  E:=M.Collection.Add(0);E.Enabled:=True;E.X:=10400;E.Y:=10100;M.Refresh;RemovedID:=E.ID;RemovedWindow:=M.WindowFor(E);M.Configure(E);
+  Layout:=TClockLayoutSession.Create(M.Collection);try Layout.Remove(Layout.Find(RemovedID));Layout.Commit;finally Layout.Free;end;
+  Check(IsWindow(RemovedWindow),'stage commit exercises the real deferred native-window cleanup path');
+  SendMessageW(RemovedWindow,WM_NCHITTEST,0,0);M.Save;M.Refresh;
+  Check((M.Selected=nil)and not IsWindow(RemovedWindow),'stage deletion safely clears stale selected-model and native-window references');
+  Disk:=TClockCollection.Create;try Check(FindSaved(RemovedID)=nil,'stage deletion remains absent after persisted reload');finally FreeAndNil(Disk);end;
   GetWindowRect(Host,HR);Check((HR.Left=10000)and(HR.Top=10000),'all native message verification stays inside an offscreen test host');
   WriteLn('PASS ',Checks,' native desktop widget drag checks (',Screen.MonitorCount,' physical monitor(s))');
  finally

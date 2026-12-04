@@ -43,9 +43,11 @@ Type
         FMenu: TPopupMenu;
         FError: string;
         FHostOverride:HWND;
+        FRefreshing,FRefreshPending:Boolean;
         Procedure Tick(Sender:TObject);
         Procedure MenuClick(Sender:TObject);
         Procedure Popup(W:TDesktopWidget);
+        function Contains(Model:TClockInstance):Boolean;
       Public
         constructor Create(HostOverride:HWND=0);
         destructor Destroy;
@@ -56,6 +58,7 @@ Type
         Procedure Configure(C:TClockInstance);
         Function WindowFor(C:TClockInstance): HWND;
         Procedure Adjust(C:TClockInstance);
+        procedure DeleteInstance(C:TClockInstance);
         property Collection: TClockCollection read FCollection;
         property Selected: TClockInstance read FSelected;
         property OnConfigure: TNotifyEvent read FOnConfigure write FOnConfigure;
@@ -75,6 +78,10 @@ Type
       R: TRect;
     Begin
       W := TDesktopWidget(GetWindowLongPtr(Wnd,GWLP_USERDATA));
+      if(W<>nil)and not W.FManager.Contains(W.Model)then begin
+        if Msg=WM_NCDESTROY then begin SetWindowLongPtr(Wnd,GWLP_USERDATA,0);W.FWindow:=0;end;
+        Exit(DefWindowProcW(Wnd,Msg,WP,LP));
+      end;
       If W<>Nil Then Case Msg Of
                        WM_PAINT:
                                  Begin
@@ -258,7 +265,7 @@ Type
     constructor TWidgetManager.Create(HostOverride:HWND);
 
     Const Names: array[0..5] Of string = ('配置此时钟','锁定位置','鼠标穿透','开始 / 暂停',
-                                          '复位','隐藏');
+                                          '复位','删除');
 
     Var I: Integer;
       MI: TMenuItem;
@@ -296,6 +303,9 @@ Type
       Found: Boolean;
       C: TClockInstance;
     Begin
+      if FRefreshing then begin FRefreshPending:=True;Exit;end;
+      FRefreshing:=True;FRefreshPending:=False;
+      try
       FError := '';
       Found := False;
       For I:=0 To FCollection.Count-1 Do
@@ -314,6 +324,7 @@ Type
                 Found := FCollection.Item(J).Enabled;
                 Break;
               End;
+          if Found then for J:=0 to I-1 do if TDesktopWidget(FWindows[J]).Model=TDesktopWidget(FWindows[I]).Model then begin Found:=False;Break;end;
           If Not Found Then FWindows.Delete(I);
         End;
       For I:=0 To FCollection.Count-1 Do
@@ -339,6 +350,8 @@ Type
           on E: Exception Do FError := E.Message;
     End;
   End;
+      finally FRefreshing:=False;end;
+      if FRefreshPending then Refresh(Force);
 End;
 Procedure TWidgetManager.Tick(Sender:TObject);
 
@@ -348,6 +361,7 @@ Var I: Integer;
   Interval: QWord;
   PointerPosition:TPoint;
 Begin
+  if FRefreshing then Exit;
   // Rendering must not keep a WM_TIMER continuously pending. In particular,
   // high-DPI supersampling can take longer than one nominal 33ms frame.
   FTimer.Enabled:=False;
@@ -409,6 +423,19 @@ begin
   // The fullscreen editor owns a draft. Only an explicit save updates the
   // live collection; cancel leaves desktop windows and persisted layout alone.
   if EditClockDesktopLayout(nil,FCollection,C.ID)then begin Save;Refresh;end;
+end;
+function TWidgetManager.Contains(Model:TClockInstance):Boolean;
+var I:Integer;
+begin Result:=False;if Model=nil then Exit;for I:=0 to FCollection.Count-1 do if FCollection.Item(I)=Model then Exit(True);end;
+procedure TWidgetManager.DeleteInstance(C:TClockInstance);
+var I:Integer;
+begin
+  if not Contains(C)then Exit;
+  if FSelected=C then FSelected:=nil;
+  // Destroy its window while Model is still valid; do not leave a child
+  // window holding a pointer to an instance already freed by the collection.
+  for I:=FWindows.Count-1 downto 0 do if TDesktopWidget(FWindows[I]).Model=C then FWindows.Delete(I);
+  FCollection.Remove(C);Save;Refresh;
 end;
 Procedure TWidgetManager.MoveToMonitor(C:TClockInstance;Index,Corner:Integer);
 
@@ -477,7 +504,7 @@ Begin
     2: FSelected.ClickThrough := Not FSelected.ClickThrough;
     3: FSelected.ToggleTimer;
     4: FSelected.ResetTimer;
-    5: FSelected.Enabled := False;
+    5:begin DeleteInstance(FSelected);Exit;end;
   End;
   Save;
   Refresh;

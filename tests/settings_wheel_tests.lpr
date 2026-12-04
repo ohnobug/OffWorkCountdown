@@ -2,7 +2,7 @@ program SettingsWheelTests;
 {$mode objfpc}{$H+}{$codepage utf8}
 {$R ../app.res}
 uses Interfaces,Forms,Classes,SysUtils,Types,Windows,Controls,StdCtrls,ExtCtrls,Spin,CommCtrl,
-  V16Style,V16ScrollBox;
+  V16Style,V16ScrollBox,TestWindowIsolation;
 var F:TForm;Scroll:TV16ScrollBox;Combo:TV16Combo;SpinEdit:TSpinEdit;Slider:TV16Slider;
   Tail:TPanel;Info:Windows.TComboBoxInfo;Checks:Integer;Arrow:HWND;
 procedure Check(OK:Boolean;const S:string);
@@ -10,7 +10,7 @@ begin Inc(Checks);if not OK then raise Exception.Create(S);WriteLn('PASS ',S);en
 procedure Wheel(Handle:HWND);
 begin SendMessageW(Handle,WM_MOUSEWHEEL,WPARAM(Word(SmallInt(-120)))shl 16,0);end;
 begin
-  Application.Initialize;F:=TForm.CreateNew(nil);
+  Application.Initialize;HideTestApplicationWindow;F:=TForm.CreateNew(nil);
   try
     try
       F.Position:=poDesigned;F.ShowInTaskbar:=stNever;F.SetBounds(20000,20000,420,300);

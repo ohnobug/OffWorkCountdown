@@ -3,8 +3,10 @@ program V16SettingsTests;
 {$R ../app.res}
 uses Interfaces,Forms,Classes,SysUtils,Math,Types,Windows,Controls,Graphics,StdCtrls,
   ComCtrls,ExtCtrls,Spin,fpjson,LMessages,SettingsDialog,V16Pages,V16Style,V16ScrollBox,
-  DesktopServices,WidgetModel,V16Storage,AppConfig,CursorThemes,V16DesktopPreview;
+  DesktopServices,WidgetModel,V16Storage,AppConfig,CursorThemes,V16DesktopPreview,TestWindowIsolation;
 type
+  TFixtureWindows=record Visible,Taskbar:Integer;end;
+  PFixtureWindows=^TFixtureWindows;
   TDriver=class
     Cancelled:Integer;
     procedure Cancel(Sender:TObject);
@@ -17,11 +19,20 @@ var F:TClockSettingsForm;Clock:TClockPage;Cursor:TCursorPage;Nav:TListBox;Pages:
   Base,OldBase,Before,OldID,DuplicateID:string;I,J,PPI,Checks,X,Y,OldX,OldY,OldCount,OldInk:Integer;
   StageMessageHook,StageActivationHook:HHOOK;StageWindow:HWND;StageOriginalProc:WNDPROC;
   StageCancelled:Boolean;StageError:string;
+  FixtureHost:HWND;
 
 procedure Check(OK:Boolean;const S:string);
 begin Inc(Checks);if not OK then raise Exception.Create(S);WriteLn('PASS ',S);end;
 procedure TDriver.Cancel(Sender:TObject);
 begin Inc(Cancelled);end;
+function InspectFixtureWindow(Wnd:HWND;Param:LPARAM):BOOL;stdcall;
+var Ex:PtrInt;Owner:HWND;Stats:PFixtureWindows;
+begin
+  Result:=True;if not IsWindowVisible(Wnd)then Exit;Stats:=PFixtureWindows(Param);Inc(Stats^.Visible);
+  Ex:=GetWindowLongPtrW(Wnd,GWL_EXSTYLE);Owner:=GetWindow(Wnd,GW_OWNER);
+  WriteLn('INFO own fixture hwnd=',PtrUInt(Wnd),' exstyle=',IntToHex(Ex,8),' owner=',PtrUInt(Owner));
+  if((Ex and WS_EX_APPWINDOW)<>0)or(((Ex and WS_EX_TOOLWINDOW)=0)and(Owner=0))then Inc(Stats^.Taskbar);
+end;
 // Only this test thread's fullscreen editor is moved offscreen and prevented
 // from activating. The real modal and its Cancel button still execute.
 function OffscreenStageProc(Wnd:HWND;Msg:UINT;WP:WPARAM;LP:LPARAM):LRESULT;stdcall;
@@ -145,12 +156,17 @@ begin
   end;
 end;
 procedure OpenForm;
+var Stats:TFixtureWindows;
 begin
   F:=TClockSettingsForm.CreateSettings(nil,LoadConfig);F.OnCancel:=@Driver.Cancel;Gather;
   F.Position:=poDesigned;F.ShowInTaskbar:=stNever;F.SetBounds(10000,10000,F.Width,F.Height);Handles(F);
-  SetWindowLongPtr(F.Handle,GWL_EXSTYLE,GetWindowLongPtr(F.Handle,GWL_EXSTYLE)or WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW);
+  SetWindowLongPtrW(F.Handle,GWL_EXSTYLE,(GetWindowLongPtrW(F.Handle,GWL_EXSTYLE)and not WS_EX_APPWINDOW)or WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW);
   F.Scaled:=False;F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,96,1,1);PPI:=96;
   F.Visible:=True;ShowWindow(F.Handle,SW_SHOWNOACTIVATE);Application.ProcessMessages;
+  HideTestApplicationWindow;
+  Check((GetWindowLongPtrW(F.Handle,GWL_EXSTYLE)and WS_EX_APPWINDOW=0)and(GetWindowLongPtrW(F.Handle,GWL_EXSTYLE)and WS_EX_TOOLWINDOW<>0),'offscreen settings fixture has TOOLWINDOW and explicitly clears APPWINDOW');
+  FillChar(Stats,SizeOf(Stats),0);EnumThreadWindows(GetCurrentThreadID,@InspectFixtureWindow,LPARAM(@Stats));
+  Check((Stats.Visible>=1)and(Stats.Taskbar=0),'actual visible fixture window inventory has no taskbar-eligible window');
 end;
 procedure ClockLayoutEntryRegression;
 var K,AdjustCount,PreviewCount,HandlerCount:Integer;B:TButton;
@@ -164,7 +180,9 @@ begin
     if Assigned(B.OnClick)and(TMethod(B.OnClick).Code=TMethod(AdjustButton.OnClick).Code)then Inc(HandlerCount);
   end;
   Check((AdjustCount=1)and(HandlerCount=1)and(PreviewCount=0),'clock has one adjustment entry and no duplicate desktop-preview button at '+IntToStr(PPI)+' DPI');
-  Check((AdjustButton.Parent=ConfigGrid)and AdjustButton.Visible,'the sole clock layout entry stays in the right configuration pane');
+  Check((AdjustButton.Parent=Clock)and AdjustButton.Visible and(Abs(AdjustButton.Top-MulDiv(34,PPI,96))<=1)and
+    (AdjustButton.Left>=Grid.Left)and(AdjustButton.Left+AdjustButton.Width<=Grid.Left+Grid.Width),
+    'the sole clock layout entry stays above the left clock library');
 end;
 procedure CheckClockGrid(const S:string);
 var K,N,RowTop,RowHeight,Height,Index:Integer;Tile:TV16Card;P:TPaintBox;
@@ -183,6 +201,20 @@ begin
     RowHeight:=Math.Max(RowHeight,Height);Inc(N);if N mod 2=0 then begin Inc(RowTop,RowHeight+5);RowHeight:=0;end;
   end;
   Check(N>0,S+' contains clock styles');
+end;
+procedure WorkFieldsRegression;
+var K:Integer;Model:TClockInstance;Input:TControl;
+begin
+  for K:=8 to 13 do begin Model:=TClockInstance.Create(K);
+    try
+      Clock.SelectInstance(Model);Input:=TControl(Clock.FindComponent('ClockWorkLunchAt'));
+      Check(Input.Parent.Visible=(K in[9,11,12]),'main pane lunch start follows style '+IntToStr(K));
+      Input:=TControl(Clock.FindComponent('ClockWorkLunch'));Check(Input.Parent.Visible=(K in[9,11,12]),'main pane break duration follows style '+IntToStr(K));
+      Input:=TControl(Clock.FindComponent('ClockWorkPay'));Check(Input.Parent.Visible=(K in[11,12]),'main pane pay appears only in income styles '+IntToStr(K));
+      Check(TControl(Clock.FindComponent('ClockWorkStart')).Parent.Visible and TControl(Clock.FindComponent('ClockWorkEnd')).Parent.Visible,'main pane always retains start and end times');
+    finally Clock.SelectInstance(C);Model.Free;end;
+  end;
+  Clock.CancelChanges;F.SelectClock(C);
 end;
 procedure CheckConfiguration(Model:TClockInstance;const S:string);
 var P:TPaintBox;Appearance,Work,World,Dial:TV16Card;H:Integer;
@@ -268,12 +300,15 @@ begin
     F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,96,1,1);PPI:=96;ClickClockCheck(24);
     SavedID:=SelectedModel.ID;CancelButton.Click;Check(Live(SavedID)=nil,'cancelling a newly enabled style creates no live instance');
     Check(not ClockTileCheck(24).Checked,'cancel rebuilds the unchecked style card');SavedID:='';
-    Clock.SelectInstance(C);ClickClockCheck(25);
-    Check((SelectedModel.TemplateIndex=25)and SelectedModel.Enabled and ClockEnabledBox.Checked,'checkbox on an unselected style selects and enables that instance');
+    Clock.SelectInstance(C);Box:=ClockTileCheck(26);SendMessageW(Box.Handle,WM_KEYDOWN,VK_SPACE,0);SendMessageW(Box.Handle,WM_KEYUP,VK_SPACE,0);Application.ProcessMessages;
+    Check((SelectedModel.TemplateIndex=26)and SelectedModel.Enabled and ClockEnabledBox.Checked,'Space on an unselected style toggles once and selects its right configuration');CancelButton.Click;
+    Clock.SelectInstance(C);ClickClockCheck(25,True);
+    Check((SelectedModel.TemplateIndex=25)and SelectedModel.Enabled and ClockEnabledBox.Checked,'first real mouse click on an unselected checkbox selects and enables that instance');
     SavedID:=SelectedModel.ID;SelectedModel.X:=20000;SelectedModel.Y:=20000;SaveButton.Click;
     Saved:=Live(SavedID);Check((Saved<>nil)and Saved.Enabled,'Save commits the enabled state to the live model');
     M:=DiskModel(SavedID);try Check((M<>nil)and M.Enabled,'enabled checkbox state survives JSON reload');finally M.Free;end;
     Window:=Services.Clocks.WindowFor(Saved);Check(Window<>0,'Save attaches only the offscreen test clock through the real desktop renderer');
+    Check((GetParent(Window)=FixtureHost)and TestDesktopWidgetsMatch,'every committed test widget belongs to the hidden fixture host');
     F.Free;F:=nil;OpenForm;F.SelectClock(Saved);ClockTabs.ItemIndex:=2;Application.ProcessMessages;
     Check(ClockTileCheck(25).Checked and ClockEnabledBox.Checked,'reopening settings restores checked card and sidebar');
     Box:=ClockTileCheck(25);SendMessageW(Box.Handle,BM_CLICK,0,0);CancelButton.Click;Application.ProcessMessages;
@@ -288,6 +323,7 @@ begin
     Check(SelectedModel.Enabled and Saved.Enabled,'same-style instances can both be enabled independently');
     SelectedModel.X:=20200;SelectedModel.Y:=20000;SaveButton.Click;
     Check((Live(DuplicateID)<>nil)and Live(DuplicateID).Enabled and Live(SavedID).Enabled,'Save preserves two independently enabled instances of one style');
+    for K:=1 to 3 do begin Services.Clocks.Refresh;Check(TestDesktopWidgetsMatch and(TestDesktopWidgetCount=2),'exactly two enabled IDs have exactly two isolated windows after Refresh '+IntToStr(K));end;
   finally
     if SavedID<>''then begin M:=Live(SavedID);if M<>nil then M.Enabled:=False;end;
     if DuplicateID<>''then begin M:=Live(DuplicateID);if M<>nil then M.Enabled:=False;end;
@@ -474,8 +510,9 @@ begin
 end;
 
 begin
-  Application.Initialize;OldBase:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');
+  Application.Initialize;HideTestApplicationWindow;OldBase:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');
   Base:=ExpandFileName('lib\tests\v16-settings-parity-'+IntToStr(GetCurrentProcessId));ForceDirectories(Base);SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));
+  FixtureHost:=InitializeTestDesktopServices(FindCmdLineSwitch('global-cursor')or(ParamStr(1)='--global-cursor'));
   Driver:=TDriver.Create;Bitmap:=TBitmap.Create;F:=nil;
   try
     try
@@ -499,6 +536,7 @@ begin
         ClockTabs.ItemIndex:=1;CheckClockGrid('mixed filter '+IntToStr(PPI));CheckConfiguration(D,'world '+IntToStr(PPI));
         Check(SaveButton.Top+SaveButton.Height<=F.ClientHeight,'save button remains inside window at '+IntToStr(PPI));
         ShareLayoutRegression;
+        WorkFieldsRegression;
       end;
       F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,96,1,1);PPI:=96;F.SelectClock(C);
       Before:=StateText('widgets');NameEdit.Text:='preview only';ClockPreview.OnPaint(ClockPreview);
@@ -528,7 +566,7 @@ begin
       Check(not Services.Cursors.Enabled,'ordinary UI regression never applies global cursors');
       F.SelectToolPage(7);for I:=14 to 19 do begin Draft:=TClockInstance.Create(I);
         try Clock.SelectInstance(Draft);Check(AdjustButton.Visible,'timer '+IntToStr(I)+' keeps an adjust-position action');
-          Check(AdjustButton.Top>MulDiv(171,PPI,96),'timer adjustment cannot cover actual start/reset controls');
+          Check((AdjustButton.Parent=Clock)and(AdjustButton.Left+AdjustButton.Width<ConfigGrid.Left),'timer adjustment stays outside the preview and start/reset controls');
         finally Clock.SelectInstance(C);Draft.Free;end;
       end;
       if FindCmdLineSwitch('global-cursor')or(ParamStr(1)='--global-cursor')then GlobalCursorRegression;

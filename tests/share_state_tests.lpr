@@ -30,8 +30,9 @@ begin
   try
     C.Root:=Folder;C.Address:='127.0.0.1';C.Port:=FreePort;C.Upload:=True;C.Enabled:=True;S.Start(C);WriteLn(S.URL);Flush(Output);
     repeat ReadLn(Line);
-      if Line='upload-off'then begin C.Upload:=False;S.Start(C);WriteLn(S.URL);Flush(Output);end
-      else if Line='upload-on'then begin C.Upload:=True;S.Start(C);WriteLn(S.URL);Flush(Output);end
+      if Line='upload-off'then begin S.SetUploadAllowed(False);C:=S.Config;WriteLn(S.URL);Flush(Output);end
+      else if Line='upload-on'then begin S.SetUploadAllowed(True);C:=S.Config;WriteLn(S.URL);Flush(Output);end
+      else if Line='configure-upload-off'then begin C:=S.Config;C.Upload:=False;S.Configure(C);WriteLn(S.URL);Flush(Output);end
       else if Line='restart'then begin S.Stop;S.Start(C);WriteLn(S.URL);Flush(Output);end;
       if Line='root-link'then begin
         C:=S.Config;C.Root:=Folder+'\junction';
@@ -55,6 +56,18 @@ begin
         Addresses:=TStringList.Create;
         try ShareAddresses(Addresses);Check((Addresses.Count>0)and(Addresses[0]='0.0.0.0'),'all interfaces is the first listening-address choice');finally Addresses.Free;end;
         C.Root:=Folder;C.Address:='127.0.0.1';C.Port:=FreePort;C.Upload:=True;C.Enabled:=True;S.Start(C);
+        OriginalURL:=S.URL;S.SetUploadAllowed(False);
+        Check(S.Running and not S.UploadAllowed and not S.Config.Upload and(S.URL=OriginalURL),'live permission revocation preserves listener and exact URL');
+        O:=LoadState('share');try Check(not O.Get('upload',True)and O.Get('enabled',False),'live permission change persists without disabling the service');finally O.Free;end;
+        S.SetUploadAllowed(True);Check(S.Running and S.UploadAllowed and(S.URL=OriginalURL),'live re-enable preserves the same viewing address');
+        OriginalDisk:=Disk;S.SetUploadAllowed(True);Check(Disk=OriginalDisk,'unchanged live permission is an idempotent no-op');
+        ForceDirectories(StatePath('share')+'.tmp');
+        try
+          N:=0;try S.SetUploadAllowed(False);except on Exception do N:=1;end;
+          Check((N=1)and S.UploadAllowed and(S.URL=OriginalURL)and(Disk=OriginalDisk),'failed permission persistence leaves active policy and URL intact');
+        finally RemoveDir(StatePath('share')+'.tmp');end;
+        C:=S.Config;C.Upload:=False;S.Configure(C);Check(S.Running and not S.UploadAllowed and(S.URL=OriginalURL),'settings Configure changes only live permission at the same endpoint');
+        C.Upload:=True;S.Configure(C);Check(S.UploadAllowed and(S.URL=OriginalURL),'saving unchanged endpoint never rotates its token');
         Before:=S.Config;OriginalURL:=S.URL;OriginalDisk:=Disk;
         Check(S.Running and S.Config.Enabled,'start commits running configuration');
         C:=Before;C.Port:=80;InvalidStart(C,'invalid port preserves active URL and disk');

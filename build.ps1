@@ -1,4 +1,4 @@
-param([string]$LazarusDir = 'D:\lazarus', [switch]$Test, [string]$OutputName='OffWorkCountdown', [switch]$SkipLiveDll)
+param([string]$LazarusDir = 'D:\lazarus', [switch]$Test, [string]$OutputName='OffWorkCountdown', [switch]$SkipLiveDll, [switch]$InteractiveEffects)
 $ErrorActionPreference = 'Stop'
 if ($OutputName -notmatch '^[A-Za-z0-9_-]+$') { throw 'Invalid output filename.' }
 Push-Location $PSScriptRoot
@@ -15,7 +15,10 @@ try {
     }
     & (Join-Path $compilerBin 'windres.exe') '--preprocessor' (Join-Path $compilerBin 'cpp.exe') '-i' 'app.rc' '-o' 'app.res' '-O' 'res'
     if ($LASTEXITCODE -ne 0) { throw '资源编译失败' }
-    & (Join-Path $LazarusDir 'lazbuild.exe') "--lazarusdir=$LazarusDir" '--ws=win32' '--build-mode=Release' "--opt=-obin/$OutputName.exe" 'OffWorkCountdown.lpi'
+    # Keep release units separate from compile-time synthetic capture tests.
+    $productionUnits = "lib\production\$OutputName"
+    New-Item -ItemType Directory -Force -Path $productionUnits | Out-Null
+    & (Join-Path $LazarusDir 'lazbuild.exe') "--lazarusdir=$LazarusDir" '--ws=win32' '--build-mode=Release' "--opt=-FU$productionUnits -obin/$OutputName.exe" 'OffWorkCountdown.lpi'
     if ($LASTEXITCODE -ne 0) { throw '项目编译失败' }
     if ($Test) {
         & (Join-Path $compilerBin 'fpc.exe') '-Mobjfpc' '-Sh' '-Fusrc' '-FUlib\tests' '-FElib\test-bin' 'tests\clock_tests.lpr'
@@ -39,7 +42,13 @@ try {
         & '.\lib\test-bin\composition_tests.exe'
         if ($LASTEXITCODE -ne 0) { throw 'DirectComposition 渲染测试失败' }
         $lclFlags = @('-Mobjfpc','-Sh','-Fusrc',"-Fu$LazarusDir\lcl\units\x86_64-win64", "-Fu$LazarusDir\lcl\units\x86_64-win64\win32", "-Fu$LazarusDir\components\lazutils\lib\x86_64-win64",'-FUlib\tests','-FElib\test-bin')
-        foreach ($nativeTest in @('imageeditor_tests','selector_tests','capture_pin_flow_tests','tools_ui_tests','workspace_tests','workspace_hotkey_tests','native_settings_controls_tests','settings_wheel_tests','native_recorder_tests','native_h264_tests','nativertmp_tests','recording_frame_v5_tests','live_workflow_tests','widget_tests','widget_drag_tests','alpha_widget_tests','clock_design_tests','clock_layout_tests','clock_resize_tests','cursor_tests','v16_probe','v16_settings_tests','v16_checkbox_tests','v16_scrollbox_tests','configstore_tests','config_adapter_tests','media_library_config_tests','hotkey_registration_tests','share_state_tests','share_page_tests','action_shortcuts_tests','editor_shortcuts_ui_tests','image_toolbar_tests')) {
+        $nativeTests = @('imageeditor_tests','selector_tests','capture_pin_flow_tests','capture_edit_overlay_tests','tools_ui_tests','workspace_tests','workspace_hotkey_tests','workspace_refresh_tests','native_settings_controls_tests','settings_wheel_tests','native_h264_tests','nativertmp_tests','recording_frame_v5_tests','recording_frame_move_tests','live_workflow_tests','widget_drag_tests','clock_design_tests','clock_layout_tests','clock_resize_tests','clock_context_tests','cursor_isolation_tests','cursor_sidebar_tests','v16_probe','v16_settings_tests','v16_checkbox_tests','v16_scrollbox_tests','configstore_tests','config_adapter_tests','media_library_config_tests','hotkey_registration_tests','share_state_tests','share_upload_ui_tests','share_page_tests','action_shortcuts_tests','editor_shortcuts_ui_tests','image_toolbar_tests')
+        if ($InteractiveEffects) {
+            # These legacy integration checks deliberately capture the desktop,
+            # replace system cursors, or attach widgets to Explorer.
+            $nativeTests += @('native_recorder_tests','cursor_tests','widget_tests','alpha_widget_tests')
+        }
+        foreach ($nativeTest in $nativeTests) {
             & (Join-Path $compilerBin 'fpc.exe') @lclFlags "tests\$nativeTest.lpr"
             if ($LASTEXITCODE -ne 0) { throw "$nativeTest 编译失败" }
             & ".\lib\test-bin\$nativeTest.exe"
@@ -49,6 +58,12 @@ try {
             & '.\lib\test-bin\v16_probe.exe' $dpi
             if ($LASTEXITCODE -ne 0) { throw "V16 DPI $dpi 验证失败" }
         }
+        $syntheticUnits = 'lib\tests\synthetic-recorder-units'
+        New-Item -ItemType Directory -Force -Path $syntheticUnits | Out-Null
+        & (Join-Path $compilerBin 'fpc.exe') '-B' '-dOWC_SYNTHETIC_CAPTURE' '-Mobjfpc' '-Sh' '-Fusrc' "-FU$syntheticUnits" '-FElib\test-bin' 'tests\recording_origin_tests.lpr'
+        if ($LASTEXITCODE -ne 0) { throw 'recording_origin_tests 编译失败' }
+        & '.\lib\test-bin\recording_origin_tests.exe'
+        if ($LASTEXITCODE -ne 0) { throw 'recording_origin_tests 验证失败' }
     }
     Write-Output (Join-Path $PSScriptRoot ("bin\$OutputName.exe"))
 } finally { Pop-Location }

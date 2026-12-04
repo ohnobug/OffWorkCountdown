@@ -2,7 +2,7 @@ program EditorShortcutsUITests;
 {$mode objfpc}{$H+}{$codepage utf8}
 {$R ../app.res}
 uses Interfaces,Forms,Classes,SysUtils,Types,Windows,Graphics,Controls,StdCtrls,ExtCtrls,
-  Menus,LMessages,SettingsDialog,AppConfig,ToolsConfig,ActionShortcuts,ConfigStore,DesktopServices,ScreenSelector,fpjson;
+  Menus,LMessages,SettingsDialog,AppConfig,ToolsConfig,ActionShortcuts,ConfigStore,DesktopServices,ScreenSelector,fpjson,TestWindowIsolation;
 type
   TDriver=class
     Count,Cancelled:Integer;Last:TCaptureAction;
@@ -57,6 +57,7 @@ end;
 begin
   Application.Initialize;Previous:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');Base:=ExpandFileName('lib\tests\editor-shortcut-ui-'+IntToStr(GetCurrentProcessId));ForceDirectories(Base);SetEnvironmentVariableW('LOCALAPPDATA',PWideChar(UTF8Decode(Base)));
   Tools:=LoadToolsConfig;Tools.ScreenshotDir:=Base+'\screenshots';Tools.RecordDir:=Base+'\recordings';ForceDirectories(Tools.ScreenshotDir);ForceDirectories(Tools.RecordDir);SaveToolsConfig(Tools);
+  InitializeTestDesktopServices;HideTestApplicationWindow;
   Driver:=TDriver.Create;F:=nil;Pin:=nil;Selector:=nil;B:=TBitmap.Create;
   try
     try

@@ -2,7 +2,7 @@ program WorkspaceHotkeyTests;
 {$mode objfpc}{$H+}{$codepage utf8}
 {$R ../app.res}
 uses Interfaces,Forms,Classes,SysUtils,Windows,Controls,StdCtrls,AppConfig,ToolsConfig,
- SettingsDialog,DesktopTools,V16Style;
+ SettingsDialog,DesktopTools,V16Style,TestWindowIsolation,WorkspaceWindowIsolation;
 type
  TSettingsFixture=class(TClockSettingsForm)
  public procedure Hidden;
@@ -34,6 +34,7 @@ begin
  try
   Application.Initialize;Previous:=SysUtils.GetEnvironmentVariable('LOCALAPPDATA');
   Base:=ExpandFileName('lib\live-frame-fix\profile-'+IntToStr(GetCurrentProcessId)+'-'+IntToStr(GetTickCount64));ForceDirectories(Base);SetEnvironmentVariable('LOCALAPPDATA',PChar(Base));
+  InitializeTestDesktopServices;InstallWorkspaceWindowIsolation;
   Owner:=TForm.CreateNew(nil);Probe:=TForm.CreateNew(nil);Tools:=nil;Settings:=nil;Driver:=TDriver.Create;
   try
    Owner.ShowInTaskbar:=stNever;Probe.ShowInTaskbar:=stNever;Owner.HandleNeeded;Probe.HandleNeeded;
@@ -62,6 +63,6 @@ begin
    Fields[0].OnEnter(Fields[0]);CanClose:=False;Settings.OnCloseQuery(Settings,CanClose);Check(CanClose,'normal close remains permitted');CheckAll(False,'normal close query restores shortcuts before disposal');
    Settings.Free;Settings:=nil;Tools.Free;Tools:=nil;CheckAll(True,'shutdown releases only this fixture hotkeys');
    WriteLn('PASS ',Count,' settings hotkey lifecycle checks');
-  finally Settings.Free;Tools.Free;Driver.Free;Probe.Free;Owner.Free;SetEnvironmentVariable('LOCALAPPDATA',PChar(Previous));end;
+  finally Settings.Free;Tools.Free;Driver.Free;Probe.Free;Owner.Free;UninstallWorkspaceWindowIsolation;SetEnvironmentVariable('LOCALAPPDATA',PChar(Previous));end;
  except on E:Exception do begin WriteLn(E.Message);Halt(1);end;end;
 end.

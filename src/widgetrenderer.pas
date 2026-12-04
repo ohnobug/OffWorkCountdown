@@ -787,7 +787,8 @@ Begin
     End;
   Value := ClockText(FDate,FModel.Seconds);
   DateText := Format('%d月%d日周%s',[MonthOf(FDate),DayOf(FDate),Week[DayOfTheWeek(FDate)]]);
-  Info := CalculateSchedule(FDate,FModel.Schedule);
+  if FModel.TemplateIndex in[8,10,13]then Info:=CalculateSchedule(FDate,CountdownSchedule(FModel.Schedule))
+  else Info := CalculateSchedule(FDate,FModel.Schedule);
   Left := CountdownText(Info.RemainingMilliseconds Div 1000);
   If Info.State=ssRest Then Left := '休息日';
   Income := FModel.Currency+MoneyText(Info.IncomeCents);

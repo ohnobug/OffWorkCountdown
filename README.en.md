@@ -10,14 +10,16 @@ Ongoing development and test updates use the `dev` branch.
 
 Single-click the tray icon to open the workspace. The ten sidebar pages cover recordings, screenshots, capture settings, recording settings, desktop streaming, file sharing, cursor themes, desktop clocks, hotkeys and help.
 
-- **F1:** select a screenshot region and edit it in place. Double-click to copy and close; choose Pin to screen to keep a floating image. OCR runs only when explicitly requested.
+- **F1:** select a screenshot region and edit it in place with the outside dimmed and the drawing/color toolbar visible. Double-click to copy and close; choose Pin to screen to remove the mask and hide the toolbar. Pen and text tools use matching pointers. OCR runs only when explicitly requested.
 - **F2:** prepare a recording region and click REC. Press F2 again while recording to stop, or Ctrl+F2 to pause/resume. Start, stop and pause bindings are independently configurable.
 - **F3:** restore the last streaming region and click Start; press F3 while streaming to stop. Viewers open the complete URL in a browser. Multiple viewers and a configurable limit are supported.
-- Native Free Pascal HTTP sharing provides directory browsing, downloads and optional browser drag-and-drop uploads (100 MB per file, no overwrite). It listens on `0.0.0.0` by default and provides a separate address row with a Copy button.
+- Native Free Pascal HTTP sharing provides directory browsing, downloads and optional browser drag-and-drop uploads (100 MB per file, no overwrite). It listens on `0.0.0.0` by default and provides a separate address row with a Copy button. Upload permission can change while running, takes effect immediately and preserves the URL and downloads. Revoking it rejects unfinished uploads.
 - 25 cursor themes, 17 roles, adjustable hotspots and scale, native ANI waiting animation, and restoration on exit.
 - 36 clock styles with multiple independent instances, work/income schedules excluding lunch, time zones/DST, monitor placement, locking and click-through.
 
-Adjust clock placement in a fullscreen wallpaper-only editor. Choose a monitor, drag clocks, or drag the selection's corner handles to resize proportionally (60–200%). Save applies the layout to the desktop; Cancel preserves the original position and size.
+Use Adjust desktop position above the clock library to open a fullscreen wallpaper-only editor. Choose a monitor, select and drag clocks, or use the eight edge/corner handles to resize proportionally (60–200%). Right-click to configure, lock, enable click-through or delete the selected clock; Delete also removes the selection. Save applies the draft; Cancel preserves the original desktop. A clock card's checkbox selects and toggles it in one click. Pure countdown styles only ask for start/end times and working days; income styles retain lunch and pay settings.
+
+The workspace has one reusable window. Screenshot lists omit duration; recording lists retain it. During recording or pause, drag the frame's header to move the capture region without changing video size, output file or elapsed time.
 
 ![Native Windows workspace](docs/screenshots/v16-recordings.png)
 ![Recording frame](docs/screenshots/recording-frame-v5.png)
@@ -37,6 +39,8 @@ Build on Windows x64 with Lazarus 4.8 / FPC 3.2.2:
 # SRS included, OCR runtime omitted:
 .\package-release.ps1 -Version '2.3.0-srs-dev' -NoOCR
 ```
+
+The default tests use synthetic images and isolated offscreen hosts; they do not replace system cursors or attach test clocks to Explorer. Legacy desktop-capture, system-cursor and Explorer checks require the explicit `-Test -InteractiveEffects` option and an idle test desktop. Production units and synthetic-capture test units are built separately.
 
 The separate [Mac basic edition](docs/macOS使用说明.md) remains under `macos/`; this V16 migration targets Windows first.
 
