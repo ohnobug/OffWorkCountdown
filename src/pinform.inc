@@ -1,9 +1,10 @@
-constructor TPinForm.CreatePin(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;Editing:Boolean;ShowNow:Boolean);
-var I:Integer; B:TButton; S:TSpeedButton; C:TComboBox;
+constructor TPinForm.CreatePin(Image:TBitmap;const Origin:TPoint;Handler:TScreenshotCommand;Editing,ShowNow:Boolean;DesktopSource:TBitmap;const DesktopArea:TRect);
+var I:Integer;B:TButton;S:TSpeedButton;C:TComboBox;LabelColor:TLabel;
 const Names:array[0..4]of string=('收起工具栏','提取文本','保存','复制','关闭');
       Tags:array[0..4]of Integer=(4,2,1,0,3);
       Hints:array[0..11]of string=('移动图片','矩形','椭圆','箭头','画笔','荧光笔','马赛克','文字','橡皮擦（恢复原图）','撤销','重做','标注颜色');
-      Glyphs:array[0..11]of string=('↔','□','○','↗','╱','▰','▦','T','◇','↶','↷','●');
+      Colors:array[0..7]of TColor=($00284DFF,$0000BFFF,$004BD5F6,$0067B94C,$00EBA84C,$00CD6A9E,clWhite,clBlack);
+      ColorNames:array[0..7]of string=('红色','橙色','黄色','绿色','蓝色','紫色','白色','黑色');
 begin
   inherited CreateNew(nil); FEditor:=TImageEditor.Create(Image); FHandler:=Handler;
   FZoom:=100; FShowTools:=True; FTool:=atMove;FEditing:=Editing;FInteractive:=ShowNow;
@@ -16,7 +17,7 @@ begin
   FToolbar.BorderStyle:=bsNone; FToolbar.FormStyle:=fsStayOnTop; FToolbar.ShowInTaskbar:=stNever;
   FToolbar.Position:=poDesigned; FToolbar.Scaled:=False; FToolbar.Color:=Color;
   FToolbar.Font.Assign(Font); FToolbar.Font.PixelsPerInch:=96; FToolbar.PopupMode:=pmExplicit; FToolbar.PopupParent:=Self;
-  FToolbar.SetBounds(0,0,456,82); FToolbar.OnMouseDown:=@MoveImage;
+  FToolbar.SetBounds(0,0,CaptureToolbarWidth,CaptureToolbarHeight);FToolbar.OnMouseDown:=@MoveImage;
   FToolbar.OnClose:=@CloseToolbar; FToolbar.KeyPreview:=True; FToolbar.OnKeyDown:=@ClosePin;
   for I:=0 to 11 do
   begin
@@ -27,28 +28,45 @@ begin
     if I<=8 then begin S.GroupIndex:=1; S.Tag:=I; S.Down:=I=0; S.OnClick:=@SelectTool; end
     else begin S.Tag:=I+1; S.OnClick:=@Command; end;
     if I=9 then FUndoButton:=S; if I=10 then FRedoButton:=S;
+    if I=11 then FColorButton:=TCaptureIconButton(S);
   end;
   C:=TV16Combo.Create(Self); C.Parent:=FToolbar; C.Style:=csDropDownList;
   C.SetBounds(397,9,51,26); C.Items.Add('2 px'); C.Items.Add('3 px'); C.Items.Add('6 px'); C.Items.Add('10 px');
   C.ItemIndex:=1; C.OnChange:=@WidthChanged; C.Hint:='线宽'; C.ShowHint:=True;
+  LabelColor:=TLabel.Create(Self);LabelColor.Parent:=FToolbar;LabelColor.Caption:='颜色';
+  LabelColor.SetBounds(12,49,38,22);LabelColor.Font.Color:=$E8DED2;
+  for I:=0 to High(FColorSwatches)do begin
+    FColorSwatches[I]:=TCaptureIconButton.Create(Self);
+    with FColorSwatches[I]do begin
+      Name:='CaptureColor'+IntToStr(I);Parent:=FToolbar;Kind:=11;GlyphInk:=Colors[I];Tag:=I;
+      Hint:=ColorNames[I];ShowHint:=True;GroupIndex:=2;SetBounds(54+I*28,43,26,28);OnClick:=@ColorPicked;
+    end;
+  end;
+  B:=TButton.Create(Self);B.Parent:=FToolbar;B.Caption:='更多颜色…';B.Tag:=12;
+  B.SetBounds(320,44,128,26);B.OnClick:=@Command;
   for I:=0 to 4 do
   begin
     B:=TButton.Create(Self); B.Parent:=FToolbar; B.Caption:=Names[I]; B.Tag:=Tags[I];
     if(I=0)and FEditing then begin B.Caption:='贴到屏幕';B.Tag:=8;B.Hint:='贴到屏幕';B.ShowHint:=True;end;
-    B.SetBounds(8+I*88,44,80,30); B.OnClick:=@Command;
+    B.SetBounds(8+I*88,78,80,30); B.OnClick:=@Command;
   end;
   FPicture:=TPaintBox.Create(Self); FPicture.Parent:=Self; FPicture.Align:=alClient;
   FPicture.OnPaint:=@DrawImage; FPicture.OnMouseDown:=@MoveImage;
   FPicture.OnMouseMove:=@PaintMove; FPicture.OnMouseUp:=@PaintUp; FPicture.Cursor:=crSizeAll;
   FPicture.OnDblClick:=@CopyDoubleClick;
   BuildMenu; FPicture.PopupMenu:=FMenu; PopupMenu:=FMenu;
-  OnKeyDown:=@ClosePin; OnClose:=@ReleasePin; KeyPreview:=True;if ShowNow then Show;
-  FShadow:=TImageShadow.Create(Handle);if not ShowNow then FShadow.SetVisible(False);
-  RefreshImage;PositionToolbar(nil);if ShowNow then FToolbar.Show;
+  OnKeyDown:=@ClosePin;OnClose:=@ReleasePin;KeyPreview:=True;
+  FShadow:=TImageShadow.Create(Handle);FShadow.SetVisible(False);
+  if FEditing then FOverlay:=TCaptureEditOverlay.CreateOverlay(Self,DesktopSource,DesktopArea);
+  SyncColor;RefreshImage;PositionToolbar(nil);
+  if ShowNow then begin
+    if FOverlay<>nil then begin FOverlay.Visible:=True;ShowWindow(FOverlay.Handle,SW_SHOWNOACTIVATE);end;
+    Show;FShadow.SetVisible(True);FToolbar.Show;BringToFront;
+  end;
 end;
 
 destructor TPinForm.Destroy;
-begin FreeAndNil(FShadow); FreeAndNil(FToolbar); FEditor.Free; inherited Destroy; end;
+begin FreeAndNil(FOverlay);FreeAndNil(FShadow);FreeAndNil(FToolbar);FEditor.Free;inherited Destroy;end;
 procedure TPinForm.PositionToolbar(Sender:TObject);
 var Work,R:TRect;W,H,DPI:Integer;ImageMonitor:TMonitor;
 begin
@@ -58,15 +76,19 @@ begin
   Work:=ImageMonitor.WorkareaRect;
   // On an unusually small/high-scale work area, shrink the complete toolbar
   // uniformly so its right-hand commands are not merely clipped away.
-  DPI:=Min(DPI,Max(1,(Work.Right-Work.Left)*96 div 456));
-  DPI:=Min(DPI,Max(1,(Work.Bottom-Work.Top)*96 div 82));
-  FToolbar.AutoAdjustLayout(lapAutoAdjustForDPI,FToolbar.PixelsPerInch,DPI,1,1);
-  W:=MulDiv(456,DPI,96);H:=MulDiv(82,DPI,96);
+  DPI:=Min(DPI,Max(1,(Work.Right-Work.Left)*96 div CaptureToolbarWidth));
+  DPI:=Min(DPI,Max(1,(Work.Bottom-Work.Top)*96 div CaptureToolbarHeight));
+  if FToolbar.PixelsPerInch<>DPI then FToolbar.AutoAdjustLayout(lapAutoAdjustForDPI,FToolbar.PixelsPerInch,DPI,1,1);
+  W:=MulDiv(CaptureToolbarWidth,DPI,96);H:=MulDiv(CaptureToolbarHeight,DPI,96);
   R:=ImageToolbarBounds(BoundsRect,Work,W,H,MulDiv(8,ImageMonitor.PixelsPerInch,96));
   FToolbar.SetBounds(R.Left,R.Top,R.Right-R.Left,R.Bottom-R.Top);
+  if FOverlay<>nil then FOverlay.UpdateExclusions(BoundsRect,FToolbar.BoundsRect,FShowTools);
 end;
 procedure TPinForm.CloseToolbar(Sender:TObject; var AAction:TCloseAction);
-begin AAction:=Forms.caNone; FShowTools:=False; FToolbar.Hide; end;
+begin
+  AAction:=Forms.caNone;if FEditing then begin FShowTools:=True;FToolbar.Visible:=FInteractive;Exit;end;
+  FShowTools:=False;FToolbar.Hide;
+end;
 procedure TPinForm.DrawImage(Sender:TObject);
 begin FPicture.Canvas.StretchDraw(FPicture.ClientRect,FEditor.Bitmap); end;
 procedure TPinForm.RefreshImage;
@@ -83,6 +105,14 @@ end;
 procedure TPinForm.WidthChanged(Sender:TObject);
 const Widths:array[0..3]of Integer=(2,3,6,10);
 begin FEditor.LineWidth:=Widths[TComboBox(Sender).ItemIndex]; end;
+procedure TPinForm.ColorPicked(Sender:TObject);
+begin FEditor.Color:=TCaptureIconButton(Sender).GlyphInk;SyncColor;end;
+procedure TPinForm.SyncColor;
+var I:Integer;
+begin
+  FColorButton.GlyphInk:=FEditor.Color;FColorButton.Invalidate;
+  for I:=0 to High(FColorSwatches)do begin FColorSwatches[I].Down:=FColorSwatches[I].GlyphInk=FEditor.Color;FColorSwatches[I].Invalidate;end;
+end;
 procedure TPinForm.SelectTool(Sender:TObject);
 begin
   FTool:=TAnnotationTool(TComponent(Sender).Tag);
@@ -135,7 +165,7 @@ procedure TPinForm.PrepareMenu(Sender:TObject);
 begin
   SyncShortcuts;
   FPinMenu.Visible:=FEditing;
-  FToolbarMenu.Checked:=FShowTools; FShadowMenu.Checked:=IsWindowVisible(FShadow.Handle); FLockMenu.Checked:=FLocked;
+  FToolbarMenu.Checked:=FShowTools;FToolbarMenu.Enabled:=not FEditing;FShadowMenu.Checked:=IsWindowVisible(FShadow.Handle);FLockMenu.Checked:=FLocked;
   FSizeMenu.Caption:=Format('%d × %d · %d%%',[FEditor.Bitmap.Width,FEditor.Bitmap.Height,FZoom]);
 end;
 procedure TPinForm.Command(Sender:TObject);
@@ -146,12 +176,13 @@ begin
     0:begin CopyImage;Exit;end;1:CaptureAction:=caSave;2:CaptureAction:=caOcr;
     3:begin Close; Exit; end;
     4:begin
+      if FEditing then begin FShowTools:=True;FToolbar.Visible:=FInteractive;PositionToolbar(nil);Exit;end;
       FShowTools:=not FShowTools; FToolbar.Visible:=FShowTools and FInteractive;
       if not FShowTools then
       begin
         FTool:=atMove; FPicture.Cursor:=crSizeAll;
         for I:=0 to ComponentCount-1 do
-          if (Components[I] is TSpeedButton)and(TSpeedButton(Components[I]).Tag=0) then TSpeedButton(Components[I]).Down:=True;
+          if(Components[I]is TSpeedButton)and(TSpeedButton(Components[I]).GroupIndex=1)and(TSpeedButton(Components[I]).Tag=0)then TSpeedButton(Components[I]).Down:=True;
       end;
       PositionToolbar(nil); Exit;
     end;
@@ -166,7 +197,7 @@ begin
     10:begin FEditor.Undo; RefreshImage; Exit; end;
     11:begin FEditor.Redo; RefreshImage; Exit; end;
     12:begin
-      D:=TColorDialog.Create(Self); try D.Color:=FEditor.Color; if D.Execute then FEditor.Color:=D.Color; finally D.Free; end; Exit;
+      D:=TColorDialog.Create(Self);try D.Color:=FEditor.Color;if D.Execute then begin FEditor.Color:=D.Color;SyncColor;end;finally D.Free;end;Exit;
     end;
     100..103:begin FEditor.Transform(CommandId-100); RefreshImage; Exit; end;
     525..900:begin FZoom:=CommandId-500; RefreshImage; Exit; end;
@@ -231,9 +262,12 @@ procedure TPinForm.CommitPin;
 var I:Integer;
 begin
   if not FEditing then Exit;
+  FreeAndNil(FOverlay);
   FEditing:=False;Caption:='截图 · 拖动图片移动';FTool:=atMove;FPicture.Cursor:=crSizeAll;
   FMovePending:=False;FDrawing:=False;if GetCaptureControl=FPicture then SetCaptureControl(nil);
   FShowTools:=False;FToolbar.Hide;FPinMenu.Visible:=False;
+  for I:=0 to ComponentCount-1 do
+    if(Components[I]is TSpeedButton)and(TSpeedButton(Components[I]).GroupIndex=1)then TSpeedButton(Components[I]).Down:=TSpeedButton(Components[I]).Tag=0;
   for I:=0 to ComponentCount-1 do
     if(Components[I]is TButton)and(TButton(Components[I]).Tag=8)then begin TButton(Components[I]).Tag:=4;TButton(Components[I]).Caption:='收起工具栏';TButton(Components[I]).Hint:='';end;
 end;
@@ -250,6 +284,7 @@ begin
 end;
 procedure TPinForm.ReleasePin(Sender:TObject; var AAction:TCloseAction);
 begin
+  FreeAndNil(FOverlay);
   if FToolbar<>nil then FToolbar.Hide;if FShadow<>nil then FShadow.SetVisible(False);
   AAction:=caFree;
 end;

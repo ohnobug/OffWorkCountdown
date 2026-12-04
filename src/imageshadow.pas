@@ -11,6 +11,7 @@ type
     FOld:HGDIOBJ;
     FWidth,FHeight:Integer;
     FVisible:Boolean;
+    FHasSurface:Boolean;FLastX,FLastY:Integer;
     procedure Build(W,H:Integer);
   public
     constructor Create(Owner:HWND);
@@ -73,13 +74,21 @@ var P,Zero:TPoint; Size:TSize; Blend:BLENDFUNCTION; W,H:Integer;
 begin
   W:=Bounds.Right-Bounds.Left; H:=Bounds.Bottom-Bounds.Top;
   if (W<1)or(H<1) then Exit;
-  if (W<>FWidth)or(H<>FHeight) then Build(W,H);
   P:=Types.Point(Bounds.Left-Margin,Bounds.Top-Margin); Zero:=Types.Point(0,0);
+  // Windows retains the uploaded layered bitmap. Moving it does not need to
+  // upload every transparent pixel in the image-sized shadow again.
+  if FHasSurface and(W=FWidth)and(H=FHeight)then begin
+    if(P.X<>FLastX)or(P.Y<>FLastY)then
+      SetWindowPos(FWindow,0,P.X,P.Y,0,0,SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
+    FLastX:=P.X;FLastY:=P.Y;Exit;
+  end;
+  if (W<>FWidth)or(H<>FHeight) then Build(W,H);
   Size.cx:=W+Margin*2; Size.cy:=H+Margin*2;
   Blend.BlendOp:=AC_SRC_OVER; Blend.BlendFlags:=0; Blend.SourceConstantAlpha:=255; Blend.AlphaFormat:=AC_SRC_ALPHA;
   if not NativeUpdateLayeredWindow(FWindow,0,@P,@Size,FDC,@Zero,0,@Blend,2) then RaiseLastOSError;
+  FHasSurface:=True;FLastX:=P.X;FLastY:=P.Y;
   if FVisible then ShowWindow(FWindow,SW_SHOWNOACTIVATE) else ShowWindow(FWindow,SW_HIDE);
 end;
 procedure TImageShadow.SetVisible(Value:Boolean);
-begin FVisible:=Value; if FVisible then ShowWindow(FWindow,SW_SHOWNOACTIVATE) else ShowWindow(FWindow,SW_HIDE); end;
+begin if FVisible=Value then Exit;FVisible:=Value;if FVisible then ShowWindow(FWindow,SW_SHOWNOACTIVATE)else ShowWindow(FWindow,SW_HIDE);end;
 end.

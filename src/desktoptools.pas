@@ -256,7 +256,7 @@ begin
     try
      if(Action<>caNone)and Assigned(Image)and FConfig.SaveScreenshotHistory then
       try ArchiveScreenshot(Image,'');except on E:Exception do Notify('截图已保留，但自动保存失败：'+E.Message);end;
-     if Action=caEdit then EditScreenshotAt(Image,Types.Point(R.Left,R.Top),@ScreenshotCommand)
+     if Action=caEdit then Selector.EditSelection(Image,@ScreenshotCommand)
      else if Action=caPin then ShowScreenshotAt(Image,Types.Point(R.Left,R.Top),@ScreenshotCommand)
      else if Action<>caNone then ScreenshotCommand(Action,Image);
     finally Image.Free;end;

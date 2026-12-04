@@ -16,7 +16,7 @@ type
   TShareClient=class(TThread)
   private FOwner:TNativeShare; FSocket:TSocket;
     procedure Serve;
-    function Receive(Buffer:Pointer;Count:Integer;Deadline:QWord):Integer;
+    function Receive(Buffer:Pointer;Count:Integer;Deadline:QWord;Permit:QWord=0;CheckPermission:Boolean=False):Integer;
   protected procedure Execute; override;
   public constructor Create(AOwner:TNativeShare; S:TSocket);
   end;
@@ -25,12 +25,16 @@ type
     FConfig:TShareConfig; FSocket:TSocket; FThread:TShareListener;
     FClients:TThreadList; FToken,FCSRF:string;
     FUploadGuard:TCriticalSection;
+    FPermissionGuard:TCriticalSection;
+    FUploadGeneration:QWord;
     FStopping,FWinsock:Boolean; FError:string;
     procedure JournalUpload(const Path,Root:string;Add:Boolean);
     procedure RecoverUploads;
     procedure StopWorkers(KeepSocket:Boolean);
     procedure SaveConfig(const C:TShareConfig);
     procedure StartPrepared(const C:TShareConfig;Persist:Boolean);
+    function BeginUpload(out Permit:QWord):Boolean;
+    function UploadPermitValid(Permit:QWord):Boolean;
   public
     constructor Create;
     destructor Destroy; override;
@@ -40,6 +44,8 @@ type
     function URL:string;
     procedure Save;
     procedure Configure(const C:TShareConfig);
+    procedure SetUploadAllowed(Value:Boolean);
+    function UploadAllowed:Boolean;
     property Config:TShareConfig read FConfig;
     property ErrorText:string read FError;
   end;
@@ -112,15 +118,17 @@ constructor TShareClient.Create(AOwner:TNativeShare; S:TSocket);
 begin inherited Create(True); FreeOnTerminate:=False; FOwner:=AOwner; FSocket:=S; end;
 procedure TShareClient.Execute;
 begin try Serve; except on E:Exception do Reply(FSocket,400,'Invalid request','',@FOwner.FStopping); end; shutdown(FSocket,2); closesocket(FSocket); FSocket:=INVALID_SOCKET; end;
-function TShareClient.Receive(Buffer:Pointer;Count:Integer;Deadline:QWord):Integer;
+function TShareClient.Receive(Buffer:Pointer;Count:Integer;Deadline:QWord;Permit:QWord;CheckPermission:Boolean):Integer;
 var Ready:TFDSet;Timeout:TTimeVal;N:Integer;Idle:QWord;
 begin
   Idle:=GetTickCount64+5000;
   while not FOwner.FStopping do begin
+    if CheckPermission and not FOwner.UploadPermitValid(Permit)then Exit(-2);
     if(GetTickCount64>=Deadline)or(GetTickCount64>=Idle)then Exit(-1);
     FD_ZERO(Ready);FD_SET(FSocket,Ready);Timeout.tv_sec:=0;Timeout.tv_usec:=100000;
     N:=select(0,@Ready,nil,nil,@Timeout);if N<0 then Exit(0);if N=0 then Continue;
     if FOwner.FStopping then Exit(0);
+    if CheckPermission and not FOwner.UploadPermitValid(Permit)then Exit(-2);
     N:=recv(FSocket,Buffer^,Count,0);if(N<0)and(WSAGetLastError=WSAEWOULDBLOCK)then Continue;
     Exit(N);
   end;Result:=0;
@@ -129,7 +137,7 @@ procedure TShareClient.Serve;
 var H,Tail,Line,Method,Target,Rel,Full,Body,Name,Temp,FinalRoot,RealFile,Query,MIME,Disposition:string; Headers:TStringList;
     Buf:array[0..65535]of Byte; P,N,I:Integer; Size,Left:Int64; F:THandle; SR:TSearchRec;
     Entries:TSharePageEntries;EntryCount:Integer;InlinePreview:Boolean;
-    Data:RawByteString; WB:array[0..32767]of WideChar; Written:DWORD;Deadline:QWord;Timeout:Integer;
+    Data:RawByteString; WB:array[0..32767]of WideChar; Written:DWORD;Deadline,Permit:QWord;Timeout,UploadStatus:Integer;
   procedure Fail(Code:Integer); begin Reply(FSocket,Code,'请求无法完成','Content-Type: text/plain; charset=utf-8'#13#10,@FOwner.FStopping); end;
 begin
   H:='';Deadline:=GetTickCount64+3000;Timeout:=1000;setsockopt(FSocket,SOL_SOCKET,SO_RCVTIMEO,@Timeout,SizeOf(Timeout));
@@ -152,7 +160,7 @@ begin
     if not SafeSharePath(FOwner.FConfig.Root,Rel,Full) then begin Fail(403); Exit; end;
     if (Method='PUT') then
     begin
-      if not FOwner.FConfig.Upload or(Headers.Values['x-csrf-token']<>FOwner.FCSRF)or(Headers.Values['origin']<>'http://'+Headers.Values['host']) then begin Fail(403); Exit; end;
+      if(Headers.Values['x-csrf-token']<>FOwner.FCSRF)or(Headers.Values['origin']<>'http://'+Headers.Values['host'])or not FOwner.BeginUpload(Permit)then begin Fail(403); Exit; end;
       Name:=ExtractFileName(Full);
       if (Name='')or(Name[1]='.')or(Pos('/',Rel)>0)or(Pos('..',Name)>0)or(Pos('?',Name)>0)or(Pos('*',Name)>0)or(Pos('|',Name)>0)or(Pos('"',Name)>0)or(Pos('<',Name)>0)or(Pos('>',Name)>0)or(Name[Length(Name)] in [' ','.']) then begin Fail(400); Exit; end;
       if not TryStrToInt64(Headers.Values['content-length'],Size)or(Size<0)or(Size>ShareMaxUpload) then begin Fail(413); Exit; end;
@@ -164,10 +172,28 @@ begin
       if F=INVALID_HANDLE_VALUE then begin FOwner.JournalUpload(Temp,FOwner.FConfig.Root,False);Fail(500); Exit; end;
       try
         Left:=Size;Deadline:=GetTickCount64+300000;
-        while Left>0 do begin if GetTickCount64>=Deadline then begin Fail(408);Exit;end;N:=SizeOf(Buf); if Left<N then N:=Left;N:=Receive(@Buf[0],N,Deadline);if N<=0 then begin if N<0 then Fail(408);Exit;end;if not WriteFile(F,Buf[0],N,Written,nil)or(Written<>DWORD(N))then Exit;Dec(Left,N);end;
+        while Left>0 do begin
+          if GetTickCount64>=Deadline then begin Fail(408);Exit;end;
+          N:=SizeOf(Buf);if Left<N then N:=Left;N:=Receive(@Buf[0],N,Deadline,Permit,True);
+          if N<=0 then begin if N=-2 then Fail(403)else if N<0 then Fail(408);Exit;end;
+          UploadStatus:=0;FOwner.FPermissionGuard.Acquire;
+          try
+            if not FOwner.FConfig.Upload or(Permit<>FOwner.FUploadGeneration)then UploadStatus:=403
+            else if not WriteFile(F,Buf[0],N,Written,nil)or(Written<>DWORD(N))then UploadStatus:=500;
+          finally FOwner.FPermissionGuard.Release;end;
+          if UploadStatus<>0 then begin Fail(UploadStatus);Exit;end;Dec(Left,N);
+        end;
         FlushFileBuffers(F); CloseHandle(F); F:=INVALID_HANDLE_VALUE;
         // MoveFile refuses to overwrite a concurrent upload's completed file.
-        if not SafeSharePath(FOwner.FConfig.Root,Rel,Full)or not MoveFileW(PWideChar(UTF8Decode(Temp)),PWideChar(UTF8Decode(Full))) then begin Fail(409); Exit; end;
+        UploadStatus:=0;FOwner.FPermissionGuard.Acquire;
+        try
+          // Revocation and the atomic final rename share one lock: once the
+          // host switches uploads off, no old permit can publish a file, even
+          // if uploads are enabled again before that request resumes.
+          if not FOwner.FConfig.Upload or(Permit<>FOwner.FUploadGeneration)then UploadStatus:=403
+          else if not SafeSharePath(FOwner.FConfig.Root,Rel,Full)or not MoveFileW(PWideChar(UTF8Decode(Temp)),PWideChar(UTF8Decode(Full)))then UploadStatus:=409;
+        finally FOwner.FPermissionGuard.Release;end;
+        if UploadStatus<>0 then begin Fail(UploadStatus);Exit;end;
         Reply(FSocket,201,'已上传','Content-Type: text/plain; charset=utf-8'#13#10,@FOwner.FStopping);
       finally if F<>INVALID_HANDLE_VALUE then CloseHandle(F); DeleteFileW(PWideChar(UTF8Decode(Temp)));FOwner.JournalUpload(Temp,FOwner.FConfig.Root,False);end;
       Exit;
@@ -186,7 +212,7 @@ begin
         Entries[EntryCount].Modified:=0;try Entries[EntryCount].Modified:=FileDateToDateTime(SR.Time);except on Exception do ;end;
         Inc(EntryCount);
       until FindNext(SR)<>0;finally SysUtils.FindClose(SR);end;
-      Body:=RenderSharePage(FOwner.FToken,Rel,FOwner.FCSRF,Entries,FOwner.FConfig.Upload);
+      Body:=RenderSharePage(FOwner.FToken,Rel,FOwner.FCSRF,Entries,FOwner.UploadAllowed);
       Reply(FSocket,200,Body,'Content-Type: text/html; charset=utf-8'#13#10+'Content-Security-Policy: default-src ''none''; script-src ''unsafe-inline''; style-src ''unsafe-inline''; img-src ''self''; connect-src ''self'''#13#10,@FOwner.FStopping); Exit;
     end;
     F:=CreateFileW(PWideChar(UTF8Decode(Full)),GENERIC_READ,FILE_SHARE_READ,nil,OPEN_EXISTING,$00200000 or FILE_FLAG_SEQUENTIAL_SCAN,0);
@@ -237,13 +263,13 @@ end;
 constructor TNativeShare.Create;
 var O:TJSONObject;
 begin
-  inherited; FSocket:=INVALID_SOCKET; FClients:=TThreadList.Create;FUploadGuard:=TCriticalSection.Create;
+  inherited; FSocket:=INVALID_SOCKET; FClients:=TThreadList.Create;FUploadGuard:=TCriticalSection.Create;FPermissionGuard:=TCriticalSection.Create;
   try RecoverUploads;except on E:Exception do FError:='无法恢复上传记录：'+E.Message;end;
   O:=LoadState('share'); try FConfig.Root:=ReadPortablePath(O.Get('root','')); FConfig.Address:=O.Get('address','0.0.0.0'); FConfig.Port:=O.Get('port',8080); FConfig.Upload:=O.Get('upload',False); FConfig.Enabled:=O.Get('enabled',False); finally O.Free; end;
   if FConfig.Enabled then try Start(FConfig); except on E:Exception do FError:=E.Message; end;
 end;
 destructor TNativeShare.Destroy;
-begin Stop; FClients.Free;FUploadGuard.Free;inherited; end;
+begin Stop; FClients.Free;FUploadGuard.Free;FPermissionGuard.Free;inherited; end;
 procedure TNativeShare.JournalUpload(const Path,Root:string;Add:Boolean);
 var O:TJSONObject;D:TJSONData;A:TJSONArray;I:Integer;
 begin
@@ -274,7 +300,27 @@ begin O:=TJSONObject.Create; try O.Add('root',SavePortablePath(C.Root));O.Add('a
 procedure TNativeShare.Configure(const C:TShareConfig);
 var Candidate:TShareConfig;
 begin
-  if Running then Start(C)else begin Candidate:=C;Candidate.Enabled:=False;SaveConfig(Candidate);FConfig:=Candidate;end;
+  if Running then begin
+    if SameText(ExpandFileName(Trim(C.Root)),FConfig.Root)and(Trim(C.Address)=FConfig.Address)and(C.Port=FConfig.Port)then SetUploadAllowed(C.Upload)
+    else Start(C);
+  end else begin Candidate:=C;Candidate.Enabled:=False;SaveConfig(Candidate);FConfig:=Candidate;end;
+end;
+function TNativeShare.UploadAllowed:Boolean;
+begin FPermissionGuard.Acquire;try Result:=FConfig.Upload;finally FPermissionGuard.Release;end;end;
+function TNativeShare.BeginUpload(out Permit:QWord):Boolean;
+begin FPermissionGuard.Acquire;try Permit:=FUploadGeneration;Result:=FConfig.Upload;finally FPermissionGuard.Release;end;end;
+function TNativeShare.UploadPermitValid(Permit:QWord):Boolean;
+begin FPermissionGuard.Acquire;try Result:=FConfig.Upload and(Permit=FUploadGeneration);finally FPermissionGuard.Release;end;end;
+procedure TNativeShare.SetUploadAllowed(Value:Boolean);
+var Candidate:TShareConfig;
+begin
+  FPermissionGuard.Acquire;
+  try
+    if FConfig.Upload=Value then Exit;
+    Candidate:=FConfig;Candidate.Upload:=Value;Candidate.Enabled:=Running;
+    SaveConfig(Candidate); // Failed persistence leaves the old permission intact.
+    FConfig.Upload:=Value;FConfig.Enabled:=Candidate.Enabled;Inc(FUploadGeneration);
+  finally FPermissionGuard.Release;end;
 end;
 procedure TNativeShare.Start(const C:TShareConfig);
 begin StartPrepared(C,True);end;

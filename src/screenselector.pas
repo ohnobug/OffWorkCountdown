@@ -35,6 +35,7 @@ type
     constructor CreateSelector(Mode: TSelectMode; Source:TBitmap=nil);
     destructor Destroy; override;
     function Execute(out Bounds: TRect; out Image: TBitmap): TCaptureAction;
+    procedure EditSelection(Image:TBitmap;Handler:TScreenshotCommand);
   end;
   TRegionFrame = class(TForm)
   private
@@ -49,9 +50,12 @@ function CreateSelectionShade(Image:TBitmap):TBitmap;
 procedure PinImage(Image: TBitmap);
 procedure ShowScreenshot(Image:TBitmap; Handler:TScreenshotCommand);
 procedure ShowScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean=True);
-procedure EditScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean=True);
+procedure EditScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean=True);overload;
+procedure EditScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean;DesktopSource:TBitmap;const DesktopOrigin:TPoint);overload;
 implementation
-uses LMessages, Buttons, Dialogs, Menus, ImageEditor, ImageShadow, PixelInspector, CaptureIcons,ActionShortcuts,ImageToolbarPlacement,V16Style;
+uses LMessages, Buttons, Dialogs, Menus, ImageEditor, ImageShadow, PixelInspector, CaptureIcons,ActionShortcuts,ImageToolbarPlacement,V16Style,CaptureEditOverlay;
+
+const CaptureToolbarWidth=456;CaptureToolbarHeight=116;
 type
   TPinForm = class(TForm)
   private
@@ -60,6 +64,9 @@ type
     FToolbar:TForm;
     FHandler:TScreenshotCommand;
     FShadow:TImageShadow;
+    FOverlay:TCaptureEditOverlay;
+    FColorButton:TCaptureIconButton;
+    FColorSwatches:array[0..7]of TCaptureIconButton;
     FMenu:TPopupMenu;
     FTool:TAnnotationTool;
     FDrawing,FLocked,FShowTools,FMovePending,FEditing,FInteractive:Boolean;
@@ -77,6 +84,8 @@ type
     function SourcePoint(X,Y:Integer):TPoint;
     procedure SelectTool(Sender:TObject);
     procedure WidthChanged(Sender:TObject);
+    procedure ColorPicked(Sender:TObject);
+    procedure SyncColor;
     procedure BuildMenu;
     procedure SyncShortcuts;
     procedure PrepareMenu(Sender:TObject);
@@ -89,7 +98,7 @@ type
   protected
     function IsShortCut(var Message:TLMKey):Boolean;override;
   public
-    constructor CreatePin(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;Editing:Boolean=False;ShowNow:Boolean=True);
+    constructor CreatePin(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;Editing,ShowNow:Boolean;DesktopSource:TBitmap;const DesktopArea:TRect);
     destructor Destroy; override;
   end;
 function NativeAlphaBlend(DC:HDC; X,Y,W,H:Integer; SrcDC:HDC; SX,SY,SW,SH:Integer;
@@ -118,16 +127,7 @@ begin
   except Result.Free; raise; end;
 end;
 function CreateSelectionShade(Image:TBitmap):TBitmap;
-var Black:TBitmap; Blend:BLENDFUNCTION;
-begin
-  Result:=TBitmap.Create; Result.SetSize(Image.Width,Image.Height);
-  Result.Canvas.Draw(0,0,Image); Black:=TBitmap.Create;
-  try
-    Black.SetSize(1,1); Black.Canvas.Pixels[0,0]:=clBlack;
-    Blend.BlendOp:=AC_SRC_OVER; Blend.BlendFlags:=0; Blend.SourceConstantAlpha:=115; Blend.AlphaFormat:=0;
-    NativeAlphaBlend(Result.Canvas.Handle,0,0,Result.Width,Result.Height,Black.Canvas.Handle,0,0,1,1,Blend);
-  finally Black.Free; end;
-end;
+begin Result:=DimScreenshotBackdrop(Image);end;
 constructor TScreenSelector.CreateSelector(Mode:TSelectMode;Source:TBitmap);
 var B:TButton; I:Integer;
 const Captions:array[0..4] of string=('复制','保存','识别文字','贴到屏幕','取消');
@@ -370,14 +370,22 @@ end;
 procedure TRegionFrame.PaintFrame(Sender:TObject);
 begin Canvas.Brush.Color:=FColor; Canvas.FillRect(ClientRect); end;
 {$I pinform.inc}
+procedure TScreenSelector.EditSelection(Image:TBitmap;Handler:TScreenshotCommand);
+begin TPinForm.CreatePin(Image,Types.Point(FBounds.Left+FSelection.Left,FBounds.Top+FSelection.Top),Handler,True,True,FDesktop,FBounds);end;
 procedure PinImage(Image:TBitmap);
 var P:TPoint;
-begin GetCursorPos(P); TPinForm.CreatePin(Image,P,nil); end;
+begin GetCursorPos(P); TPinForm.CreatePin(Image,P,nil,False,True,nil,DesktopBounds); end;
 procedure ShowScreenshot(Image:TBitmap; Handler:TScreenshotCommand);
 var P:TPoint;
-begin GetCursorPos(P); TPinForm.CreatePin(Image,P,Handler); end;
+begin GetCursorPos(P); TPinForm.CreatePin(Image,P,Handler,False,True,nil,DesktopBounds); end;
 procedure ShowScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean);
-begin TPinForm.CreatePin(Image,Origin,Handler,False,ShowNow);end;
+begin TPinForm.CreatePin(Image,Origin,Handler,False,ShowNow,nil,DesktopBounds);end;
 procedure EditScreenshotAt(Image:TBitmap; const Origin:TPoint; Handler:TScreenshotCommand;ShowNow:Boolean);
-begin TPinForm.CreatePin(Image,Origin,Handler,True,ShowNow);end;
+begin TPinForm.CreatePin(Image,Origin,Handler,True,ShowNow,nil,DesktopBounds);end;
+procedure EditScreenshotAt(Image:TBitmap;const Origin:TPoint;Handler:TScreenshotCommand;ShowNow:Boolean;DesktopSource:TBitmap;const DesktopOrigin:TPoint);
+var Area:TRect;
+begin
+  if DesktopSource=nil then Area:=DesktopBounds else Area:=Types.Rect(DesktopOrigin.X,DesktopOrigin.Y,DesktopOrigin.X+DesktopSource.Width,DesktopOrigin.Y+DesktopSource.Height);
+  TPinForm.CreatePin(Image,Origin,Handler,True,ShowNow,DesktopSource,Area);
+end;
 end.

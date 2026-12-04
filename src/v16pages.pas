@@ -26,7 +26,9 @@ Type
       FUpload: TCheckBox;
       FStatus: TLabel;
       FStart,FBrowse,FCopyURL:TButton;FPermission:TLabel;
+      FUpdatingUpload:Boolean;
       procedure UpdateState;
+      procedure UploadChanged(Sender:TObject);
       Procedure Browse(Sender:TObject);
       Procedure Toggle(Sender:TObject);
       Procedure CopyURL(Sender:TObject);
@@ -79,7 +81,6 @@ Type
       procedure Snapshot;
       procedure LayoutConfig;
       procedure SliderChanged(Sender:TObject);
-      procedure DesktopPreview(Sender:TObject);
       function TileModel(TagValue:Integer):TClockInstance;
       function BaseModel(TemplateIndex:Integer):TClockInstance;
     private
@@ -198,7 +199,7 @@ begin
   Card:=V16Card(Self,Scroll,Types.Rect(0,0,555,181),'共享设置');
   L('共享目录',13,35,Card);FRoot:=E(C.Root,13,58,451,Card);FBrowse:=B('选择目录',472,58,72,@Browse,Card);
   L('服务端口',13,108,Card);FPort:=N(C.Port,1024,65535,444,101,100,Card);V16Rule(Self,Card,138,555);
-  L('允许接收文件',13,146,Card);FUpload:=CB('',527,143,Card);FUpload.Width:=16;FUpload.Checked:=C.Upload;
+  L('允许接收文件',13,146,Card);FUpload:=CB('',527,143,Card);FUpload.Width:=16;FUpload.Checked:=C.Upload;FUpload.OnChange:=@UploadChanged;
   Card:=V16Card(Self,Scroll,Types.Rect(0,189,555,360),'服务状态');
   L('运行状态',13,41,Card);FStatus:=L('● 未运行',430,41,Card);FStatus.AutoSize:=False;FStatus.Width:=114;FStatus.Alignment:=taRightJustify;
   L('访问权限',13,71,Card);FPermission:=L('仅浏览、下载',375,71,Card);with FPermission do begin AutoSize:=False;Width:=169;Alignment:=taRightJustify;end;
@@ -214,10 +215,17 @@ end;
 procedure TSharePage.UpdateState;
 var Active:Boolean;
 begin
- Active:=Services.Share.Running;FRoot.Enabled:=not Active;FBrowse.Enabled:=not Active;FPort.Enabled:=not Active;FUpload.Enabled:=not Active;FAddress.Enabled:=not Active;
+ Active:=Services.Share.Running;FRoot.Enabled:=not Active;FBrowse.Enabled:=not Active;FPort.Enabled:=not Active;FUpload.Enabled:=True;FAddress.Enabled:=not Active;
+ FUpdatingUpload:=True;try FUpload.Checked:=Services.Share.UploadAllowed;finally FUpdatingUpload:=False;end;
  FStart.Caption:='开启服务';FStatus.Caption:='● 未运行';FStatus.Font.Color:=V16Muted;FURL.Text:='';FCopyURL.Enabled:=Active;
  if Active then begin FStart.Caption:='停止服务';FStatus.Caption:='● 共享中';FStatus.Font.Color:=$5E8625;FURL.Text:=Services.Share.URL;end;
  FPermission.Caption:='仅浏览、下载';if FUpload.Checked then FPermission.Caption:='浏览、下载、上传';
+end;
+procedure TSharePage.UploadChanged(Sender:TObject);
+begin
+ if FUpdatingUpload then Exit;
+ try Services.Share.SetUploadAllowed(FUpload.Checked);UpdateState;
+ except on E:Exception do begin UpdateState;MessageDlg(E.Message,mtError,[mbOK],0);end;end;
 end;
 procedure TSharePage.SetFooterVisible(Value:Boolean);
 begin FStart.Visible:=Value;end;
@@ -455,7 +463,6 @@ begin
   FFilter:=Combo('已启用|全部|圆盘时钟|普通时钟|下班倒计时|计时工具|多国时钟',0,0,558);FFilter.Visible:=False;FFilter.ItemIndex:=2;
   FFilterTabs:=TV16Segments.Create(Self);FFilterTabs.Parent:=Self;FFilterTabs.SetBounds(0,0,572,27);FFilterTabs.Font.Height:=-11;FFilterTabs.Items.Assign(FFilter.Items);FFilterTabs.ItemIndex:=2;FFilterTabs.OnChange:=@Filter;
   FEnabledCount:=L('',0,39);FEnabledCount.Font.Height:=-11;
-  with B('桌面预览',288,34,60,@DesktopPreview)do begin Height:=25;Font.Height:=-11;end;
   FGrid:=TV16ScrollBox.Create(Self);FGrid.Parent:=Self;FGrid.SetBounds(0,64,365,338);FGrid.BorderStyle:=bsNone;FGrid.Color:=V16Background;FGrid.HorzScrollBar.Visible:=False;
   FConfig:=TV16ScrollBox.Create(Self);FConfig.Parent:=Self;FConfig.SetBounds(370,34,202,368);FConfig.BorderStyle:=bsNone;FConfig.Color:=V16Background;FConfig.HorzScrollBar.Visible:=False;
   FInstances:=Combo('',0,0,160,FConfig);FInstances.Visible:=False;FInstances.OnChange:=@InstanceChanged;
@@ -904,12 +911,6 @@ begin
    // Refresh controls before Save reads them, preserving the editor's enabled/monitor choices.
    Fill;Save;
  end;
-end;
-procedure TClockPage.DesktopPreview(Sender:TObject);
-var SelectedID:string;
-begin
- ReadControls;SelectedID:='';if FSelected<>nil then SelectedID:=FSelected.ID;
- if EditClockDesktopLayout(Self,FWorking,SelectedID)then begin Fill;Save;end;
 end;
 Procedure TClockPage.Tick(Sender:TObject);
 var I:Integer;M,Live:TClockInstance;

@@ -152,6 +152,20 @@ begin
   F.Scaled:=False;F.AutoAdjustLayout(lapAutoAdjustForDPI,F.PixelsPerInch,96,1,1);PPI:=96;
   F.Visible:=True;ShowWindow(F.Handle,SW_SHOWNOACTIVATE);Application.ProcessMessages;
 end;
+procedure ClockLayoutEntryRegression;
+var K,AdjustCount,PreviewCount,HandlerCount:Integer;B:TButton;
+begin
+  AdjustCount:=0;PreviewCount:=0;HandlerCount:=0;
+  Check((AdjustButton<>nil)and Assigned(AdjustButton.OnClick),'clock retains its functional fullscreen adjustment action');
+  for K:=0 to Clock.ComponentCount-1 do if Clock.Components[K]is TButton then begin
+    B:=TButton(Clock.Components[K]);
+    if B.Caption='调整桌面位置'then Inc(AdjustCount);
+    if B.Caption='桌面预览'then Inc(PreviewCount);
+    if Assigned(B.OnClick)and(TMethod(B.OnClick).Code=TMethod(AdjustButton.OnClick).Code)then Inc(HandlerCount);
+  end;
+  Check((AdjustCount=1)and(HandlerCount=1)and(PreviewCount=0),'clock has one adjustment entry and no duplicate desktop-preview button at '+IntToStr(PPI)+' DPI');
+  Check((AdjustButton.Parent=ConfigGrid)and AdjustButton.Visible,'the sole clock layout entry stays in the right configuration pane');
+end;
 procedure CheckClockGrid(const S:string);
 var K,N,RowTop,RowHeight,Height,Index:Integer;Tile:TV16Card;P:TPaintBox;
 begin
@@ -479,7 +493,7 @@ begin
         Check((Abs(F.ClientWidth-MulDiv(720,PPI,96))<=1)and(Abs(F.ClientHeight-MulDiv(540,PPI,96))<=1),'window scales to '+IntToStr(PPI));
         NavigationDPIRegression;
         PageSurfaceRegression;
-        F.SelectClock(C);ClockTabs.ItemIndex:=4;CheckClockGrid('work filter '+IntToStr(PPI));CheckConfiguration(C,'work '+IntToStr(PPI));
+        F.SelectClock(C);ClockLayoutEntryRegression;ClockTabs.ItemIndex:=4;CheckClockGrid('work filter '+IntToStr(PPI));CheckConfiguration(C,'work '+IntToStr(PPI));
         ClockTabs.ItemIndex:=2;CheckClockGrid('round filter '+IntToStr(PPI));Draft:=TClockInstance.Create(24);
         try CheckConfiguration(Draft,'round '+IntToStr(PPI));finally Clock.SelectInstance(C);Draft.Free;end;
         ClockTabs.ItemIndex:=1;CheckClockGrid('mixed filter '+IntToStr(PPI));CheckConfiguration(D,'world '+IntToStr(PPI));
