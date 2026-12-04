@@ -52,6 +52,7 @@ Type
       FEnabled,FAnimated,FDark: TCheckBox;
       FLoading: Boolean;
       FPreviewHandle: HCURSOR;
+      FPreviewImage:TPortableNetworkGraphic;FPreviewImagePath:string;FPreviewImageLoads:Integer;
       FFilterTabs:TV16Segments;
       FRoleCards:array[0..16] of TV16Card;
       FCursorSnapshot:TJSONObject;
@@ -71,6 +72,8 @@ Type
       override;
       Procedure Save;
       Procedure CancelChanges;
+      procedure PrepareForDisplay;
+      property PreviewImageLoads:Integer read FPreviewImageLoads;
   End;
   TClockPage = Class(TNativePage)
     Private
@@ -128,6 +131,7 @@ Type
       Procedure Save;
       Procedure SelectInstance(C:TClockInstance);
       Procedure CancelChanges;
+      procedure PrepareForDisplay;
       destructor Destroy;override;
   End;
 
@@ -329,6 +333,7 @@ var Form:TCustomForm;PPI,W,I,J,Col,CellLeft,CellRight:Integer;C:TControl;
  procedure Number(Edit:TSpinEdit;X,Y,Width:Integer);
  begin Edit.Parent.SetBounds(X,Y,Width,D(31));Edit.SetBounds(D(8),D(5),Max(1,Width-D(16)),D(21));end;
 begin
+ if(Data=0)and not FSidebarQueued then Exit;
  FSidebarQueued:=False;if FLayoutUpdating or(csDestroying in ComponentState)then Exit;
  Form:=GetParentForm(Self);PPI:=96;if Form<>nil then PPI:=Form.PixelsPerInch;
  FLayoutUpdating:=True;
@@ -351,6 +356,8 @@ begin
   CellLeft:=(W-D(28))div 2;Number(FX,D(9),D(208),CellLeft);Number(FY,D(19)+CellLeft,D(208),W-D(28)-CellLeft);
  finally FLayoutUpdating:=False;end;
 end;
+procedure TCursorPage.PrepareForDisplay;
+begin LayoutSidebar(1);end;
 procedure TCursorPage.Snapshot;
 var I,X,Y:Integer;
 begin
@@ -436,6 +443,7 @@ Begin
   Screen.Cursors[1001] := 0;
   If FPreviewHandle<>0 Then DestroyCursor(FPreviewHandle);
   FCursorSnapshot.Free;
+  FPreviewImage.Free;
   inherited;
 End;
 Procedure TCursorPage.Selection(Sender:TObject);
@@ -468,12 +476,17 @@ for I:=0 to 16 do begin FRoleCards[I].Selected:=I=FRole.ItemIndex;FRoleCards[I].
 FPreview.Invalidate;
 End;
 Procedure TCursorPage.PaintPreview(Sender:TObject);
-var P:TPortableNetworkGraphic;C:TCanvas;R:TRect;DPI:Integer;Form:TCustomForm;
+var C:TCanvas;R:TRect;DPI:Integer;Form:TCustomForm;Path:string;
   function D(N:Integer):Integer;begin Result:=MulDiv(N,DPI,96);end;
 begin
   Form:=GetParentForm(Self);DPI:=96;if Form<>nil then DPI:=Form.PixelsPerInch;
   C:=FPreview.Canvas;C.Brush.Color:=$F7F1ED;if FDark.Checked then C.Brush.Color:=$473225;C.Pen.Style:=psClear;C.RoundRect(0,0,FPreview.Width,FPreview.Height,D(10),D(10));C.Pen.Style:=psSolid;
-  P:=TPortableNetworkGraphic.Create;try P.LoadFromFile(Services.Cursors.ImagePath(Services.Cursors.Selected,FRole.ItemIndex));R:=Types.Rect((FPreview.Width-D(55))div 2,D(10),(FPreview.Width+D(55))div 2,D(65));C.StretchDraw(R,P);finally P.Free;end;
+  Path:=Services.Cursors.ImagePath(Services.Cursors.Selected,FRole.ItemIndex);
+  if(FPreviewImage=nil)or not SameText(Path,FPreviewImagePath)then begin
+    if FPreviewImage=nil then FPreviewImage:=TPortableNetworkGraphic.Create;
+    FPreviewImage.LoadFromFile(Path);FPreviewImagePath:=Path;Inc(FPreviewImageLoads);
+  end;
+  R:=Types.Rect((FPreview.Width-D(55))div 2,D(10),(FPreview.Width+D(55))div 2,D(65));C.StretchDraw(R,FPreviewImage);
   C.Font.Assign(Font);C.Font.Height:=-D(10);C.Font.Color:=$806C55;if FDark.Checked then C.Font.Color:=clWhite;R:=Types.Rect(0,D(75),FPreview.Width,D(95));V16TextOut(C,FRole.Items[FRole.ItemIndex]+' · 移入体验',R,DT_CENTER or DT_VCENTER or DT_SINGLELINE);
 end;
 Procedure TCursorPage.Restore(Sender:TObject);
@@ -657,8 +670,14 @@ begin
 end;
 Procedure TClockPage.RefreshGrid(Data:PtrInt);
 begin
+  if not FGridRefreshQueued then Exit;
   FGridRefreshQueued:=False;
   if not(csDestroying in ComponentState)then BuildGrid;
+end;
+procedure TClockPage.PrepareForDisplay;
+begin
+  if FGridRefreshQueued then begin FGridRefreshQueued:=False;BuildGrid;end;
+  LayoutConfig;
 end;
 Procedure TClockPage.TilePaint(Sender:TObject);
 var P:TPaintBox;M:TClockInstance;Temp:Boolean;Index:Integer;F:TCustomForm;

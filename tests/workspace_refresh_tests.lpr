@@ -74,7 +74,7 @@ begin
    Tools:=TFactoryTools.Create(Owner,nil);F:=Tools.SettingsWorkspace;Check((F<>nil)and(Tools.Created=1)and(Tools.Reentries=1),'factory reentry returns safely without constructing another workspace');
    Check((WorkspaceCount(False)=1)and(MediaForms(F)=0),'hidden default constructor creates one workspace and does not scan or create media');
    Check(not IsWindowVisible(F.Handle),'constructing a default file-page window never shows its native HWND');F.Scaled:=False;F.ShowInTaskbar:=stNever;
-   Tools.ShowSettings(nil);Pump;Check((MediaForms(F)=0)and not F.IsFileView,'opening screenshot settings does not initialize the file library');
+   Tools.ShowSettings(nil);Pump;Check((MediaForms(F)=1)and(F.MediaList.ReloadCount=0)and(F.MediaList.ScanCount=0)and not F.IsFileView,'opening screenshot settings may prewarm the empty media shell without scanning files');
    Check(WorkspaceCount(True)=1,'one actual workspace is visible after settings open');Check(TestApplicationWindowIsolated,'application proxy cannot create a taskbar thumbnail');
    Windows.GetWindowRect(F.Handle,R);Check((R.Left>=20000)and(R.Top>=20000),'visible native workspace remains entirely offscreen');
    Tools.ShowLibrary(nil);GetList;Check(F.MediaList.ReloadCount=1,'ShowLibrary performs exactly one reload across navigation, host callback and Show');

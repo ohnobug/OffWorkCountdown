@@ -23,6 +23,7 @@ Type
       FInitializing,FMediaDirty,FMediaLoading:Boolean;
       FMediaFolder,FMediaExcluded,FMediaSelection:string;
       FPageUpdateDepth:Integer;FPageRedrawWindow,FPendingRedrawWindow:HWND;
+      FPreparingPages:Boolean;FPreparedPPI,FPrepareCount,FPreparedControls:Integer;
       procedure EnsureMediaLoaded;
       procedure SelectNavigation(Index:Integer);
     private
@@ -91,6 +92,7 @@ Type
     protected
       procedure BeginPageUpdate;
       procedure EndPageUpdate;
+      procedure PreparePages;
       procedure SetVisible(Value:Boolean);override;
       procedure DoShow;override;
       procedure DoHide;override;
@@ -117,11 +119,28 @@ Type
       property EditingHotkey:Boolean read FHotkeyEditing;
       property OnHotkeyEditingChanged:TNotifyEvent read FOnHotkeyEditingChanged write FOnHotkeyEditingChanged;
       property OnLiveCommand:TLivePageEvent read FOnLiveCommand write FOnLiveCommand;
+      property PreparedPPI:Integer read FPreparedPPI;
+      property PrepareCount:Integer read FPrepareCount;
+      property PreparedControls:Integer read FPreparedControls;
   End;
 
 Implementation
 
 Uses CaptureIcons;
+type
+  TPageWarmAccess=class(TPageControl)
+    public property DisplayRect;
+  end;
+  TGraphicWarmAccess=class(TGraphicControl)
+    procedure Prime(DC:HDC);
+  end;
+  TCustomWarmAccess=class(TCustomControl)
+    procedure Prime(DC:HDC);
+  end;
+procedure TGraphicWarmAccess.Prime(DC:HDC);
+begin Canvas.Handle:=DC;try Canvas.Font.Assign(Font);Paint;finally Canvas.Handle:=0;end;end;
+procedure TCustomWarmAccess.Prime(DC:HDC);
+begin Canvas.Handle:=DC;try Canvas.Font.Assign(Font);Paint;finally Canvas.Handle:=0;end;end;
 Function TClockSettingsForm.LabelAt(P:TWinControl;Const S:String;X,Y:Integer): TLabel;
 Begin
   Result := TLabel.Create(Self);
@@ -379,7 +398,7 @@ end;
 procedure TClockSettingsForm.SetVisible(Value:Boolean);
 var W:HWND;
 begin
-  if Value then EnsureMediaLoaded;
+  if Value then begin PreparePages;EnsureMediaLoaded;end;
   inherited SetVisible(Value);
   if Value then begin
     W:=FPendingRedrawWindow;FPendingRedrawWindow:=0;
@@ -388,6 +407,56 @@ begin
 end;
 procedure TClockSettingsForm.DoShow;
 begin EnsureMediaLoaded;inherited DoShow;end;
+procedure TClockSettingsForm.PreparePages;
+var I,EntryDepth:Integer;R:TRect;Surface:TBitmap;
+  procedure CreateHandles(P:TWinControl);
+  var K:Integer;
+  begin
+    P.HandleNeeded;P.Realign;
+    for K:=0 to P.ControlCount-1 do if P.Controls[K]is TWinControl then CreateHandles(TWinControl(P.Controls[K]));
+  end;
+  procedure Prime(P:TWinControl);
+  var K:Integer;C:TControl;DC:HDC;Saved:Integer;
+  begin
+    for K:=0 to P.ControlCount-1 do begin
+      C:=P.Controls[K];
+      if C.Visible and(C.Width>0)and(C.Height>0)then begin
+        // This surface is only a first-paint warmup target, never a page shown
+        // to the user. Bound large scroll contents to the first viewport.
+        Surface.SetSize(Math.Min(C.Width,FPages.Width),Math.Min(C.Height,FPages.Height));
+        DC:=Surface.Canvas.Handle;Saved:=SaveDC(DC);
+        try
+          if C is TGraphicControl then TGraphicWarmAccess(C).Prime(DC)
+          else if C is TCustomControl then TCustomWarmAccess(C).Prime(DC)
+          else if C is TWinControl then begin
+            SendMessageW(TWinControl(C).Handle,WM_ERASEBKGND,WPARAM(DC),0);
+            SendMessageW(TWinControl(C).Handle,WM_PRINTCLIENT,WPARAM(DC),PRF_CLIENT or PRF_ERASEBKGND);
+          end;
+          Inc(FPreparedControls);
+        finally RestoreDC(DC,Saved);end;
+      end;
+      // Inactive tab sheets stay hidden; their existing child controls still
+      // need handles and a first paint without logically selecting the page.
+      if C is TWinControl then Prime(TWinControl(C));
+    end;
+  end;
+begin
+  if FInitializing or FPreparingPages or(FPages=nil)or(FPreparedPPI=PixelsPerInch)then Exit;
+  FPreparingPages:=True;Surface:=nil;EntryDepth:=FPageUpdateDepth;
+  try
+    Surface:=TBitmap.Create;BeginPageUpdate;
+    // Build an empty reusable media shell. Directory scans remain exclusively
+    // in EnsureMediaLoaded when the user actually requests a file page.
+    MediaList;
+    FPages.HandleNeeded;R:=TPageWarmAccess(FPages).DisplayRect;
+    for I:=0 to FPages.PageCount-1 do FPages.Pages[I].BoundsRect:=R;
+    CreateHandles(Self);FCursors.PrepareForDisplay;FClocks.PrepareForDisplay;
+    FPreparedControls:=0;Prime(Self);FPreparedPPI:=PixelsPerInch;Inc(FPrepareCount);
+  finally
+    try if FPageUpdateDepth>EntryDepth then EndPageUpdate;
+    finally Surface.Free;FPreparingPages:=False;end;
+  end;
+end;
 procedure TClockSettingsForm.SetMediaContext(const Folder,Excluded:string);
 begin
   if not SameText(FMediaFolder,Folder)or not SameText(FMediaExcluded,Excluded)then FMediaDirty:=True;
@@ -417,8 +486,9 @@ begin
  FAboutFaq.Height:=Y+Scale96ToForm(11);FAboutScroll.VertScrollBar.Range:=FAboutFaq.Top+FAboutFaq.Height;
 end;
 procedure TClockSettingsForm.AutoAdjustLayout(AMode:TLayoutAdjustmentPolicy;const AFromPPI,AToPPI,AOldFormWidth,ANewFormWidth:Integer);
-var I,H:Integer;
+var I,H,PreviousPPI,PreviousWidth,PreviousHeight:Integer;
 begin
+  PreviousPPI:=PixelsPerInch;PreviousWidth:=ClientWidth;PreviousHeight:=ClientHeight;
   inherited AutoAdjustLayout(AMode,AFromPPI,AToPPI,AOldFormWidth,ANewFormWidth);
   // Win32 caches owner-drawn variable item heights independently of the font.
   if(FNavigation<>nil)and FNavigation.HandleAllocated then begin
@@ -427,6 +497,8 @@ begin
     end;
     FNavigation.Invalidate;
   end;
+  if(PreviousPPI<>PixelsPerInch)or(PreviousWidth<>ClientWidth)or(PreviousHeight<>ClientHeight)then FPreparedPPI:=0;
+  if not FInitializing and not FPreparingPages and Visible then PreparePages;
 end;
 procedure TClockSettingsForm.PaintLogo(Sender:TObject);
 var C:TCanvas;
